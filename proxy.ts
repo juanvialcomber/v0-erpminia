@@ -166,11 +166,17 @@ async function isFinanceManager(profileId: string): Promise<boolean> {
 }
 
 async function financeManagerMatrixAllowed(identityId: string, path: string, method: string): Promise<boolean> {
-  const moduleKeys = path.startsWith('/api/maintenance/')
-    ? ['mant_operaciones', 'mant_gerencial', 'mant_recursos', 'mant_documentos']
-    : path.startsWith('/api/bodega/')
-      ? ['bodega_inventario', 'bodega_documentos']
-      : null;
+  const readOnly = ['GET', 'HEAD', 'OPTIONS'].includes(method);
+  // The inventory dashboard uses this exact read endpoint outside /api/bodega.
+  // Do not grant access to other inventory endpoints or to write methods.
+  if (path === '/api/inventory/intelligence' && !readOnly) return false;
+  const moduleKeys = path === '/api/inventory/intelligence'
+    ? ['bodega_inventario']
+    : path.startsWith('/api/maintenance/')
+      ? ['mant_operaciones', 'mant_gerencial', 'mant_recursos', 'mant_documentos']
+      : path.startsWith('/api/bodega/')
+        ? ['bodega_inventario', 'bodega_documentos']
+        : null;
   if (!moduleKeys) return false;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -214,7 +220,6 @@ async function financeManagerMatrixAllowed(identityId: string, path: string, met
     .in('module_key', moduleKeys);
   if (accessError) throw accessError;
 
-  const readOnly = ['GET', 'HEAD', 'OPTIONS'].includes(method);
   return (accessRows ?? []).some((row) =>
     readOnly
       ? row.access_level === 'ED' || row.access_level === 'LEC'

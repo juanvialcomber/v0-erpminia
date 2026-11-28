@@ -54,14 +54,14 @@ export function ProcurementReceiptInbox() {
   async function receive() {
     if (!order || saving) return;
     const lines = orderLines.map((line) => {
-      const received = Number(qty[line.id] || 0);
+      const received = (qty[line.id] || '').trim();
       return {
         purchase_order_line_id: line.id,
         quantity_received: received,
         quantity_accepted: received,
         quantity_rejected: 0,
       };
-    }).filter((line) => line.quantity_received > 0);
+    }).filter((line) => line.quantity_received !== '' && Number(line.quantity_received) !== 0);
 
     if (!lines.length) {
       setMessage('Ingresa al menos una cantidad recibida.');
@@ -135,6 +135,8 @@ export function ProcurementReceiptInbox() {
                 <Label>Recibir ahora</Label>
                 <Input
                   type="number"
+                  inputMode="decimal"
+                  step="0.000001"
                   min="0"
                   max={remaining}
                   value={qty[line.id] || ''}
