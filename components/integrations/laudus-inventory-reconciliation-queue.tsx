@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
+import { LaudusSourceMark } from '@/components/integrations/laudus-source-mark';
 import { ArrowRight, CheckCircle2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -149,7 +150,7 @@ export function LaudusInventoryReconciliationQueue() {
           </div>:<p className="text-sm text-muted-foreground">Puedes consultar el caso. Sólo los responsables autorizados pueden resolverlo.</p>}
           <details className="rounded-md border"><summary className="cursor-pointer px-3 py-2 text-sm font-medium">Ver respaldo del material</summary>
             <div className="space-y-3 border-t p-3 text-xs text-muted-foreground">
-              <p>Fecha del saldo Laudus: {dateLabel(row.laudusSyncedAt)} · registro MOTIL: {dateLabel(row.motilUpdatedAt)}</p>
+              <div className="flex items-center gap-2"><LaudusSourceMark compact state="review"/><p>Fecha del saldo Laudus: {dateLabel(row.laudusSyncedAt)} · registro MOTIL: {dateLabel(row.motilUpdatedAt)}</p></div>
               <div><p className="font-medium text-foreground">Último saldo MOTIL</p>{row.motilSnapshot?<p className="mt-1">{fmt(row.motilSnapshot.quantity)} {row.unit||''} · {row.motilSnapshot.warehouseCode||'Bodega no informada'} · {dateLabel(row.motilSnapshot.snapshotDate)} · {row.motilSnapshot.validationStatus||'Sin validación'}</p>:<p>Sin saldo registrado.</p>}</div>
               <div><p className="font-medium text-foreground">Historial de compras</p>{row.procurement?<p className="mt-1">{fmt(row.procurement.purchaseOrderCount)} órdenes · {fmt(row.procurement.supplierCount)} proveedores · última compra: {row.procurement.lastPurchaseDate||'Sin fecha'} · costo medio: {fmt(row.procurement.weightedAverageUnitCost)} · cantidad histórica: {fmt(row.procurement.totalQuantityPurchased)} {row.unit||''}</p>:<p>Sin historial disponible.</p>}</div>
               {row.productId&&<Link className="inline-flex font-medium underline underline-offset-4" prefetch={false} href={'/dashboard/bodega/productos-360?productId='+encodeURIComponent(row.productId)}>Ver ficha del material</Link>}
