@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
-import { ArrowRight, ClipboardCheck, PackageCheck, QrCode, Search, Boxes, Scale } from 'lucide-react';
+import { ArrowRight, ChevronDown, ClipboardCheck, PackageCheck, Search, Boxes } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useModuleAccess } from '@/hooks/use-module-access';
 import { Button } from '@/components/ui/button';
@@ -11,39 +11,38 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatePanel } from '@/components/ui/state-panel';
-import { warehousePrimaryTasks, warehouseInventoryTasks } from '@/lib/bodega/warehouse-workspace.mjs';
+import { warehouseWorkGroups } from '@/lib/bodega/warehouse-workspace.mjs';
 
-const taskIcons = [QrCode, PackageCheck, ClipboardCheck];
-const inventoryIcons = [Search, Boxes, Scale];
+const workIcons = [PackageCheck, Boxes, ClipboardCheck];
 
 export function WarehouseToday() {
-  const groups = [
-    { name: 'Trabajo diario', tasks: warehousePrimaryTasks, icons: taskIcons },
-    { name: 'Inventario', tasks: warehouseInventoryTasks, icons: inventoryIcons },
-  ];
-  return <section className="max-w-4xl space-y-8">
+  const [openGroup,setOpenGroup] = useState<string|null>(null);
+  return <section className="max-w-3xl space-y-6">
     <header className="space-y-2">
       <h1 className="text-3xl font-semibold tracking-tight">Mi Bodega</h1>
       <p className="text-sm text-muted-foreground">¿Qué necesitas resolver hoy?</p>
     </header>
-    {groups.map((group, index) => <section key={group.name} className="space-y-3" aria-label={group.name}>
-      <h2 className="text-sm font-medium text-muted-foreground">{group.name}</h2>
-      <div className={index===0?'grid gap-3 sm:grid-cols-3':'divide-y rounded-lg border bg-card'}>
-        {group.tasks.map((task, i) => {
-          const Icon = group.icons[i];
-          return <Link key={task.href} href={task.href} prefetch={false}
-            className={index===0?'group flex min-h-32 flex-col justify-between gap-3 rounded-lg border bg-card p-4 transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring':'group flex items-center gap-3 px-4 py-3 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring'}>
+    <div className="divide-y overflow-hidden rounded-lg border bg-card" aria-label="Trabajo diario de Bodega">
+      {warehouseWorkGroups.map((group,index) => {
+        const Icon=workIcons[index];
+        const expanded=openGroup===group.key;
+        return <section key={group.key} aria-label={group.label}>
+          <button type="button" aria-expanded={expanded} aria-controls={'warehouse-group-'+group.key} onClick={()=>setOpenGroup(expanded?null:group.key)} className="flex min-h-20 w-full items-center gap-4 px-4 py-4 text-left hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
             <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true"/>
-            <div className="flex-1"><p className="font-medium">{task.title}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{task.description}</p></div>
-            <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
-          </Link>;
-        })}
-      </div>
-    </section>)}
+            <span className="min-w-0 flex-1"><span className="block text-base font-semibold">{group.label}</span><span className="mt-1 block text-sm text-muted-foreground">{group.description}</span></span>
+            <ChevronDown className={'h-4 w-4 shrink-0 text-muted-foreground transition-transform '+(expanded?'rotate-180':'')} aria-hidden="true"/>
+          </button>
+          <div id={'warehouse-group-'+group.key} hidden={!expanded} className="divide-y border-t bg-muted/10">
+            {group.tasks.map(task=><Link key={task.href} href={task.href} prefetch={false} className="flex items-center gap-3 px-4 py-3 pl-12 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{task.title}</span><span className="mt-1 block text-xs text-muted-foreground">{task.description}</span></span><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
+            </Link>)}
+          </div>
+        </section>;
+      })}
+    </div>
     <details className="rounded-lg border">
       <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Más consultas y respaldos</summary>
       <div className="flex flex-col gap-3 border-t px-4 py-4 text-sm sm:flex-row sm:flex-wrap sm:gap-5">
-        <Link className="underline underline-offset-4" href="/dashboard/bodega/repuestos-criticos" prefetch={false}>Repuestos críticos</Link>
         <Link className="underline underline-offset-4" href="/dashboard/bodega/documentos" prefetch={false}>Documentos</Link>
         <Link className="underline underline-offset-4" href="/dashboard/bodega?detalle=fuentes" prefetch={false}>Estado y respaldo de inventario</Link>
         <Link className="underline underline-offset-4" href="/dashboard/acciones" prefetch={false}>Mi trabajo</Link>
