@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
 const text = (value: unknown) => String(value ?? '').trim();
 const num = (value: unknown) => Number(value ?? 0);
@@ -34,6 +35,8 @@ function classify(row: any) {
 }
 
 export async function GET(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   try {
@@ -81,13 +84,15 @@ export async function GET(request: NextRequest) {
       approved_lifecycle_relations: relations.filter((row) => row.status === 'approved').length,
     };
 
-    return NextResponse.json({ counts, items: visible.slice(0, 1500), relations: enrichedRelations, generatedAt: new Date().toISOString() });
+    return NextResponse.json({ counts, items: visible.slice(0, 1500), relations: enrichedRelations, canManage: access.canWrite, generatedAt: new Date().toISOString() });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo evaluar repuestos críticos.' }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO, true);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const body = await request.json().catch(() => null);
@@ -140,6 +145,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO, true);
+  if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const body = await request.json().catch(() => null);

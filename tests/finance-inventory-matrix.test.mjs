@@ -9,6 +9,12 @@ const start = proxy.indexOf('async function financeManagerMatrixAllowed(');
 const end = proxy.indexOf('\nfunction financeManagerAllowed(',start);
 const source = ts.transpileModule(proxy.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 const path = '/api/inventory/intelligence';
+const bodegaReadRoutes = [
+  path,
+  '/api/integrations/laudus/inventory-reconciliation-review',
+  '/api/integrations/laudus/inventory-readiness',
+  '/api/inventory/critical-spares',
+];
 function harness({level='LEC',module='bodega_inventario',status='active',linked=false,failed=false} = {}) {
   let lookups=0;
   const profile={id:'profile',cargo_id:'cargo',status};
@@ -31,16 +37,24 @@ function harness({level='LEC',module='bodega_inventario',status='active',linked=
   return {check:(p=path,m='GET')=>sandbox.financeManagerMatrixAllowed('identity',p,m),lookups:()=>lookups};
 }
 test('finance inventory read requires the exact inventory permission, including linked identities',async()=>{
-  for(const level of ['LEC','ED']) assert.equal(await harness({level,linked:true}).check(),true);
-  assert.equal(await harness({level:'SR'}).check(),false);
-  assert.equal(await harness({module:'bodega_documentos'}).check(),false);
-  assert.equal(await harness({status:'inactive'}).check(),false);
-  await assert.rejects(()=>harness({failed:true}).check(),/DB unavailable/);
+  for (const route of bodegaReadRoutes) {
+    for (const level of ['LEC','ED']) for (const method of ['GET','HEAD','OPTIONS']) {
+      assert.equal(await harness({level,linked:true}).check(route,method),true);
+    }
+    assert.equal(await harness({level:'SR'}).check(route),false);
+    assert.equal(await harness({module:'bodega_documentos'}).check(route),false);
+    assert.equal(await harness({status:'inactive'}).check(route),false);
+    await assert.rejects(()=>harness({failed:true}).check(route),/DB unavailable/);
+  }
 });
 test('finance inventory exception never grants write or adjacent endpoints',async()=>{
   const h=harness({level:'ED'});
-  for(const method of ['POST','PATCH','PUT','DELETE']) assert.equal(await h.check(path,method),false);
-  assert.equal(await h.check(path+'/other'),false);
+  for (const route of bodegaReadRoutes) {
+    for (const method of ['POST','PATCH','PUT','DELETE']) assert.equal(await h.check(route,method),false);
+    assert.equal(await h.check(route+'/other'),false);
+  }
   assert.equal(await h.check('/api/inventory/other'),false);
+  assert.equal(await h.check('/api/integrations/laudus/kardex-sync','POST'),false);
+  assert.equal(await h.check('/api/integrations/laudus/other'),false);
   assert.equal(h.lookups(),0);
 });
