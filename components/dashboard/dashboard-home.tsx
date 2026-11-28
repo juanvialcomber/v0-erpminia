@@ -376,12 +376,11 @@ function GeneralDashboardHome({ locale, dictionary }: { locale: Locale; dictiona
           <PageHeaderDescription>
             {persona
               ? `${inbox.data?.profile?.name ? `${inbox.data.profile.name} · ` : ''}${persona.description}`
-              : 'Revisa lo que requiere tu atención. Los indicadores y accesos adicionales están en Ver más.'}
+              : 'Revisa tus pendientes. Los accesos de tu área y los indicadores están debajo.'}
           </PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions>
-          {persona ? <Button asChild><Link href={persona.primaryAction.href}><ArrowRight className="h-4 w-4" />{persona.primaryAction.label}</Link></Button> : null}
-          <Button asChild variant={persona ? 'outline' : 'default'}><Link href="/dashboard/acciones"><Inbox className="h-4 w-4" />{t.actions}</Link></Button>
+          <Button asChild><Link href="/dashboard/acciones" prefetch={false}><Inbox className="h-4 w-4" />{t.actions}</Link></Button>
         </PageHeaderActions>
       </PageHeader>
 
@@ -403,9 +402,22 @@ function GeneralDashboardHome({ locale, dictionary }: { locale: Locale; dictiona
           : <div className="overflow-hidden rounded-lg border bg-card">{tasks.map((task) => <Link key={task.task_key} href={task.module_route || '/dashboard/acciones'} className="group flex items-center gap-4 border-b px-4 py-3 last:border-0 hover:bg-muted/30"><AlertTriangle className="h-4 w-4 shrink-0 text-muted-foreground" /><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-sm font-medium">{task.title}</p>{task.severity === 'critical' ? <Badge variant="destructive">{t.criticalBadge}</Badge> : null}</div><p className="text-xs leading-relaxed text-muted-foreground">{task.role_action || task.evidence_summary || task.urgency_label || task.domain}</p></div><ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1" /></Link>)}</div>}
       </section>
 
+      {persona ? <section className="max-w-3xl rounded-lg border bg-card">
+        <Link href={persona.primaryAction.href} prefetch={false} className="flex items-center gap-3 px-4 py-4 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{persona.primaryAction.label}</span><span className="mt-1 block text-xs text-muted-foreground">Mi área</span></span><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground"/></Link>
+      </section> : null}
+      <details className="group rounded-lg border bg-card">
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Accesos de mi área</summary>
+        <div className="divide-y border-t">
+          {config.shortcuts.map((item) => {
+            if (persona?.primaryAction.href===item.href || item.href==='/dashboard/acciones') return null;
+            const Icon = item.href.includes('mantenimiento') ? Wrench : item.href.includes('sondaje') ? Drill : item.href.includes('produccion') ? Factory : Gauge;
+            return <Link key={item.href} href={item.href} prefetch={false} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"><Icon className="h-4 w-4 shrink-0 text-muted-foreground"/><div className="min-w-0 flex-1"><p className="text-sm font-medium">{item.label}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground"/></Link>;
+          })}
+        </div>
+      </details>
       <details className="group rounded-lg border bg-card" data-testid="dashboard-more-details" onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
-          Ver más · Indicadores y accesos
+          Ver más · Indicadores
         </summary>
         <div className="space-y-6 border-t p-4">
           {personaKey && !inboxUnavailable ? <PersonaSummaryStrip personaKey={personaKey} summary={inbox.data?.summary} loading={loading} coverageAvailable={inbox.data?.coverageAvailable} /> : null}
@@ -426,15 +438,6 @@ function GeneralDashboardHome({ locale, dictionary }: { locale: Locale; dictiona
 
       {mode === 'management' && !personaKey ? <HomeDecisionPriorities dictionary={dictionary} locale={locale} /> : null}
 
-      <section className="space-y-3">
-        <div><h2 className="text-lg font-semibold">{t.shortcutsTitle}</h2><p className="text-sm text-muted-foreground">{t.shortcutsSubtitle}</p></div>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {config.shortcuts.map((item) => {
-            const Icon = item.href.includes('mantenimiento') ? Wrench : item.href.includes('sondaje') ? Drill : item.href.includes('produccion') ? Factory : Gauge;
-            return <Link key={item.href} href={item.href} className="group rounded-lg border bg-card p-4 hover:bg-muted/30"><div className="flex items-start gap-3"><div className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-background"><Icon className="h-4 w-4" /></div><div className="min-w-0 flex-1"><p className="text-sm font-medium">{item.label}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{item.detail}</p></div><ArrowRight className="mt-1 h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-1" /></div></Link>;
-          })}
-        </div>
-      </section>
         </div>
       </details>
     </div>

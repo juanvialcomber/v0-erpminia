@@ -2,11 +2,11 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useModuleAccess } from '@/hooks/use-module-access';
-import { isWarehouseChief } from '@/lib/bodega/warehouse-workspace.mjs';
+import { isWarehouseChief, warehouseWorkGroups } from '@/lib/bodega/warehouse-workspace.mjs';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 // One entry for each real workflow. Secondary tools stay available under "Más".
@@ -28,18 +28,8 @@ const secondaryItems = [
   { href: '/dashboard/bodega/importar-datos', label: 'Importar datos' },
 ];
 
-const chiefItems = [
-  { href: '/dashboard/bodega', label: 'Hoy' },
-  { href: '/dashboard/bodega/vales', label: 'Vales' },
-  { href: '/dashboard/bodega/recepciones', label: 'Recepciones' },
-  { href: '/dashboard/bodega/conciliar', label: 'Conciliar' },
-];
 const chiefSecondary = [
-  { href: '/dashboard/bodega/materiales-mantenimiento', label: 'Materiales de OT' },
-  { href: '/dashboard/bodega/conteo-motil', label: 'Contar stock' },
-  { href: '/dashboard/bodega/inventario', label: 'Buscar inventario' },
   { href: '/dashboard/acciones', label: 'Mi trabajo' },
-  { href: '/dashboard/bodega/repuestos-criticos', label: 'Repuestos críticos' },
   ...secondaryItems,
   { href: '/dashboard/bodega?detalle=fuentes', label: 'Respaldo de inventario' },
 ];
@@ -51,12 +41,30 @@ function isActive(pathname: string, href: string) {
 
 export default function WarehouseLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const params = useSearchParams();
   const { canEdit, canView, ready, cargoName } = useModuleAccess();
   const compact = ready && canView('bodega_inventario') && isWarehouseChief(cargoName);
-  const primaryItems = compact ? chiefItems : operationItems;
+  const primaryItems = operationItems;
   const visibleSecondary = (compact ? chiefSecondary : secondaryItems).filter((item) =>
     item.href !== '/dashboard/bodega/importar-datos' || (ready && canEdit('bodega_inventario')));
-  const secondaryActive = visibleSecondary.some((item) => isActive(pathname, item.href));
+  const isDetail=pathname==='/dashboard/bodega' && params.get('detalle')==='fuentes';
+  const secondaryActive = isDetail || visibleSecondary.some((item) => isActive(pathname, item.href));
+  if (compact) return <div className="space-y-5">
+    <nav aria-label="Trabajo de Bodega" className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border pb-1">
+      <Link href="/dashboard/bodega" prefetch={false} aria-current={pathname==='/dashboard/bodega'&&!isDetail?'page':undefined} className={cn('inline-flex min-h-10 items-center px-3 text-sm font-medium rounded-md focus-visible:ring-2 focus-visible:ring-ring',pathname==='/dashboard/bodega'&&!isDetail?'bg-muted text-foreground':'text-muted-foreground hover:text-foreground')}>Hoy</Link>
+      {warehouseWorkGroups.map(group=>{
+        const active=group.tasks.some(task=>isActive(pathname,task.href));
+        return <DropdownMenu key={group.key}>
+          <DropdownMenuTrigger asChild><button type="button" className={cn('inline-flex min-h-10 items-center gap-1 rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring',active?'bg-muted text-foreground':'text-muted-foreground hover:text-foreground')}>{group.label}<ChevronDown className="h-3.5 w-3.5" aria-hidden="true"/></button></DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-48">{group.tasks.map(task=><DropdownMenuItem key={task.href} asChild><Link href={task.href} prefetch={false} aria-current={isActive(pathname,task.href)?'page':undefined}>{task.title}</Link></DropdownMenuItem>)}</DropdownMenuContent>
+        </DropdownMenu>;
+      })}
+      <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Más opciones de Bodega" className={cn('inline-flex min-h-10 items-center gap-1 rounded-md px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring',secondaryActive?'bg-muted text-foreground':'text-muted-foreground hover:text-foreground')}>Más<ChevronDown className="h-3.5 w-3.5" aria-hidden="true"/></button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-48">{visibleSecondary.map(item=><DropdownMenuItem asChild key={item.href}><Link href={item.href} prefetch={false}>{item.label}</Link></DropdownMenuItem>)}</DropdownMenuContent>
+      </DropdownMenu>
+    </nav>
+    {children}
+  </div>;
 
   return (
     <div className="space-y-5">
