@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import useSWR from 'swr';
-import { AlertTriangle, CheckCircle2, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, RefreshCw, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -66,6 +67,9 @@ const statusLabel = (decision: Count['decision']) => decision === 'approved_for_
   : decision === 'recount_required' ? 'Requiere reconteo' : 'Pendiente de segunda revisión';
 
 export default function ConteoMotilPage() {
+  const [targetProductId,setTargetProductId] = useState<string|null>(null);
+  const [routeReady,setRouteReady] = useState(false);
+  useEffect(()=>{setTargetProductId(new URLSearchParams(window.location.search).get('productId'));setRouteReady(true)},[]);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -81,7 +85,7 @@ export default function ConteoMotilPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
-  const key = '/api/bodega/motil-counts?search=' + encodeURIComponent(search) + '&page=' + page + '&countPage=' + countPage;
+  const key = routeReady ? '/api/bodega/motil-counts?search=' + encodeURIComponent(search) + '&page=' + page + '&countPage=' + countPage + (targetProductId?'&productId='+encodeURIComponent(targetProductId):'') : null;
   const { data, error, isLoading, mutate } = useSWR(key, fetcher, { revalidateOnFocus: false });
 
   function openCount(product: Product) {
@@ -164,15 +168,9 @@ export default function ConteoMotilPage() {
         </Button>
       </div>
 
-      <section className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-4">
-        <div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-primary" /><h2 className="font-medium">MOTIL inicia el saldo operacional</h2></div>
-        <p className="text-sm text-muted-foreground">
-          Registra desde el catálogo validado de MOTIL, aunque Laudus no tenga saldo o su dato no sea confiable. Cada conteo queda como evidencia y exige revisión por una segunda persona asignada. Laudus no alimenta esta lista ni modifica el resultado.
-        </p>
-        <p className="text-sm font-medium">
-          La aprobación deja el conteo listo para apertura. En esta etapa no cambia el stock disponible; el libro de movimientos actual todavía usa cantidades enteras y debe adaptarse antes de aplicar saldos.
-        </p>
-      </section>
+      {targetProductId?<div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"><p className="text-sm font-medium">Conteo del material seleccionado en conciliación</p><Button asChild variant="outline" size="sm"><Link href="/dashboard/bodega/conciliar">Volver a conciliación</Link></Button></div>:null}
+      <p className="text-sm text-muted-foreground">Cuenta físicamente el material. El registro requiere una segunda revisión y no modifica el stock disponible.</p>
+      <details className="rounded-md border"><summary className="cursor-pointer px-3 py-2 text-sm">Cómo se valida el conteo</summary><p className="border-t p-3 text-xs text-muted-foreground">Registra desde el catálogo validado de MOTIL aunque Laudus no tenga saldo confiable. La aprobación deja el conteo listo para apertura, sin aplicar saldos automáticamente.</p></details>
 
       {message ? <div role="status" className="rounded-md border p-3 text-sm">{message}</div> : null}
       {errorMessage ? <div role="alert" className="flex items-start gap-2 rounded-md border p-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{errorMessage}</div> : null}
@@ -187,13 +185,13 @@ export default function ConteoMotilPage() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="font-semibold">Catálogo validado de MOTIL</h2>
+            <h2 className="font-semibold">{targetProductId?'Material por contar':'Buscar material'}</h2>
             <p className="text-xs text-muted-foreground">{data ? data.productCount.toLocaleString('es-CL') + ' productos disponibles para conteo' : 'Cargando catálogo…'}</p>
           </div>
-          <form className="flex w-full max-w-md gap-2" onSubmit={(event) => { event.preventDefault(); setSearch(searchInput.trim()); setPage(0); setActiveProduct(null); }}>
+          {!targetProductId?<form className="flex w-full max-w-md gap-2" onSubmit={(event) => { event.preventDefault(); setSearch(searchInput.trim()); setPage(0); setActiveProduct(null); }}>
             <Input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Código o nombre de producto" aria-label="Buscar producto MOTIL" />
             <Button type="submit" variant="secondary"><Search className="mr-1 h-4 w-4" />Buscar</Button>
-          </form>
+          </form>:null}
         </div>
 
         {isLoading ? <p className="rounded-md border p-4 text-sm text-muted-foreground">Cargando productos de MOTIL…</p> : null}

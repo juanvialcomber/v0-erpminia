@@ -32,12 +32,12 @@ const chiefItems = [
   { href: '/dashboard/bodega', label: 'Hoy' },
   { href: '/dashboard/bodega/vales', label: 'Vales' },
   { href: '/dashboard/bodega/recepciones', label: 'Recepciones' },
-  { href: '/dashboard/bodega/inventario', label: 'Inventario' },
+  { href: '/dashboard/bodega/conciliar', label: 'Conciliar' },
 ];
 const chiefSecondary = [
   { href: '/dashboard/bodega/materiales-mantenimiento', label: 'Materiales de OT' },
   { href: '/dashboard/bodega/conteo-motil', label: 'Contar stock' },
-  { href: '/dashboard/bodega/conciliar', label: 'Conciliar diferencias' },
+  { href: '/dashboard/bodega/inventario', label: 'Buscar inventario' },
   { href: '/dashboard/acciones', label: 'Mi trabajo' },
   { href: '/dashboard/bodega/repuestos-criticos', label: 'Repuestos críticos' },
   ...secondaryItems,

@@ -49,6 +49,8 @@ export async function GET(request: NextRequest) {
     const warehouse = await centralWarehouse(context);
     if (!warehouse) return NextResponse.json({ error: 'Bodega Central (002) no está configurada.' }, { status: 503 });
     const search = String(request.nextUrl.searchParams.get('search') || '').trim().slice(0, 80);
+    const productId = request.nextUrl.searchParams.get('productId')?.trim() || '';
+    if (productId && !UUID.test(productId)) return NextResponse.json({ error: 'Producto inválido.' }, { status: 400 });
     const page = Number(request.nextUrl.searchParams.get('page') || 0);
     const offset = Number.isFinite(page) ? Math.min(100000, Math.max(0, Math.trunc(page)) * 50) : 0;
     const countPage = Number(request.nextUrl.searchParams.get('countPage') || 0);
@@ -57,18 +59,21 @@ export async function GET(request: NextRequest) {
     let catalogQuery = context.supabase.from('bodega_motil_stock_count_catalog_v1')
       .select('canonical_product_id,product_code,product_name,description,unit_of_measure', { count: 'exact' })
       .eq('organization_id', context.organizationId).order('product_code', { ascending: true });
+    if (productId) catalogQuery = catalogQuery.eq('canonical_product_id', productId);
     if (search) {
       const pattern = stockSearchPattern(search);
       if (!pattern) return NextResponse.json({ error: 'Busca por código o nombre de producto.' }, { status: 400 });
       catalogQuery = catalogQuery.or('product_code.ilike.%' + pattern + '%,product_name.ilike.%' + pattern + '%,description.ilike.%' + pattern + '%');
     }
 
-    const [{ data: products, error: catalogError, count }, { data: counts, error: countsError, count: countRecordCount }] = await Promise.all([
-      catalogQuery.range(offset, offset + 49),
-      context.supabase.from('bodega_motil_stock_count_queue_v1')
+    let countQuery = context.supabase.from('bodega_motil_stock_count_queue_v1')
         .select('id,warehouse_id,canonical_product_id,product_code,product_name,unit_of_measure,counted_quantity,counted_by,counted_at,note,evidence_reference,decision,reviewed_by,reviewed_at,review_note', { count: 'exact' })
         .eq('organization_id', context.organizationId).eq('warehouse_id', warehouse.id)
-        .order('counted_at', { ascending: false }).range(countOffset, countOffset + 49),
+        .order('counted_at', { ascending: false });
+    if (productId) countQuery = countQuery.eq('canonical_product_id', productId);
+    const [{ data: products, error: catalogError, count }, { data: counts, error: countsError, count: countRecordCount }] = await Promise.all([
+      catalogQuery.range(offset, offset + 49),
+      countQuery.range(countOffset, countOffset + 49),
     ]);
     if (catalogError) throw catalogError;
     if (countsError) throw countsError;
