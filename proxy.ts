@@ -167,10 +167,16 @@ async function isFinanceManager(profileId: string): Promise<boolean> {
 
 async function financeManagerMatrixAllowed(identityId: string, path: string, method: string): Promise<boolean> {
   const readOnly = ['GET', 'HEAD', 'OPTIONS'].includes(method);
-  // The inventory dashboard uses this exact read endpoint outside /api/bodega.
-  // Do not grant access to other inventory endpoints or to write methods.
-  if (path === '/api/inventory/intelligence' && !readOnly) return false;
-  const moduleKeys = path === '/api/inventory/intelligence'
+  // Exact Bodega read dependencies outside /api/bodega. Each route also
+  // enforces the inventory module and organization context server-side.
+  const inventoryReadRoute = [
+    '/api/inventory/intelligence',
+    '/api/integrations/laudus/inventory-reconciliation-review',
+    '/api/integrations/laudus/inventory-readiness',
+    '/api/inventory/critical-spares',
+  ].includes(path);
+  if (inventoryReadRoute && !readOnly) return false;
+  const moduleKeys = inventoryReadRoute
     ? ['bodega_inventario']
     : path.startsWith('/api/maintenance/')
       ? ['mant_operaciones', 'mant_gerencial', 'mant_recursos', 'mant_documentos']
