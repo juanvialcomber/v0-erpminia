@@ -113,7 +113,9 @@ export default function BodegaMaintenanceSupplyPage() {
       </PageHeaderActions>
     </PageHeader>
 
-    <section className="grid gap-3 md:grid-cols-2">
+    <details className="rounded-lg border bg-card">
+      <summary className="cursor-pointer p-3 text-sm font-medium">Cómo se verifican las cantidades</summary>
+      <section className="grid gap-3 border-t p-3 md:grid-cols-2">
       <div className="rounded-lg border bg-card p-4">
         <div className="flex items-center gap-2"><Boxes className="h-4 w-4 text-muted-foreground" /><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Fuente de stock</p></div>
         <p className="mt-2 font-medium">{authorityCurrent ? 'Laudus como referencia de validación' : 'Corte Laudus en revisión'}</p>
@@ -122,10 +124,11 @@ export default function BodegaMaintenanceSupplyPage() {
       </div>
       <div className="rounded-lg border bg-muted/20 p-4">
         <div className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 text-muted-foreground" /><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Cómo leer las cantidades</p></div>
-        <p className="mt-2 text-sm">El corte Laudus sirve para validar la cantidad que se dejará registrada en el inventario canónico de MOTIL. La vista compara totales por producto y no confirma una reserva ni una ubicación física.</p>
+        <p className="mt-2 text-sm">Laudus es una referencia para revisar cantidades. No confirma reserva ni existencia física.</p>
         <p className="mt-1 text-xs text-muted-foreground">Esta etapa es de consulta: todavía no importa ni reemplaza saldos. Las acciones operacionales de MOTIL siguen funcionando sin bloqueo.</p>
       </div>
-    </section>
+      </section>
+    </details>
 
     {error ? <StatePanel title="No se pudo cargar la relación" description={error.message} /> : null}
     {isLoading ? <StatePanel title="Cargando materiales de OT" description="Consultando requerimientos y la fuente de stock." /> : null}

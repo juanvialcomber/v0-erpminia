@@ -2,6 +2,9 @@
 
 import Link from 'next/link';
 import useSWR from 'swr';
+import { useModuleAccess } from '@/hooks/use-module-access';
+import { isWarehouseChief } from '@/lib/bodega/warehouse-workspace.mjs';
+import { WarehouseToday } from '@/components/bodega/warehouse-workspace';
 import { useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, Drill, Factory, Gauge, Inbox, Wrench } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -338,6 +341,14 @@ function configFor(
 }
 
 export function DashboardHome({ locale, dictionary }: { locale: Locale; dictionary: Dictionary }) {
+  const {ready, cargoName, canView, error} = useModuleAccess();
+  if (error) return <StatePanel tone="error" title="No se pudieron verificar tus permisos" />;
+  if (!ready) return <StatePanel tone="loading" title="Cargando tu espacio de trabajo" />;
+  if (canView('bodega_inventario') && isWarehouseChief(cargoName)) return <WarehouseToday />;
+  return <GeneralDashboardHome locale={locale} dictionary={dictionary} />;
+}
+
+function GeneralDashboardHome({ locale, dictionary }: { locale: Locale; dictionary: Dictionary }) {
   const t = dictionary.app.home;
   const inbox = useSWR<InboxPayload>('/api/actions/inbox', fetcher, { refreshInterval: 60000, revalidateOnFocus: false });
   const mode = resolveMode(inbox.data?.profile?.cargoName);
