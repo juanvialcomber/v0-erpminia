@@ -376,7 +376,7 @@ function GeneralDashboardHome({ locale, dictionary }: { locale: Locale; dictiona
           <PageHeaderDescription>
             {persona
               ? `${inbox.data?.profile?.name ? `${inbox.data.profile.name} · ` : ''}${persona.description}`
-              : 'Revisa lo que requiere tu atención. Los indicadores y accesos adicionales están en Ver más.'}
+              : 'Revisa tus pendientes. Los accesos de tu área y los indicadores están debajo.'}
           </PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions>
