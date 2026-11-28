@@ -100,7 +100,7 @@ export function LaudusInventoryReconciliationQueue() {
   }
 
   if (error) {
-    return <section className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error.message}</section>;
+    return <section role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm"><p>No pudimos consultar las diferencias. Vuelve a intentarlo antes de decidir.</p><Button variant="outline" size="sm" className="mt-3" onClick={() => void mutate()}>Reintentar</Button></section>;
   }
 
   if (isLoading) {
@@ -129,7 +129,7 @@ export function LaudusInventoryReconciliationQueue() {
             <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Revisión Jefe de Bodega</p>
             <div className="mt-1 flex items-center gap-2"><h2 className="text-lg font-semibold">Conciliar evidencia Laudus</h2><LaudusSourceMark state="review" /></div>
             <p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
-              MOTIL no pudo resolver este caso de forma determinística. La decisión humana queda registrada y no cambia stock automáticamente.
+              Compara los saldos y registra tu decisión. No se cambia el stock automáticamente.
             </p>
           </div>
           <div className="text-right text-xs text-muted-foreground">
@@ -168,14 +168,14 @@ export function LaudusInventoryReconciliationQueue() {
 
       <div className="grid gap-px border-t bg-border md:grid-cols-2">
         <div className="bg-card p-4">
-          <p className="text-xs font-medium">Último snapshot MOTIL</p>
+          <p className="text-xs font-medium">Último saldo MOTIL</p>
           {row.motilSnapshot ? (
             <div className="mt-2 space-y-1 text-xs text-muted-foreground">
               <p>Saldo: <span className="font-medium text-foreground">{fmt(row.motilSnapshot.quantity)} {row.unit || ''}</span></p>
               <p>Bodega: {row.motilSnapshot.warehouseCode || 'Sin bodega'}</p>
               <p>Fecha: {row.motilSnapshot.snapshotDate || 'Sin fecha'} · {row.motilSnapshot.validationStatus || 'sin validación'}</p>
             </div>
-          ) : <p className="mt-2 text-xs text-muted-foreground">Sin snapshot MOTIL disponible para este producto.</p>}
+          ) : <p className="mt-2 text-xs text-muted-foreground">Sin saldo MOTIL registrado para este producto.</p>}
         </div>
         <div className="bg-card p-4">
           <p className="text-xs font-medium">Historial de compras</p>

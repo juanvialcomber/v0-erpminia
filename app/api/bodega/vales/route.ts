@@ -76,6 +76,9 @@ export async function GET(request: NextRequest) {
     let query = db.from('warehouse_consumption_vouchers').select('*,warehouse_consumption_voucher_lines(*)').eq('organization_id', org);
     if (!access.can_approve && !access.can_deliver) query = query.eq('requested_by', context.userId);
     const qr = request.nextUrl.searchParams.get('qr');
+    const view = request.nextUrl.searchParams.get('view');
+    if (!qr && view === 'active') query = query.in('status', ['pending','approved']);
+    if (!qr && view === 'history') query = query.in('status', ['delivered','rejected','cancelled']);
     if (qr) {
       if (!uuid(qr)) return NextResponse.json({ error: 'Código de vale inválido.' }, { status: 400 });
       query = query.eq('qr_reference', qr);
