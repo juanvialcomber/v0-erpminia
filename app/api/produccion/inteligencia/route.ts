@@ -38,9 +38,9 @@ export async function GET(request:NextRequest){
   const statsThrough=statsDoc?.period_end||null;
   const dataThrough=[plantThrough,transportThrough,statsThrough].filter((v):v is string=>Boolean(v)).sort().at(-1)||null;
   const taggedPlans=plan.data||[];
-  const activePlan=taggedPlans.find(p=>p.period_start<=dataThrough&&p.period_end>=dataThrough)||null;
   const latestTaggedPlan=taggedPlans[0]||null;
-  if(!dataThrough) return NextResponse.json({dataThrough:null,transportThrough:null,plantThrough:null,plan:activePlan,mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
+  if(!dataThrough) return NextResponse.json({dataThrough:null,transportThrough:null,plantThrough:null,plan:null,planBaseline:{status:'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
+  const activePlan=taggedPlans.find(p=>p.period_start<=dataThrough&&p.period_end>=dataThrough)||null;
 
   const planStart=activePlan?.period_start||`${dataThrough.slice(0,7)}-01`;
   const planEnd=activePlan?.period_end||dataThrough;
