@@ -47,6 +47,9 @@ const shortcuts = [
 export default function ComprasPage() {
   const { data, error, isLoading, mutate } = useSWR<Overview>('/api/procurement/overview', fetcher, { revalidateOnFocus: false });
   const sourceStatus = useDataSourceStatus();
+  const safeMetric = (value: number | undefined) =>
+    isLoading || error || typeof value !== 'number' || !Number.isFinite(value) ? '—' : value.toLocaleString('es-CL');
+  const safeReceipts = error ? '—' : data?.operational.receipts ?? '—';
 
   return (
     <div className="space-y-6">
@@ -103,9 +106,12 @@ export default function ComprasPage() {
               { label: 'Órdenes y proveedores', ready: true, detail: 'Modelo canónico disponible.' },
               { label: 'Recepciones y facturas', ready: true, detail: 'Flujo operacional disponible.' },
               { label: 'Revisión de diferencias', ready: true, detail: 'Excepciones disponibles para revisión.' },
-              { label: 'Laudus', ready: sourceStatus.state('laudus') === 'updated', detail: sourceStatus.state('laudus') === 'updated' ? 'Sincronizado.' : 'Revisar estado de sincronización.' },
+              { label: 'Laudus', ready: sourceStatus.state('laudus') === 'updated', detail: sourceStatus.state('laudus') === 'updated' ? 'ERP de compras y proveedores sincronizado.' : sourceStatus.state('laudus') === 'syncing' ? 'Sincronización Laudus en curso.' : sourceStatus.state('laudus') === 'review' ? 'La última sincronización o sus datos requieren revisión.' : sourceStatus.state('laudus') === 'offline' ? 'Conector Laudus desactivado.' : 'Verificando estado del conector Laudus.' },
             ]}
           />
+          <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+            OC canónicas: {safeMetric(data?.canonical.purchaseOrders)} · Proveedores: {safeMetric(data?.canonical.suppliers)} · Recepciones: {safeReceipts} · Documentos: {safeMetric(data?.operational.documents)}
+          </div>
           <LaudusProcurementReadinessCard />
           <LaudusProcurementReconciliationCard canEdit={data?.canEdit === true} />
           <LaudusSupplierResolutionQueueCard />
