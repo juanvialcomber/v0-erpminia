@@ -39,7 +39,7 @@ export function GeologiaMine360({mines,holes,samples}:Props){
         const stale=extractionLag!=null&&extractionLag>7;
         return <article key={mine.id} className="p-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-            <div><p className="text-xs text-muted-foreground">{mine.code||'Mina canónica'}</p><h3 className="text-lg font-semibold">{mine.name}</h3><p className="mt-1 text-xs text-muted-foreground">Estado fuente: {mine.status||'sin estado'} · {mine.sectors} sectores canónicos</p></div>
+            <div><p className="text-xs text-muted-foreground">{mine.code||'Mina canónica'}</p><h3 className="text-lg font-semibold">{mine.name}</h3><p className="mt-1 text-xs text-muted-foreground">Estado fuente: {mine.status||'sin estado'} · {mine.sectors} registros sectoriales canónicos</p></div>
             <div className="text-xs text-muted-foreground md:text-right"><p>Extracción canónica: {date(data?.mineSourceCutoff||data?.dataThrough)}</p><p>{stale?`Fuente atrasada ${extractionLag} días`:'Fuente dentro del corte disponible'}</p></div>
           </div>
 
