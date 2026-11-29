@@ -64,16 +64,6 @@ export function MineSectorIntelligence(){
         action:'Revisar extracción y restricciones operacionales antes del próximo cierre.',
       });
     }
-    const sourceLag=dayDiff(data.plantThrough,data.transportThrough);
-    if(sourceLag!==null&&sourceLag>=3){
-      items.push({
-        key:'transport-freshness',
-        severity:sourceLag>=7?'warning':'info',
-        title:'Falta actualizar transporte',
-        evidence:`TM llega hasta ${date(data.transportThrough)} y Planta hasta ${date(data.plantThrough)}: ${sourceLag} días de diferencia.`,
-        action:'Actualizar transporte antes de usar esta comparación como actual.',
-      });
-    }
     const drillingLag=dayDiff(data.dataThrough,data.drillingFreshness?.max_date||null);
     if(drillingLag!==null&&drillingLag>=3){
       items.push({
