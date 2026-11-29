@@ -22,7 +22,8 @@ type ReviewedTask = {
 
 const norm=(value:string|null|undefined)=>(value||'').trim().toLocaleUpperCase('es-CL').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const daysBetween=(later:string|null,earlier:string|null)=>later&&earlier?Math.max(0,Math.round((new Date(`${later}T12:00:00Z`).getTime()-new Date(`${earlier}T12:00:00Z`).getTime())/86400000)):null;
-const relevantCargos=new Set(['JEFE ING. PLA MINA','JEFE MINA DON JAIME','JEFE MINA PEUMO']);
+const planningCargos=new Set(['JEFE ING. PLA MINA','ASISTENTE INGENIERIA Y PLANIFICACION MINAS']);
+const relevantCargos=new Set([...planningCargos,'JEFE MINA DON JAIME','JEFE MINA PEUMO']);
 const chileToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 function baseTask(args:{
@@ -77,7 +78,7 @@ export async function loadGeologyReviewedRoleTasks({
   const latestTaggedPlan=plans.data?.[0]||null;
   const tasks:ReviewedTask[]=[];
 
-  if(cargo==='JEFE ING. PLA MINA'){
+  if(planningCargos.has(cargo)){
     if(!statsThrough||extractionLag===null||extractionLag>7){
       tasks.push(baseTask({
         organizationId,cargoId,cargoName:cargoName||cargo,key:'geology:source_freshness:extraction',
