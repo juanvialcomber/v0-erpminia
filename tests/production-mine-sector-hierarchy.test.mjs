@@ -33,3 +33,19 @@ test('transversal production analysis remains available without becoming the pri
     assert.match(page, new RegExp(`<${component} \\/>`));
   }
 });
+
+
+test('mine intelligence rejects historical active plans outside the operational cutoff', async () => {
+  const [api, component] = await Promise.all([
+    readFile(new URL('../app/api/produccion/inteligencia/route.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../components/production/mine-sector-intelligence.tsx', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(api, /taggedPlans\.find\(p=>p\.period_start<=dataThrough&&p\.period_end>=dataThrough\)/);
+  assert.match(api, /activePlan\?\(planLines\.data\|\|\[\]\)\.filter\(l=>l\.plan_id===activePlan\.id\):\[\]/);
+  assert.match(api, /status:activePlan\?'current':'no_current_plan'/);
+  assert.match(api, /no se reutilizan líneas sectoriales de un plan histórico marcado active/);
+  assert.match(component, /Baseline de fuentes de Minas/);
+  assert.match(component, /Plan mensual vigente/);
+  assert.match(component, /Último marcado active/);
+});
