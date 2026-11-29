@@ -17,7 +17,7 @@ test('SERNAGEOMIN readiness is read-only, tenant-scoped and explicit about class
 });
 
 test('SERNAGEOMIN readiness covers the major evidence families without claiming certification', async () => {
-  const component = await readFile(componentUrl, 'utf8');
+  const [api, component] = await Promise.all([readFile(apiUrl, 'utf8'), readFile(componentUrl, 'utf8')]);
   for (const label of [
     'Método de explotación y plan minero',
     'Geología, topografía y caracterización del yacimiento',
@@ -26,7 +26,7 @@ test('SERNAGEOMIN readiness covers the major evidence families without claiming 
     'Explosivos y polvorines',
     'Seguridad, procedimientos y fiscalización',
     'Plan de cierre',
-  ]) assert.ok(component.includes(label), `missing ${label}`);
+  ]) assert.ok(api.includes(label), `missing ${label}`);
   assert.match(component, /No certifica cumplimiento/);
   assert.match(component, /capacidad autorizada por faena/);
 });
