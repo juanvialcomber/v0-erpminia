@@ -38,7 +38,7 @@ test('personal work inbox merges geology reviewed tasks and routes them to sourc
   assert.match(source,/loadGeologyReviewedRoleTasks/);
   assert.match(source,/\.\.\.geologyReviewedTasks/);
   assert.match(source,/geology.*source_freshness/s);
-  assert.match(source,/\/dashboard\/produccion\/actualizar-fuentes\?source=extraction/);
+  assert.match(source,/\/dashboard\/produccion\/actualizar-fuentes\/extraccion/);
   assert.match(source,/\/dashboard\/produccion\/geologia\?tab=holes&hole=/);
   assert.match(source,/\/dashboard\/produccion\/inteligencia/);
 });
