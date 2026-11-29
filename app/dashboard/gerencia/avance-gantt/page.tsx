@@ -1,5 +1,9 @@
-import { AlertTriangle, CheckCircle2, CircleDashed, Clock3 } from 'lucide-react';
+'use client';
+
+import { AlertCircle, AlertTriangle, CheckCircle2, CircleDashed, Clock3 } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
+import { Card, CardContent } from '@/components/ui/card';
+import { useAuth } from '@/hooks/use-auth';
 import { currentPhase, ganttUnits, overallProgress, unitProgress } from '@/lib/gerencia/gantt-progress';
 
 const date = new Intl.DateTimeFormat('es-CL', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -11,8 +15,14 @@ function stateLabel(state: 'verified' | 'pending' | 'blocked') {
 }
 
 export default function GanttProgressPage() {
+  const { user, loading, role } = useAuth();
   const overall = overallProgress();
   const phase = currentPhase();
+
+  if (loading) return <div className="flex min-h-[50vh] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-b-primary" /></div>;
+  if (!user || !['superadmin','admin','manager'].includes(role || '')) {
+    return <div className="flex min-h-[50vh] items-center justify-center p-4"><Card className="max-w-md border-destructive/30 bg-destructive/5"><CardContent className="flex gap-3 p-4"><AlertCircle className="h-5 w-5 shrink-0 text-destructive" /><div><h2 className="font-semibold text-destructive">Acceso denegado</h2><p className="mt-1 text-sm text-muted-foreground">Esta vista está reservada a Gerencia y Administración.</p></div></CardContent></Card></div>;
+  }
 
   return (
     <div className="space-y-6">
