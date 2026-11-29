@@ -17,6 +17,8 @@ test('reviewed mine actions are cargo-scoped and read-only',async()=>{
 
 test('mine deviations are suppressed while extraction evidence is stale',async()=>{
   const source=await readFile(loaderUrl,'utf8');
+  assert.match(source,/const today=chileToday\(\)/);
+  assert.match(source,/const extractionLag=daysBetween\(today,statsThrough\)/);
   assert.match(source,/if\(!stats\.data\|\|extractionLag===null\|\|extractionLag>7\) return \[\]/);
   assert.match(source,/No inferir una causa geológica sin respaldo/);
 });
@@ -26,6 +28,7 @@ test('planning lead receives only evidence-backed freshness, plan and immediate 
   assert.match(source,/geology:source_freshness:extraction/);
   assert.match(source,/geology:current_plan:missing/);
   assert.match(source,/production_geology_immediate_tasks_2026_v1/);
+  assert.match(source,/\.limit\(100\)/);
   assert.match(source,/No reutilizar un plan histórico como vigente/);
   assert.match(source,/status:'proposed'/);
 });
