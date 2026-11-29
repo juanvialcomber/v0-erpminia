@@ -9,7 +9,7 @@ type Item={key:string;title:string;status:Status;evidence:string;gap:string;scop
 type Payload={
   generatedAt:string;
   classification:{status:string;latestOperationalPlan:any;note:string};
-  counts:{powderMagazinePermits:number;hseDocuments:number;environmentalCommitments:number};
+  counts:{powderMagazinePermits:number;environmentalCommitments:number};
   items:Item[];
   source:string;
 };
