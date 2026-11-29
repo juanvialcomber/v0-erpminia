@@ -59,6 +59,7 @@ export default function RrhhPage() {
   const withoutProfile = people.filter((person) => !person.profile_id).length;
   const openCases = people.reduce((sum, person) => sum + person.evidence.openCaseCount, 0);
   const countsUnavailable = loading || Boolean(error);
+  const displayCount = (value: number) => countsUnavailable ? '—' : value;
 
   return (
     <div className="space-y-5">
@@ -74,7 +75,7 @@ export default function RrhhPage() {
 
       <section className="rounded-lg border bg-card px-4 py-3" aria-label="Estado de Personas">
         <div className="flex flex-col gap-2 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <p>{countsUnavailable ? 'Resumen no disponible' : `${active} activas · ${withoutProfile} sin acceso vinculado · ${openCases} casos abiertos`}</p>
+          <p>{countsUnavailable ? 'Resumen no disponible' : `${displayCount(active)} activas · ${displayCount(withoutProfile)} sin acceso vinculado · ${displayCount(openCases)} casos abiertos`}</p>
           <Link href="/dashboard/rrhh/calendario" className="font-medium text-foreground hover:underline">Calendario</Link>
         </div>
       </section>
