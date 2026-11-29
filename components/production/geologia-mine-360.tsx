@@ -16,6 +16,7 @@ const norm=(v:string)=>v.toLocaleLowerCase('es-CL').normalize('NFD').replace(/[\
 const n=(v:number,d=0)=>v.toLocaleString('es-CL',{maximumFractionDigits:d});
 const pct=(v:number|null|undefined)=>v==null?'—':`${n(v,1)}%`;
 const date=(v:string|null|undefined)=>v?new Intl.DateTimeFormat('es-CL',{dateStyle:'medium'}).format(new Date(`${v}T12:00:00`)):'N/D';
+const operationalOwner=(name:string)=>norm(name).includes('donjaime')?'JEFE MINA DON JAIME':norm(name).includes('peumo')?'JEFE MINA PEUMO':'Gerente de Operaciones';
 
 export function GeologiaMine360({mines,holes,samples}:Props){
   const {data,error,isLoading}=useSWR<IntelPayload>('/api/produccion/inteligencia',fetcher,{revalidateOnFocus:false});
@@ -39,7 +40,7 @@ export function GeologiaMine360({mines,holes,samples}:Props){
         const stale=extractionLag!=null&&extractionLag>7;
         return <article key={mine.id} className="p-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-            <div><p className="text-xs text-muted-foreground">{mine.code||'Mina canónica'}</p><h3 className="text-lg font-semibold">{mine.name}</h3><p className="mt-1 text-xs text-muted-foreground">Estado fuente: {mine.status||'sin estado'} · {mine.sectors} registros sectoriales canónicos</p></div>
+            <div><p className="text-xs text-muted-foreground">{mine.code||'Mina canónica'}</p><h3 className="text-lg font-semibold">{mine.name}</h3><p className="mt-1 text-xs text-muted-foreground">Estado fuente: {mine.status||'sin estado'} · {mine.sectors} registros sectoriales canónicos</p><p className="mt-1 text-xs text-muted-foreground">Responsable operativo: <strong className="font-medium text-foreground">{operationalOwner(mine.name)}</strong> · Planificación mina: <strong className="font-medium text-foreground">JEFE ING. PLA MINA</strong></p></div>
             <div className="text-xs text-muted-foreground md:text-right"><p>Extracción canónica: {date(data?.mineSourceCutoff||data?.dataThrough)}</p><p>{stale?`Fuente atrasada ${extractionLag} días`:'Fuente dentro del corte disponible'}</p></div>
           </div>
 
@@ -53,7 +54,7 @@ export function GeologiaMine360({mines,holes,samples}:Props){
           <div className="mt-4 grid gap-3 text-xs text-muted-foreground lg:grid-cols-3">
             <p><strong className="font-medium text-foreground">Decisión:</strong> {stale?'HOLD hasta actualizar extracción canónica.':intel?.attention==='alert'||intel?.attention==='watch'?'Revisar desviación con jefatura de mina.':'Sin excepción operacional acreditada.'}</p>
             <p><strong className="font-medium text-foreground">Geología:</strong> {mineHoles.length===0?'Sin sondajes canónicos asociados.':located===0?'Sondajes existentes, pero sin collars XY canónicos.':`${located} sondajes con collar XY.`}</p>
-            <p><strong className="font-medium text-foreground">Permisos/documentos:</strong> no se atribuyen a esta mina desde esta ficha mientras no exista un vínculo canónico explícito.</p>
+            <p><strong className="font-medium text-foreground">Permisos/documentos:</strong> responsable documental por validar; no se atribuyen a esta mina desde esta ficha mientras no exista un vínculo canónico explícito.</p>
           </div>
         </article>;
       })}
