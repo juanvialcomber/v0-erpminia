@@ -32,3 +32,24 @@ test('primary summaries stay compact', () => {
   assert.doesNotMatch(files.rrhh, /sm:grid-cols-4/);
   assert.match(files.finanzas, /sm:grid-cols-3/);
 });
+
+
+test('area navigation keeps secondary destinations under More menus', async () => {
+  const [maintenanceLayout, purchasesLayout, productionLayout, financeLayout, sustainabilityLayout] = await Promise.all([
+    readFile(new URL('../app/dashboard/mantenimiento/layout.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/dashboard/compras/layout.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/dashboard/produccion/layout.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/dashboard/finanzas/layout.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/dashboard/sostenibilidad/layout.tsx', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(maintenanceLayout, /Más opciones de Mantenimiento/);
+  assert.match(purchasesLayout, /Más opciones de Compras/);
+  assert.match(productionLayout, /aria-label="Control técnico de Producción"/);
+  assert.match(financeLayout, /Más opciones de Finanzas/);
+  assert.match(sustainabilityLayout, /aria-label="Soporte de Sostenibilidad y HSE"/);
+  assert.match(maintenanceLayout, /DropdownMenuContent/);
+  assert.match(purchasesLayout, /DropdownMenuContent/);
+  assert.match(productionLayout, /DropdownMenuContent/);
+  assert.match(sustainabilityLayout, /DropdownMenuContent/);
+});
