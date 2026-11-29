@@ -51,3 +51,14 @@ test('geology source failure cannot render false all-clear in Mi trabajo',async(
   assert.match(ui,/no representa un “todo al día”/);
   assert.match(ui,/tasks\.length === 0 && hasCoverageWarnings \? null/);
 });
+
+
+test('planning assistant receives planning inbox but not mine-head deviation ownership',async()=>{
+  const source=await readFile(loaderUrl,'utf8');
+  const branch=source.split("if(planningCargos.has(cargo))")[1]?.split('// Mine-head deviation tasks')[0]||'';
+  assert.match(source,/ASISTENTE INGENIERIA Y PLANIFICACION MINAS/);
+  assert.match(branch,/production_geology_immediate_tasks_2026_v1/);
+  assert.match(branch,/geology:source_freshness:extraction/);
+  assert.match(branch,/geology:current_plan:missing/);
+  assert.match(source,/if\(!stats\.data\|\|extractionLag===null\|\|extractionLag>7\) return \[\]/);
+});
