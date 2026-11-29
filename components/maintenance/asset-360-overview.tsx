@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import type { Locale } from '@/lib/i18n/dictionaries';
 import { AssetCommunications } from '@/components/maintenance/asset-communications';
+import { AssetHealthReadiness } from '@/components/maintenance/asset-health-readiness';
 import {
   Activity,
   AlertTriangle,
@@ -504,6 +505,13 @@ export function Asset360Overview({
   const coverageMissingCount = coverageItems.length - coverageAvailableCount;
   const planningPriorityText = String(maintenancePriority?.priority || '');
 
+  const lastMaintenanceAt = auditedInterventions
+    .map((row) => row.closed_at || row.workOrder?.completion_date || null)
+    .filter(Boolean)
+    .map((value) => ({ value: String(value), time: new Date(String(value)).getTime() }))
+    .filter((item) => !Number.isNaN(item.time))
+    .sort((a, b) => b.time - a.time)[0]?.value || null;
+
   return (
     <div className="space-y-5">
       <Asset360IdentityHeader
@@ -516,6 +524,27 @@ export function Asset360Overview({
       />
 
       <AssetCommunications assetId={asset.id} locale={locale} />
+
+      <AssetHealthReadiness
+        assetId={asset.id}
+        operationalStatus={displayStatus}
+        operationalStatusAt={asset.operational_status_evidence_at}
+        activeWorkOrders={summary.activeWorkOrders}
+        criticalOpen={summary.criticalOpen}
+        overduePreventives={summary.overduePreventives}
+        operationalBlockers={summary.operationalBlockers}
+        latestMeter={runtime?.latest_meter_hours ?? runtimeCostIntelligence?.latest_meter_hours ?? null}
+        meterUnit={runtime?.latest_meter_unit || effectiveMeterSuffix || asset.meter_unit || 'h'}
+        lastMeterAt={runtime?.last_reading_at || runtimeCostIntelligence?.last_reading_at || null}
+        lastMaintenanceAt={lastMaintenanceAt}
+        pendingPartsCount={pendingParts.length}
+        materialShortageCount={materialShortageCount}
+        coverageAvailable={coverageAvailableCount}
+        coverageTotal={coverageItems.length}
+        latestEvidenceAt={latestEvidence?.value || null}
+        unavailableSources={data.unavailableSources || []}
+        planningAction={maintenancePriority?.recommended_action || null}
+      />
 
       <Asset360AttentionCard
         criticalOpen={summary.criticalOpen}
