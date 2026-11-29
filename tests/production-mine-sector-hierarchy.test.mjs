@@ -49,3 +49,19 @@ test('mine intelligence rejects historical active plans outside the operational 
   assert.match(component, /Plan mensual vigente/);
   assert.match(component, /Último marcado active/);
 });
+
+
+test('mine decisions expose freshness, real deviation and a prioritized exception queue', async () => {
+  const [api, component] = await Promise.all([
+    readFile(new URL('../app/api/produccion/inteligencia/route.ts', import.meta.url), 'utf8'),
+    readFile(new URL('../components/production/mine-sector-intelligence.tsx', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(api, /freshness:\{operationalCutoff:dataThrough/);
+  assert.match(api, /gapTons:row\.expectedTonsToCutoff>0\?row\.actualTons-row\.expectedTonsToCutoff:null/);
+  assert.match(component, /No existe plan mensual vigente/);
+  assert.match(component, /fuente atrasada/);
+  assert.match(component, /Déficit/);
+  assert.match(component, /P\{index\+1\}/);
+  assert.match(component, /Actualizar .* antes de usarlo como evidencia actual/);
+});
