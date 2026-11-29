@@ -79,6 +79,23 @@ export default function FinancePage() {
         </div>
       </details>
 
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Evidencia y controles avanzados</summary>
+        <div className="space-y-4 border-t p-4">
+          <PurchaseOrderEvidence />
+          <LaudusFinanceControlCard />
+
+
+        </div>
+      </details>
+
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Información de respaldo</summary>
+        <div className="space-y-4 border-t p-4">
+          <LaudusFinanceStatusStrip />
+          <AssetCandidateReviewSignal />
+        </div>
+      </details>
       <section className="space-y-3" aria-label="Secciones de Finanzas">
         <div className="flex items-end justify-between gap-3 border-t pt-5">
           <div>
@@ -123,23 +140,6 @@ export default function FinancePage() {
           </div>
         </details>
       </section>
-      <details className="rounded-lg border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Evidencia y controles avanzados</summary>
-        <div className="space-y-4 border-t p-4">
-          <PurchaseOrderEvidence />
-          <LaudusFinanceControlCard />
-
-
-        </div>
-      </details>
-
-      <details className="rounded-lg border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Información de respaldo</summary>
-        <div className="space-y-4 border-t p-4">
-          <LaudusFinanceStatusStrip />
-          <AssetCandidateReviewSignal />
-        </div>
-      </details>
     </div>
   );
 }
