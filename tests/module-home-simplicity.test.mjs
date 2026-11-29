@@ -53,3 +53,15 @@ test('area navigation keeps secondary destinations under More menus', async () =
   assert.match(productionLayout, /DropdownMenuContent/);
   assert.match(sustainabilityLayout, /DropdownMenuContent/);
 });
+
+
+test('legal keeps only three primary destinations before More', async () => {
+  const legalLayout = await readFile(new URL('../app/dashboard/legal/layout.tsx', import.meta.url), 'utf8');
+  const primaryMatch = legalLayout.match(/const primary = \[([\s\S]*?)\];/);
+  assert.ok(primaryMatch);
+  assert.match(primaryMatch[1], /Hoy/);
+  assert.match(primaryMatch[1], /Contratos y pagos/);
+  assert.match(primaryMatch[1], /Proveedores/);
+  assert.doesNotMatch(primaryMatch[1], /Pagos y facturas/);
+  assert.doesNotMatch(primaryMatch[1], /Transportistas/);
+});
