@@ -97,7 +97,7 @@ export default function Suppliers360Page() {
           <details className="rounded-lg border bg-card">
             <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
               Historial y evidencia
-              <span className="mt-1 block text-xs font-normal text-muted-foreground">Órdenes, contratos, productos, devoluciones y facturas relacionadas.</span>
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">Órdenes, contratos, productos, devoluciones y Facturas operacionales relacionadas.</span>
             </summary>
             <div className="border-t p-4">
               <section className="grid gap-5 xl:grid-cols-2">
