@@ -28,3 +28,12 @@ test('Geology today workspace exposes Mine 360 before the evidence coverage tabl
   assert.ok(mine360 >= 0);
   assert.ok(overview > mine360);
 });
+
+
+test('Mine 360 exposes role ownership without inventing document owners', async () => {
+  const source = await readFile(mine360Url, 'utf8');
+  assert.match(source, /JEFE MINA DON JAIME/);
+  assert.match(source, /JEFE MINA PEUMO/);
+  assert.match(source, /JEFE ING\. PLA MINA/);
+  assert.match(source, /responsable documental por validar/);
+});
