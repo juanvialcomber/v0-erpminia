@@ -65,3 +65,17 @@ test('mine decisions expose freshness, real deviation and a prioritized exceptio
   assert.match(component, /P\{index\+1\}/);
   assert.match(component, /Actualizar .* antes de usarlo como evidencia actual/);
 });
+
+
+test('mine exceptions expose accountable owner, hold state and source-based closure', async () => {
+  const component = await readFile(new URL('../components/production/mine-sector-intelligence.tsx', import.meta.url), 'utf8');
+  assert.match(component, /owner:'JEFE ING\. PLA MINA'/);
+  assert.match(component, /owner:'Gerente de Operaciones'/);
+  assert.match(component, /JEFE MINA DON JAIME/);
+  assert.match(component, /JEFE MINA PEUMO/);
+  assert.match(component, /status:extractionStale\?'HOLD':'ACTIONABLE'/);
+  assert.match(component, /Responsable:/);
+  assert.match(component, /Estado:/);
+  assert.match(component, /Cierre:/);
+  assert.match(component, /Existe un plan cuyo período contiene el corte operacional/);
+});
