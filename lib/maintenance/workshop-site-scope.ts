@@ -26,6 +26,31 @@ export function workshopSiteFromRoleTitle(title?: string | null): WorkshopSite |
   return null;
 }
 
+export type WorkshopAssignee = { role_title?: string | null };
+
+/**
+ * Workshop heads may assign people from their own labelled mine and people
+ * whose role has not been classified to a mine yet. An explicit label for a
+ * different mine is never exposed to them; unknown labels stay visible rather
+ * than being assigned to a mine without evidence.
+ */
+export function workshopHeadCanAccessAssignee(
+  scope: WorkshopHeadScope,
+  assignee: WorkshopAssignee,
+): boolean {
+  if (!scope.isWorkshopHead) return true;
+  if (!scope.personId) return false;
+  const assigneeSite = workshopSiteFromRoleTitle(assignee.role_title);
+  return !assigneeSite || assigneeSite === scope.site;
+}
+
+export function filterAssigneesForWorkshop<T extends WorkshopAssignee>(
+  scope: WorkshopHeadScope,
+  assignees: T[],
+): T[] {
+  return assignees.filter((assignee) => workshopHeadCanAccessAssignee(scope, assignee));
+}
+
 export type WorkshopHeadScope =
   | { isWorkshopHead: false; site: null; personId: null }
   | { isWorkshopHead: true; site: WorkshopSite; personId: string | null };
