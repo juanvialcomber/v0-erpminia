@@ -47,7 +47,7 @@ export function MineSectorIntelligence(){
       if(source.value?.lagDays==null||source.value.lagDays===0)continue;
       items.push({
         key:`freshness-${source.key}`,
-        severity:source.value.lagDays>=30?'critical':'warning',
+        severity:'warning',
         title:`${source.label}: fuente atrasada`,
         evidence:`Último dato ${date(source.value.through)}; corte operacional ${date(data.freshness?.operationalCutoff)}; desfase ${source.value.lagDays} días.`,
         action:`Actualizar ${source.label.toLocaleLowerCase('es-CL')} antes de usarlo como evidencia actual.`,
