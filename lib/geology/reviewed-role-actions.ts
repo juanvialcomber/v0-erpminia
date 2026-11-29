@@ -23,6 +23,7 @@ type ReviewedTask = {
 const norm=(value:string|null|undefined)=>(value||'').trim().toLocaleUpperCase('es-CL').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const daysBetween=(later:string|null,earlier:string|null)=>later&&earlier?Math.max(0,Math.round((new Date(`${later}T12:00:00Z`).getTime()-new Date(`${earlier}T12:00:00Z`).getTime())/86400000)):null;
 const relevantCargos=new Set(['JEFE ING. PLA MINA','JEFE MINA DON JAIME','JEFE MINA PEUMO']);
+const chileToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
 function baseTask(args:{
   organizationId:string; cargoId:string; cargoName:string; key:string; severity:ReviewedTask['severity']; priority:number;
@@ -70,8 +71,9 @@ export async function loadGeologyReviewedRoleTasks({
   const plantThrough=plant.data?.operation_date||null;
   const statsThrough=stats.data?.period_end||null;
   const dataThrough=[transportThrough,plantThrough,statsThrough].filter(Boolean).sort().at(-1)||null;
-  const extractionLag=daysBetween(dataThrough,statsThrough);
-  const activePlan=(plans.data||[]).find((p:any)=>dataThrough&&p.period_start<=dataThrough&&p.period_end>=dataThrough)||null;
+  const today=chileToday();
+  const extractionLag=daysBetween(today,statsThrough);
+  const activePlan=(plans.data||[]).find((p:any)=>p.period_start<=today&&p.period_end>=today)||null;
   const latestTaggedPlan=plans.data?.[0]||null;
   const tasks:ReviewedTask[]=[];
 
@@ -85,20 +87,20 @@ export async function loadGeologyReviewedRoleTasks({
         occurredAt:statsThrough,domain:'drilling',
       }));
     }
-    if(dataThrough&&!activePlan){
+    if(!activePlan){
       tasks.push(baseTask({
         organizationId,cargoId,cargoName:cargoName||cargo,key:'geology:current_plan:missing',
         severity:'warning',priority:90,title:'Validar plan minero vigente para el corte operacional',
-        evidence:`El corte operacional es ${dataThrough}. ${latestTaggedPlan?`Último plan marcado active: ${latestTaggedPlan.plan_code}, ${latestTaggedPlan.period_start} a ${latestTaggedPlan.period_end}.`:'No existe plan mensual activo en la fuente canónica.'}`,
+        evidence:`Fecha de control ${today}. ${latestTaggedPlan?`Último plan marcado active: ${latestTaggedPlan.plan_code}, ${latestTaggedPlan.period_start} a ${latestTaggedPlan.period_end}.`:'No existe plan mensual activo en la fuente canónica.'}`,
         action:'Cargar o validar un plan de La Patagua cuyo período contenga el corte operacional. No reutilizar un plan histórico como vigente.',
-        occurredAt:dataThrough,domain:'drilling',
+        occurredAt:today,domain:'drilling',
       }));
     }
 
     const immediate=await supabase.from('production_geology_immediate_tasks_2026_v1')
       .select('drill_hole_id,hole_code,task_priority,task_category,task_title,recommended_action,evidence_summary,last_evidence_date,human_checkpoint,task_state,is_immediate')
       .eq('organization_id',organizationId).eq('is_immediate',true)
-      .order('task_priority',{ascending:true}).order('hole_code',{ascending:true}).limit(20);
+      .order('task_priority',{ascending:true}).order('hole_code',{ascending:true}).limit(100);
     if(immediate.error) throw immediate.error;
     for(const row of immediate.data||[]){
       const state=String(row.task_state||'').toLowerCase();
