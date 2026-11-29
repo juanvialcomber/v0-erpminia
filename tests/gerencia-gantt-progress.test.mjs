@@ -27,3 +27,10 @@ test('gerencia can discover the gantt progress dashboard', async () => {
   assert.match(source, /roles: \['superadmin','admin','manager'\]/);
   assert.match(source, /label: 'Avance del Gantt'/);
 });
+
+
+test('gantt dashboard is restricted to gerencia and administration roles', async () => {
+  const source = await readFile(pageUrl, 'utf8');
+  assert.match(source, /\['superadmin','admin','manager'\]\.includes/);
+  assert.match(source, /Acceso denegado/);
+});
