@@ -224,7 +224,7 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
       <div className="grid gap-px border-t bg-border sm:grid-cols-3">
         <Link href="/dashboard/mantenimiento/calendario" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Calendario <ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
         <Link href="/dashboard/mantenimiento/eam" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Flujo EAM <Workflow className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
-        <Link href="/dashboard/mantenimiento/lubricacion" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Lubricación <Droplets className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
+        <Link href="/dashboard/mantenimiento/lubricacion" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Aceites y lubricación <Droplets className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
       </div>
     </details> : null}
 
@@ -277,9 +277,9 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
         <span className="mt-1 block text-xs font-normal text-muted-foreground">Guardrails, revisión de horas y materiales de OT.</span>
       </summary>
       <div className="space-y-4 border-t p-4">
-        <N3OperationalGuardrails locale={locale} />
-        <ArielOtHoursReview locale={locale} />
-        <MaintenanceMaterialsAttention locale={locale} />
+        {showArielCockpit ? <N3OperationalGuardrails locale={locale} /> : null}
+        {showArielCockpit ? <ArielOtHoursReview locale={locale} /> : null}
+        {showArielCockpit ? <MaintenanceMaterialsAttention locale={locale} /> : null}
       </div>
     </details> : null}
 
