@@ -9,7 +9,7 @@ import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-ope
 type Attention='alert'|'watch'|'ok'|'no_comparison';
 type MineRow={key:string;mineName:string;actualTons:number;movements:number;plannedTons:number;expectedTonsToCutoff:number;plannedGradePct:number|null;observedVsExpectedPct:number|null;gapTons:number|null;attention:Attention};
 type SectorRow={key:string;mineName:string;sectorName:string;actualTons:number;movements:number;drillingMetersHistorical:number;drillingReportsHistorical:number;drillingHoles:number;drillingReconciliationPct:number|null;plannedAdvanceM:number;plannedDrillingM:number};
-type Data={periodStart:string|null;dataThrough:string|null;plantThrough:string|null;transportThrough:string|null;mineSourceCutoff?:string|null;plan:any;planBaseline?:{status:'current'|'no_current_plan';latestTaggedPlan:null|{planCode:string;periodStart:string;periodEnd:string;status:string}};freshness?:{operationalCutoff:string|null;extraction:{through:string|null;lagDays:number|null};transport:{through:string|null;lagDays:number|null};plant:{through:string|null;lagDays:number|null}};mines:MineRow[];sectors:SectorRow[];sourceCoverage:{transportPlanFraction:number;elapsedTransportDays:number;totalPlanDays:number;policy:string};attention:{alert:number;watch:number;ok:number;noComparison:number};plantContext:null|{scope:string;treatedTons:number;avgHeadGradePct:number|null;avgRecoveryPct:number|null;shifts:number;assayed:number;assayCoveragePct:number;note:string};drillingFreshness:any;semantics:{transport:string;plan:string;drilling:string;plant:string}};
+type Data={periodStart:string|null;dataThrough:string|null;plantThrough:string|null;transportThrough:string|null;mineSourceCutoff?:string|null;plan:any;planBaseline?:{status:'current'|'no_current_plan';latestTaggedPlan:null|{planCode:string;periodStart:string;periodEnd:string;status:string}};freshness?:{asOf:string;operationalCutoff:string|null;extraction:{through:string|null;lagDays:number|null;ageDays:number|null};transport:{through:string|null;lagDays:number|null;ageDays:number|null};plant:{through:string|null;lagDays:number|null;ageDays:number|null}};mines:MineRow[];sectors:SectorRow[];sourceCoverage:{transportPlanFraction:number;elapsedTransportDays:number;totalPlanDays:number;policy:string};attention:{alert:number;watch:number;ok:number;noComparison:number};plantContext:null|{scope:string;treatedTons:number;avgHeadGradePct:number|null;avgRecoveryPct:number|null;shifts:number;assayed:number;assayCoveragePct:number;note:string};drillingFreshness:any;semantics:{transport:string;plan:string;drilling:string;plant:string}};
 type ExecutiveException={key:string;severity:'critical'|'warning'|'info';title:string;evidence:string;action:string;owner:string;status:'ACTIONABLE'|'HOLD';closeWhen:string};
 const fetcher=async(url:string)=>{const r=await fetch(url,{credentials:'include'});const j=await r.json();if(!r.ok)throw new Error(j.error||'Error');return j;};
 const n=(v:number,d=0)=>v.toLocaleString('es-CL',{maximumFractionDigits:d});
@@ -47,22 +47,22 @@ export function MineSectorIntelligence(){
       {key:'transport',label:'Transporte detallado',value:data.freshness?.transport},
       {key:'plant',label:'Planta',value:data.freshness?.plant},
     ]){
-      if(source.value?.lagDays==null||source.value.lagDays===0)continue;
+      if(source.value?.ageDays==null||source.value.ageDays<=7)continue;
       items.push({
         key:`freshness-${source.key}`,
         severity:'warning',
         title:`${source.label}: fuente atrasada`,
-        evidence:`Último dato ${date(source.value.through)}; corte operacional ${date(data.freshness?.operationalCutoff)}; desfase ${source.value.lagDays} días.`,
+        evidence:`Último dato ${date(source.value.through)}; fecha de control ${date(data.freshness?.asOf)}; antigüedad ${source.value.ageDays} días.`,
         action:`Actualizar ${source.label.toLocaleLowerCase('es-CL')} antes de usarlo como evidencia actual.`,
         owner:source.key==='extraction'?'JEFE ING. PLA MINA':'Gerente de Operaciones',
         status:'ACTIONABLE',
-        closeWhen:`La fuente ${source.label.toLocaleLowerCase('es-CL')} alcanza el corte operacional vigente.`,
+        closeWhen:`La fuente ${source.label.toLocaleLowerCase('es-CL')} queda dentro de la ventana de frescura operacional.`,
       });
     }
     for(const mine of data.mines){
       if(mine.attention!=='alert'&&mine.attention!=='watch')continue;
       const deficit=mine.gapTons==null?null:Math.max(0,-mine.gapTons);
-      const extractionStale=(data.freshness?.extraction.lagDays??0)>7;
+      const extractionStale=(data.freshness?.extraction.ageDays??0)>7;
       items.push({
         key:`mine-${mine.key}`,
         severity:mine.attention==='alert'?'critical':'warning',

@@ -9,7 +9,7 @@ type Sample={id:string;mine_source_id:string|null;drill_hole_id:string|null};
 type Props={mines:Mine[];holes:Hole[];samples:Sample[]};
 
 type IntelMine={key:string;mineName:string;actualTons:number;plannedTons:number;expectedTonsToCutoff:number;observedVsExpectedPct:number|null;gapTons:number|null;attention:string};
-type IntelPayload={dataThrough:string|null;mineSourceCutoff?:string|null;plan:any;planBaseline?:{status:string;latestTaggedPlan:any};mines:IntelMine[];freshness?:{extraction:{through:string|null;lagDays:number|null}}};
+type IntelPayload={dataThrough:string|null;mineSourceCutoff?:string|null;plan:any;planBaseline?:{status:string;latestTaggedPlan:any};mines:IntelMine[];freshness?:{asOf:string;extraction:{through:string|null;lagDays:number|null;ageDays:number|null}}};
 
 const fetcher=async(url:string)=>{const r=await fetch(url,{credentials:'include',cache:'no-store'});const j=await r.json();if(!r.ok)throw new Error(j.error||'Error');return j;};
 const norm=(v:string)=>v.toLocaleLowerCase('es-CL').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^mina\s+/,'').replace(/[^a-z0-9]+/g,'');
@@ -36,12 +36,12 @@ export function GeologiaMine360({mines,holes,samples}:Props){
         const oriented=mineHoles.filter(h=>h.azimuth_deg!=null&&h.dip_deg!=null).length;
         const mineSamples=samples.filter(s=>s.mine_source_id===mine.id||Boolean(s.drill_hole_id&&mineHoles.some(h=>h.id===s.drill_hole_id))).length;
         const intel=data?.mines.find(row=>norm(row.mineName)===norm(mine.name));
-        const extractionLag=data?.freshness?.extraction.lagDays??null;
-        const stale=extractionLag!=null&&extractionLag>7;
+        const extractionAge=data?.freshness?.extraction.ageDays??null;
+        const stale=extractionAge!=null&&extractionAge>7;
         return <article key={mine.id} className="p-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div><p className="text-xs text-muted-foreground">{mine.code||'Mina canónica'}</p><h3 className="text-lg font-semibold">{mine.name}</h3><p className="mt-1 text-xs text-muted-foreground">Estado fuente: {mine.status||'sin estado'} · {mine.sectors} registros sectoriales canónicos</p><p className="mt-1 text-xs text-muted-foreground">Responsable operativo: <strong className="font-medium text-foreground">{operationalOwner(mine.name)}</strong> · Planificación mina: <strong className="font-medium text-foreground">JEFE ING. PLA MINA</strong></p></div>
-            <div className="text-xs text-muted-foreground md:text-right"><p>Extracción canónica: {date(data?.mineSourceCutoff||data?.dataThrough)}</p><p>{stale?`Fuente atrasada ${extractionLag} días`:'Fuente dentro del corte disponible'}</p></div>
+            <div className="text-xs text-muted-foreground md:text-right"><p>Extracción canónica: {date(data?.mineSourceCutoff||data?.dataThrough)}</p><p>{stale?`Fuente atrasada ${extractionAge} días al ${date(data?.freshness?.asOf)}`:'Fuente dentro de la ventana operativa disponible'}</p></div>
           </div>
 
           <div className="mt-4 grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-2 xl:grid-cols-4">
