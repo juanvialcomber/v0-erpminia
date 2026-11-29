@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import useSWR from 'swr';
-import { Activity, AlertTriangle, Beaker, CheckCircle2, Clock3, Drill, Factory, Layers3, MapPinned, Target, Truck } from 'lucide-react';
+import { Activity, AlertTriangle, Beaker, CalendarDays, CheckCircle2, Clock3, Drill, Factory, Layers3, MapPinned, Target, Truck } from 'lucide-react';
 import { StatePanel } from '@/components/ui/state-panel';
 import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-operational-updates';
 
