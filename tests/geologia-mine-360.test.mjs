@@ -17,7 +17,7 @@ test('Mine 360 consolidates canonical production and geology without inventing r
 
 test('Mine 360 keeps stale production evidence on HOLD', async () => {
   const source = await readFile(mine360Url, 'utf8');
-  assert.match(source, /const stale=extractionLag!=null&&extractionLag>7/);
+  assert.match(source, /const stale=extractionAge!=null&&extractionAge>7/);
   assert.match(source, /HOLD hasta actualizar extracción canónica/);
 });
 
