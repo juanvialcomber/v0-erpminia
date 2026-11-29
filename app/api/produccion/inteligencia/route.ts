@@ -7,6 +7,7 @@ import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 const norm=(value:string|null|undefined)=>(value||'').trim().toLocaleLowerCase('es-CL').replace(/\s+/g,' ');
 const entityKey=(value:string|null|undefined)=>norm(value).replace(/^mina\s+/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'');
 const num=(value:unknown)=>Number(value||0);
+const daysBetween=(later:string|null,earlier:string|null)=>later&&earlier?Math.max(0,Math.round((new Date(`${later}T12:00:00Z`).getTime()-new Date(`${earlier}T12:00:00Z`).getTime())/86400000)):null;
 
 type Attention='alert'|'watch'|'ok'|'no_comparison';
 
@@ -21,7 +22,7 @@ export async function GET(request:NextRequest){
     context.supabase.from('production_metallurgy_deterministic_v2').select('operation_date').eq('organization_id',context.organizationId).order('operation_date',{ascending:false}).limit(1).maybeSingle(),
     context.supabase.from('production_mine_sources').select('id,code,name,normalized_name,status').eq('organization_id',context.organizationId).order('name'),
     context.supabase.from('production_mine_sectors').select('id,mine_source_id,name,normalized_name,status').eq('organization_id',context.organizationId).order('name'),
-    context.supabase.from('production_monthly_plans').select('id,plan_code,period_start,period_end,status,total_mineral_to_plant_tons,target_cu_grade_pct,planned_drilling_m,planned_advance_m').eq('organization_id',context.organizationId).eq('status','active').order('period_start',{ascending:false}).limit(1).maybeSingle(),
+    context.supabase.from('production_monthly_plans').select('id,plan_code,period_start,period_end,status,total_mineral_to_plant_tons,target_cu_grade_pct,planned_drilling_m,planned_advance_m').eq('organization_id',context.organizationId).eq('status','active').order('period_start',{ascending:false}).limit(12),
     context.supabase.from('production_monthly_plan_lines').select('id,plan_id,line_type,mine_source_id,mine_name_raw,sector_raw,level_raw,section_raw,planned_tons,planned_grade_pct,planned_advance_m,planned_drilling_m,priority,source_reference').eq('organization_id',context.organizationId).order('priority'),
     context.supabase.from('production_drilling_operational_summary_v1').select('min_date,max_date,report_rows,drilled_meters,holes,rigs,operators').eq('organization_id',context.organizationId).maybeSingle(),
     context.supabase.from('production_source_documents').select('source_file,source_file_sha256,period_end')
@@ -37,8 +38,10 @@ export async function GET(request:NextRequest){
   const statsDoc=latestStatsDoc.data||null;
   const statsThrough=statsDoc?.period_end||null;
   const dataThrough=[plantThrough,transportThrough,statsThrough].filter((v):v is string=>Boolean(v)).sort().at(-1)||null;
-  const activePlan=plan.data||null;
-  if(!dataThrough) return NextResponse.json({dataThrough:null,transportThrough:null,plantThrough:null,plan:activePlan,mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
+  const taggedPlans=plan.data||[];
+  const latestTaggedPlan=taggedPlans[0]||null;
+  if(!dataThrough) return NextResponse.json({dataThrough:null,transportThrough:null,plantThrough:null,plan:null,planBaseline:{status:'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
+  const activePlan=taggedPlans.find(p=>p.period_start<=dataThrough&&p.period_end>=dataThrough)||null;
 
   const planStart=activePlan?.period_start||`${dataThrough.slice(0,7)}-01`;
   const planEnd=activePlan?.period_end||dataThrough;
@@ -75,7 +78,7 @@ export async function GET(request:NextRequest){
 
   const mineById=new Map((mines.data||[]).map(m=>[m.id,m]));
   const sectorById=new Map((sectors.data||[]).map(s=>[s.id,s]));
-  const activeLines=(planLines.data||[]).filter(l=>!activePlan||l.plan_id===activePlan.id);
+  const activeLines=activePlan?(planLines.data||[]).filter(l=>l.plan_id===activePlan.id):[];
 
   const mineAgg=new Map<string,any>();
   const ensureMine=(mineId:string|null,mineName:string)=>{
@@ -197,7 +200,7 @@ export async function GET(request:NextRequest){
   const attentionCounts=mineRows.reduce<Record<string,number>>((acc,row)=>{acc[row.attention]=(acc[row.attention]||0)+1;return acc;},{});
 
   return NextResponse.json({
-    periodStart:planStart,dataThrough,plantThrough,transportThrough,mineSourceCutoff:statsThrough,plan:activePlan,mines:mineRows,sectors:sectorRows,
+    periodStart:planStart,dataThrough,plantThrough,transportThrough,mineSourceCutoff:statsThrough,plan:activePlan,planBaseline:{status:activePlan?'current':'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},freshness:{operationalCutoff:dataThrough,extraction:{through:statsThrough,lagDays:daysBetween(dataThrough,statsThrough)},transport:{through:transportThrough,lagDays:daysBetween(dataThrough,transportThrough)},plant:{through:plantThrough,lagDays:daysBetween(dataThrough,plantThrough)}},mines:mineRows.map(row=>({...row,gapTons:row.expectedTonsToCutoff>0?row.actualTons-row.expectedTonsToCutoff:null})),sectors:sectorRows,
     sourceCoverage:{transportPlanFraction,elapsedTransportDays,totalPlanDays,policy:statsThrough
       ? 'El ritmo por mina prioriza la estadística canónica de extracción al corte. TM detallado permanece como trazabilidad histórica y no reemplaza el acumulado canónico más reciente.'
       : 'El ritmo compara transporte observado sólo contra líneas mine_total del plan mensual, prorrateadas hasta el corte real de TM. Líneas chamber, preparation y development no se suman porque son vistas solapadas del mismo plan.'},
@@ -205,6 +208,6 @@ export async function GET(request:NextRequest){
     plantContext:{scope:'global_plant_only',treatedTons,avgHeadGradePct:weighted('head_grade'),avgRecoveryPct:weighted('recovery'),shifts:met.length,assayed,assayCoveragePct:met.length?(assayed/met.length)*100:0,note:'Planta permanece como contexto global: no se atribuye ley ni recuperación a una mina o sector sin linaje directo de alimentación.'},
     drillingFreshness:drillingSummary.data||null,
     drillingReconciliation:{totalReports:drillingLineage.data?.length||0,fullyReconciled:lineageCounts.fully_reconciled||0,holeOnlyReview:lineageCounts.hole_only_review||0,unresolvedOrConflict:(drillingLineage.data?.length||0)-(lineageCounts.fully_reconciled||0)-(lineageCounts.hole_only_review||0),states:lineageCounts},
-    semantics:{transport:'TM detallado conserva su propio corte. Cuando existe una estadística canónica de extracción más reciente, el ritmo por mina usa ese acumulado sin inventar movimientos individuales.',plan:'La estadística canónica aporta plan teórico al corte y plan mensual por mina. Las líneas de desarrollo/perforación permanecen como contexto separado.',drilling:'Sondaje es contexto histórico acreditado por linaje; no implica disponibilidad futura.',plant:'KPI metalúrgicos globales hasta que exista trazabilidad directa por alimentación.'},
+    semantics:{transport:'TM detallado conserva su propio corte. Cuando existe una estadística canónica de extracción más reciente, el ritmo por mina usa ese acumulado sin inventar movimientos individuales.',plan:activePlan?'La estadística canónica aporta plan teórico al corte y plan mensual por mina. Las líneas de desarrollo/perforación usan sólo el plan cuyo período contiene el corte operacional.':'No existe un plan mensual vigente para el corte operacional. La estadística canónica puede aportar plan teórico al corte por mina, pero no se reutilizan líneas sectoriales de un plan histórico marcado active.',drilling:'Sondaje es contexto histórico acreditado por linaje; no implica disponibilidad futura.',plant:'KPI metalúrgicos globales hasta que exista trazabilidad directa por alimentación.'},
   });
 }
