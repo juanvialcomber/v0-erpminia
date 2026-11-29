@@ -15,7 +15,7 @@ export async function GET(request:NextRequest){
   const [
     holes,holesWithXY,holesWithOrientation,intervals,intervalsWithLithology,
     intervalsWithRecovery,intervalsWithRqd,surveys,plans,permits,
-    hseDocs,environmentalCommitments,incidents,inspections,risks
+    environmentalCommitments,incidents,inspections,risks
   ]=await Promise.all([
     context.supabase.from('production_drill_holes').select('id',{count:'exact',head:true}).eq('organization_id',context.organizationId),
     context.supabase.from('production_drill_holes').select('id',{count:'exact',head:true}).eq('organization_id',context.organizationId).not('collar_easting','is',null).not('collar_northing','is',null),
@@ -27,14 +27,13 @@ export async function GET(request:NextRequest){
     context.supabase.from('production_drill_hole_surveys').select('id',{count:'exact',head:true}).eq('organization_id',context.organizationId),
     context.supabase.from('production_monthly_plans').select('plan_code,period_start,period_end,status,total_mineral_to_plant_tons,total_waste_tons,total_movement_tons,target_cu_grade_pct,planned_advance_m,planned_drilling_m,prepared_by,geology_by,approved_by').eq('organization_id',context.organizationId).order('period_start',{ascending:false}).limit(3),
     context.supabase.from('legal_powder_magazine_permits').select('id',{count:'exact',head:true}).eq('organization_id',context.organizationId),
-    context.supabase.from('hse_master_documents').select('id',{count:'exact',head:true}),
-    context.supabase.from('compromisos_ambientales').select('id',{count:'exact',head:true}),
+    context.supabase.from('compromisos_ambientales').select('id',{count:'exact',head:true}).eq('organization_id',context.organizationId),
     context.supabase.from('canonical_hse_incidents_v1').select('id',{count:'exact',head:true}),
     context.supabase.from('canonical_hse_inspections_v1').select('id',{count:'exact',head:true}),
     context.supabase.from('canonical_hse_risks_v1').select('id',{count:'exact',head:true}),
   ]);
 
-  const results=[holes,holesWithXY,holesWithOrientation,intervals,intervalsWithLithology,intervalsWithRecovery,intervalsWithRqd,surveys,plans,permits,hseDocs,environmentalCommitments,incidents,inspections,risks];
+  const results=[holes,holesWithXY,holesWithOrientation,intervals,intervalsWithLithology,intervalsWithRecovery,intervalsWithRqd,surveys,plans,permits,environmentalCommitments,incidents,inspections,risks];
   const error=results.find(x=>x.error)?.error;
   if(error) return NextResponse.json({error:error.message},{status:500});
 
@@ -85,9 +84,9 @@ export async function GET(request:NextRequest){
     {
       key:'hse',
       title:'Seguridad, procedimientos y fiscalización',
-      status:(hseDocs.count||0)>0?'partial':'missing',
-      evidence:`${hseDocs.count||0} documentos maestros HSE y ${environmentalCommitments.count||0} compromisos ambientales registrados.`,
-      gap:'Falta conectar evidencia de inspecciones SERNAGEOMIN, hallazgos, respuestas, Libro SERNAGEOMIN y trazabilidad de cierre.',
+      status:(incidents.count||0)>0||(inspections.count||0)>0||(risks.count||0)>0?'partial':'missing',
+      evidence:`${incidents.count||0} incidentes, ${inspections.count||0} inspecciones y ${risks.count||0} riesgos en fuentes HSE canónicas; ${environmentalCommitments.count||0} compromisos ambientales tenant-scoped.`,
+      gap:'Falta conectar documentación HSE tenant-scoped, inspecciones SERNAGEOMIN, hallazgos, respuestas, Libro SERNAGEOMIN y trazabilidad de cierre.',
       scope:'Aplica transversalmente al Reglamento de Seguridad Minera.',
     },
     {
@@ -107,7 +106,7 @@ export async function GET(request:NextRequest){
       latestOperationalPlan:latestPlan,
       note:'El plan operacional no sustituye la capacidad autorizada por SERNAGEOMIN ni permite clasificar por sí solo el procedimiento regulatorio.'
     },
-    counts:{powderMagazinePermits:permits.count||0,hseDocuments:hseDocs.count||0,environmentalCommitments:environmentalCommitments.count||0},
+    counts:{powderMagazinePermits:permits.count||0,environmentalCommitments:environmentalCommitments.count||0},
     items,
     source:'motil_canonical_readiness_v1'
   });
