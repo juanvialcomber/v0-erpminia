@@ -119,7 +119,7 @@ function resolveTaskRoute(task: RoleTask, reviewRoutes: Map<string, ReviewRouteR
   }
 
   if (kind === 'geology' && rawId === 'source_freshness') {
-    return '/dashboard/produccion/actualizar-fuentes?source=extraction';
+    return '/dashboard/produccion/actualizar-fuentes/extraccion';
   }
 
   if (kind === 'geology' && rawId === 'current_plan') {

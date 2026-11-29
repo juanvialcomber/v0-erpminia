@@ -45,15 +45,17 @@ export async function GET(request:NextRequest){
     {status:503,headers:{'Cache-Control':'private, no-store'}});
   const statsDoc=(statsDocs.data?.[0]||null) as SourceDoc|null;
   const stockDoc=(stockDocs.data?.[0]||null) as SourceDoc|null;
-  const read=async(doc:SourceDoc|null)=>{
+  const read=async(doc:SourceDoc|null, extraction=false)=>{
     if(!doc)return {data:[] as NormalizedRecord[],error:null};
-    return db.from('production_source_normalized_records')
+    const query=db.from('production_source_normalized_records')
       .select('record_type,period_start,normalized_values')
       .eq('organization_id',ctx.organizationId)
       .eq('source_file',doc.source_file).eq('source_file_sha256',doc.source_file_sha256)
-      .eq('semantic_status','source_reported').limit(100);
+      .eq('semantic_status','source_reported');
+    if(extraction)query.neq('record_type','sector_monthly_actual_plan_source');
+    return query.limit(100);
   };
-  const [statsResult,stockResult]=await Promise.all([read(statsDoc),read(stockDoc)]);
+  const [statsResult,stockResult]=await Promise.all([read(statsDoc,true),read(stockDoc)]);
   if(statsResult.error||stockResult.error)return NextResponse.json({
     error:'No fue posible verificar los registros normalizados'},
     {status:503,headers:{'Cache-Control':'private, no-store'}});
