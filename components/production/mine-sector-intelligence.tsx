@@ -7,9 +7,9 @@ import { StatePanel } from '@/components/ui/state-panel';
 import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-operational-updates';
 
 type Attention='alert'|'watch'|'ok'|'no_comparison';
-type MineRow={key:string;mineName:string;actualTons:number;movements:number;plannedTons:number;expectedTonsToCutoff:number;plannedGradePct:number|null;observedVsExpectedPct:number|null;attention:Attention};
+type MineRow={key:string;mineName:string;actualTons:number;movements:number;plannedTons:number;expectedTonsToCutoff:number;plannedGradePct:number|null;observedVsExpectedPct:number|null;gapTons:number|null;attention:Attention};
 type SectorRow={key:string;mineName:string;sectorName:string;actualTons:number;movements:number;drillingMetersHistorical:number;drillingReportsHistorical:number;drillingHoles:number;drillingReconciliationPct:number|null;plannedAdvanceM:number;plannedDrillingM:number};
-type Data={periodStart:string|null;dataThrough:string|null;plantThrough:string|null;transportThrough:string|null;mineSourceCutoff?:string|null;plan:any;planBaseline?:{status:'current'|'no_current_plan';latestTaggedPlan:null|{planCode:string;periodStart:string;periodEnd:string;status:string}};mines:MineRow[];sectors:SectorRow[];sourceCoverage:{transportPlanFraction:number;elapsedTransportDays:number;totalPlanDays:number;policy:string};attention:{alert:number;watch:number;ok:number;noComparison:number};plantContext:null|{scope:string;treatedTons:number;avgHeadGradePct:number|null;avgRecoveryPct:number|null;shifts:number;assayed:number;assayCoveragePct:number;note:string};drillingFreshness:any;semantics:{transport:string;plan:string;drilling:string;plant:string}};
+type Data={periodStart:string|null;dataThrough:string|null;plantThrough:string|null;transportThrough:string|null;mineSourceCutoff?:string|null;plan:any;planBaseline?:{status:'current'|'no_current_plan';latestTaggedPlan:null|{planCode:string;periodStart:string;periodEnd:string;status:string}};freshness?:{operationalCutoff:string|null;extraction:{through:string|null;lagDays:number|null};transport:{through:string|null;lagDays:number|null};plant:{through:string|null;lagDays:number|null}};mines:MineRow[];sectors:SectorRow[];sourceCoverage:{transportPlanFraction:number;elapsedTransportDays:number;totalPlanDays:number;policy:string};attention:{alert:number;watch:number;ok:number;noComparison:number};plantContext:null|{scope:string;treatedTons:number;avgHeadGradePct:number|null;avgRecoveryPct:number|null;shifts:number;assayed:number;assayCoveragePct:number;note:string};drillingFreshness:any;semantics:{transport:string;plan:string;drilling:string;plant:string}};
 type ExecutiveException={key:string;severity:'critical'|'warning'|'info';title:string;evidence:string;action:string};
 const fetcher=async(url:string)=>{const r=await fetch(url,{credentials:'include'});const j=await r.json();if(!r.ok)throw new Error(j.error||'Error');return j;};
 const n=(v:number,d=0)=>v.toLocaleString('es-CL',{maximumFractionDigits:d});
@@ -29,15 +29,39 @@ export function MineSectorIntelligence(){
   const executiveExceptions=useMemo<ExecutiveException[]>(()=>{
     if(!data)return [];
     const items:ExecutiveException[]=[];
+    if(data.planBaseline?.status==='no_current_plan'){
+      const latest=data.planBaseline.latestTaggedPlan;
+      items.push({
+        key:'no-current-plan',
+        severity:'critical',
+        title:'No existe plan mensual vigente',
+        evidence:latest?`El último plan marcado active es ${latest.planCode}, válido ${date(latest.periodStart)} → ${date(latest.periodEnd)}; el corte operacional es ${date(data.dataThrough)}.`:'No existe un plan mensual disponible para el corte operacional.',
+        action:'Cargar o validar un plan que cubra el corte antes de usar comparaciones sectoriales de plan.',
+      });
+    }
+    for(const source of [
+      {key:'extraction',label:'Extracción canónica',value:data.freshness?.extraction},
+      {key:'transport',label:'Transporte detallado',value:data.freshness?.transport},
+      {key:'plant',label:'Planta',value:data.freshness?.plant},
+    ]){
+      if(source.value?.lagDays==null||source.value.lagDays===0)continue;
+      items.push({
+        key:`freshness-${source.key}`,
+        severity:source.value.lagDays>=30?'critical':'warning',
+        title:`${source.label}: fuente atrasada`,
+        evidence:`Último dato ${date(source.value.through)}; corte operacional ${date(data.freshness?.operationalCutoff)}; desfase ${source.value.lagDays} días.`,
+        action:`Actualizar ${source.label.toLocaleLowerCase('es-CL')} antes de usarlo como evidencia actual.`,
+      });
+    }
     for(const mine of data.mines){
       if(mine.attention!=='alert'&&mine.attention!=='watch')continue;
-      const gap=Math.max(0,mine.expectedTonsToCutoff-mine.actualTons);
+      const deficit=mine.gapTons==null?null:Math.max(0,-mine.gapTons);
       items.push({
         key:`mine-${mine.key}`,
         severity:mine.attention==='alert'?'critical':'warning',
         title:`${mine.mineName}: ${mine.attention==='alert'?'bajo ritmo':'ritmo en vigilancia'}`,
-        evidence:`${n(mine.actualTons,1)} t observadas vs ${n(mine.expectedTonsToCutoff,1)} t esperadas al corte (${pct(mine.observedVsExpectedPct)}). Brecha ${n(gap,1)} t.`,
-        action:'Revisar extracción y transporte antes del próximo cierre.',
+        evidence:`${n(mine.actualTons,1)} t observadas vs ${n(mine.expectedTonsToCutoff,1)} t esperadas al corte (${pct(mine.observedVsExpectedPct)})${deficit==null?'':`. Déficit ${n(deficit,1)} t`}.`,
+        action:'Revisar extracción y restricciones operacionales antes del próximo cierre.',
       });
     }
     const sourceLag=dayDiff(data.plantThrough,data.transportThrough);
@@ -87,7 +111,7 @@ export function MineSectorIntelligence(){
 
     <section className="overflow-hidden rounded-lg border bg-card">
       <div className="flex items-end justify-between gap-4 border-b px-4 py-3"><div><h2 className="font-medium">Qué requiere atención</h2><p className="mt-1 text-xs text-muted-foreground">Sólo mostramos lo que necesita atención.</p></div><span className="text-sm font-medium">{executiveExceptions.length}</span></div>
-      {executiveExceptions.length===0?<div className="flex items-center gap-3 px-4 py-4"><CheckCircle2 className="h-5 w-5 text-muted-foreground"/><div><p className="text-sm font-medium">Sin excepciones</p><p className="text-xs text-muted-foreground">No hay condiciones que requieran escalamiento.</p></div></div>:<div className="divide-y">{executiveExceptions.slice(0,3).map(item=><div key={item.key} className="px-4 py-4"><div className="flex items-start gap-2"><ExceptionIcon severity={item.severity}/><div><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-sm text-muted-foreground">{item.action}</p></div></div></div>)}</div>}
+      {executiveExceptions.length===0?<div className="flex items-center gap-3 px-4 py-4"><CheckCircle2 className="h-5 w-5 text-muted-foreground"/><div><p className="text-sm font-medium">Sin excepciones</p><p className="text-xs text-muted-foreground">No hay condiciones que requieran escalamiento.</p></div></div>:<div className="divide-y">{executiveExceptions.slice(0,6).map((item,index)=><div key={item.key} className="grid gap-2 px-4 py-4 md:grid-cols-[72px_1fr]"><div className="text-xs font-semibold text-muted-foreground">P{index+1}</div><div><div className="flex items-start gap-2"><ExceptionIcon severity={item.severity}/><div><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">{item.evidence}</p><p className="mt-2 text-sm">{item.action}</p></div></div></div></div>)}</div>}
     </section>
 
     <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
