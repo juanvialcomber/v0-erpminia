@@ -18,6 +18,7 @@ export default function GanttProgressPage() {
   const { user, loading, role } = useAuth();
   const overall = overallProgress();
   const phase = currentPhase();
+  const reviewedUnits = ganttUnits.filter((unit) => unit.reviewedAt).length;
 
   if (loading) return <div className="flex min-h-[50vh] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-b-primary" /></div>;
   if (!user || !['superadmin','admin','manager'].includes(role || '')) {
@@ -34,7 +35,7 @@ export default function GanttProgressPage() {
         </p>
       </header>
 
-      <section className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-3">
+      <section className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-2 xl:grid-cols-4">
         <div className="bg-card p-5">
           <p className="text-xs text-muted-foreground">Avance global revisado</p>
           <p className="mt-1 text-3xl font-semibold tracking-tight">{overall == null ? 'N/D' : `${overall}%`}</p>
@@ -44,6 +45,11 @@ export default function GanttProgressPage() {
           <p className="text-xs text-muted-foreground">Fase actual</p>
           <p className="mt-1 text-xl font-semibold tracking-tight">{phase}</p>
           <p className="mt-1 text-xs text-muted-foreground">Ingeniería y Proyectos permanece transversal.</p>
+        </div>
+        <div className="bg-card p-5">
+          <p className="text-xs text-muted-foreground">Cobertura de evaluación</p>
+          <p className="mt-1 text-xl font-semibold tracking-tight">{reviewedUnits}/{ganttUnits.length} unidades</p>
+          <p className="mt-1 text-xs text-muted-foreground">Las unidades sin revisión permanecen N/D y no entran al promedio.</p>
         </div>
         <div className="bg-card p-5">
           <p className="text-xs text-muted-foreground">Regla de avance</p>
