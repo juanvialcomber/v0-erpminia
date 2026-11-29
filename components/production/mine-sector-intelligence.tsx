@@ -9,7 +9,7 @@ import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-ope
 type Attention='alert'|'watch'|'ok'|'no_comparison';
 type MineRow={key:string;mineName:string;actualTons:number;movements:number;plannedTons:number;expectedTonsToCutoff:number;plannedGradePct:number|null;observedVsExpectedPct:number|null;attention:Attention};
 type SectorRow={key:string;mineName:string;sectorName:string;actualTons:number;movements:number;drillingMetersHistorical:number;drillingReportsHistorical:number;drillingHoles:number;drillingReconciliationPct:number|null;plannedAdvanceM:number;plannedDrillingM:number};
-type Data={periodStart:string|null;dataThrough:string|null;plantThrough:string|null;transportThrough:string|null;mineSourceCutoff?:string|null;plan:any;mines:MineRow[];sectors:SectorRow[];sourceCoverage:{transportPlanFraction:number;elapsedTransportDays:number;totalPlanDays:number;policy:string};attention:{alert:number;watch:number;ok:number;noComparison:number};plantContext:null|{scope:string;treatedTons:number;avgHeadGradePct:number|null;avgRecoveryPct:number|null;shifts:number;assayed:number;assayCoveragePct:number;note:string};drillingFreshness:any;semantics:{transport:string;plan:string;drilling:string;plant:string}};
+type Data={periodStart:string|null;dataThrough:string|null;plantThrough:string|null;transportThrough:string|null;mineSourceCutoff?:string|null;plan:any;planBaseline?:{status:'current'|'no_current_plan';latestTaggedPlan:null|{planCode:string;periodStart:string;periodEnd:string;status:string}};mines:MineRow[];sectors:SectorRow[];sourceCoverage:{transportPlanFraction:number;elapsedTransportDays:number;totalPlanDays:number;policy:string};attention:{alert:number;watch:number;ok:number;noComparison:number};plantContext:null|{scope:string;treatedTons:number;avgHeadGradePct:number|null;avgRecoveryPct:number|null;shifts:number;assayed:number;assayCoveragePct:number;note:string};drillingFreshness:any;semantics:{transport:string;plan:string;drilling:string;plant:string}};
 type ExecutiveException={key:string;severity:'critical'|'warning'|'info';title:string;evidence:string;action:string};
 const fetcher=async(url:string)=>{const r=await fetch(url,{credentials:'include'});const j=await r.json();if(!r.ok)throw new Error(j.error||'Error');return j;};
 const n=(v:number,d=0)=>v.toLocaleString('es-CL',{maximumFractionDigits:d});
@@ -69,6 +69,21 @@ export function MineSectorIntelligence(){
     <div><p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Producción · Mina</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">Mina y sectores</h1><p className="mt-2 max-w-4xl text-sm text-muted-foreground">Extracción informada hasta {date(data.mineSourceCutoff||data.dataThrough)}. Detalle de transporte hasta {date(data.transportThrough)} y Datos de planta hasta {date(data.plantThrough)}.</p></div>
 
     <WhatsappOperationalUpdates mode="mine"/>
+
+    <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3" aria-label="Baseline de fuentes de Minas">
+      <Metric icon={Target} label="Extracción canónica" value={date(data.mineSourceCutoff||data.dataThrough)} detail="Corte usado para ritmo por mina"/>
+      <Metric icon={Truck} label="Transporte detallado" value={date(data.transportThrough)} detail="Trazabilidad de movimientos individuales"/>
+      <Metric
+        icon={CalendarDays}
+        label="Plan mensual vigente"
+        value={data.plan?.plan_code||'No vigente'}
+        detail={data.plan
+          ? `${date(data.plan.period_start)} → ${date(data.plan.period_end)}`
+          : data.planBaseline?.latestTaggedPlan
+            ? `Último marcado active: ${data.planBaseline.latestTaggedPlan.planCode} · ${date(data.planBaseline.latestTaggedPlan.periodStart)} → ${date(data.planBaseline.latestTaggedPlan.periodEnd)}`
+            : 'Sin plan mensual disponible'}
+      />
+    </section>
 
     <section className="overflow-hidden rounded-lg border bg-card">
       <div className="flex items-end justify-between gap-4 border-b px-4 py-3"><div><h2 className="font-medium">Qué requiere atención</h2><p className="mt-1 text-xs text-muted-foreground">Sólo mostramos lo que necesita atención.</p></div><span className="text-sm font-medium">{executiveExceptions.length}</span></div>
