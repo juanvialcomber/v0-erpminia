@@ -1,6 +1,6 @@
 # MOTIL Operational Inventory Authority
 
-**Status:** MOTIL-native count capture and second-person review are implemented in the current change; posting an approved opening balance to operational stock remains pending.
+**Status:** MOTIL-native count capture, second-person review, and a Central (002) append-only movement-book implementation are in the development branch. No migration or balance change has been applied in production. The controlled 10–15 material pilot still requires review of the exact change, deployment, real physical counts, and authenticated operating QA.
 
 ## Decision
 
@@ -39,10 +39,11 @@ MOTIL is the operational system of record for warehouse balances, stock movement
 ## Rollout and release gates
 
 1. MOTIL-native count capture and second-person review are in place for Central (002); records are append-only and independent of Laudus.
-2. Adapt stock and movement quantity precision, then implement idempotent posting of an approved count as a MOTIL opening balance.
+2. Review the development-branch movement book and its idempotent opening post from an independently approved count.
 3. Pilot the opening balance in Central (002) without bulk-promoting Laudus or unassigned legacy rows.
-4. Connect verified MOTIL balances to reservation, issue, return, and work-order cost paths.
-5. Extend the same controlled model to other warehouses and purchasing/receipt workflows.
-6. Verify tenant boundaries, verifier permissions, idempotency, unit precision, movement auditability, and preservation of the existing work-order close flow before production release.
+4. Record a real receipt for a pilot material with its document/reference and warehouse attribution.
+5. Connect verified MOTIL balances to reservation, issue, return, and work-order cost paths.
+6. Extend the same controlled model to other warehouses and purchasing/receipt workflows.
+7. Verify tenant boundaries, verifier permissions, idempotency, unit precision, movement auditability, and preservation of the existing work-order close flow before production release.
 
-The count-and-review workflow does not change production balances. The opening-balance posting remains blocked until the integer-only stock and movement ledger is adapted and its work-order reservation paths are verified. The implementation must not bulk-canonicalize Laudus quantities or unassigned legacy rows.
+The count-and-review workflow does not change production balances. The new posting path is branch-only until preview and authenticated QA pass. Opening remains restricted to a count approved by a different assigned verifier, a new/zero Central stock position, and the first 15 products. Receipts require an active pilot product and a source reference; adjustments require a new independently approved physical count and cannot reduce stock below reservations. Voucher deliveries that enter the existing stock-reconciliation queue are visible as physical evidence but have zero posted stock effect until reconciliation. The implementation must not bulk-canonicalize Laudus quantities or unassigned legacy rows.
