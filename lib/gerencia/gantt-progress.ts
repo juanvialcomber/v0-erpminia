@@ -14,6 +14,7 @@ export type GanttWorkItem = {
   endsOn: string;
   owner: string;
   contributors: string[];
+  assigneeRoleKeys: string[];
   acceptance: string;
   state: 'pending' | 'blocked';
 };
@@ -106,36 +107,42 @@ export const ganttUnits: GanttUnit[] = [
         key: 'minas-source-baseline', title: 'Acreditar corte de estadísticas, plan vigente y frescura de fuentes',
         startsOn: '2026-11-30', endsOn: '2026-12-02', owner: 'Jefatura de Ingeniería y Planificación de Minas',
         contributors: ['Asistencia de Ingeniería y Planificación Minas'],
+        assigneeRoleKeys: ['planning_lead', 'planning_assistant'],
         acceptance: 'Registrar fuente, período, fecha de corte y brechas; si el dato está atrasado o falta, mantenerlo como N/D.', state: 'pending',
       },
       {
         key: 'minas-plan-vs-evidence', title: 'Revisar plan versus evidencia por faena',
         startsOn: '2026-12-02', endsOn: '2026-12-04', owner: 'Jefatura de Ingeniería y Planificación de Minas',
         contributors: ['Asistencia de Ingeniería y Planificación Minas', 'Jefatura Mina Don Jaime', 'Jefatura Mina Peumo'],
+        assigneeRoleKeys: ['planning_lead', 'planning_assistant', 'mine_don_jaime', 'mine_peumo'],
         acceptance: 'Validar Don Jaime y Peumo por separado, con el mismo corte operacional y sin reutilizar planes históricos como vigentes.', state: 'pending',
       },
       {
         key: 'minas-exception-review', title: 'Revisar excepciones reales de OT y equipos por faena',
         startsOn: '2026-12-03', endsOn: '2026-12-08', owner: 'Jefaturas de Mina Don Jaime y Peumo',
         contributors: ['Jefatura de Taller Don Jaime', 'Jefatura de Taller Peumo', 'Jefatura de Taller San Pedro', 'Mecánicos asignados por faena'],
+        assigneeRoleKeys: ['mine_don_jaime', 'mine_peumo', 'workshop_don_jaime', 'workshop_peumo', 'workshop_san_pedro', 'mechanic_don_jaime', 'mechanic_peumo'],
         acceptance: 'Confirmar con cada responsable sólo OT/equipos de su faena; corregir asignación o escalar las señales antiguas, sin alterar el historial.', state: 'pending',
       },
       {
         key: 'minas-role-qa', title: 'Ejecutar recorrido de Mi Trabajo con usuarios de Minas',
         startsOn: '2026-12-08', endsOn: '2026-12-10', owner: 'Asistencia de Ingeniería y Planificación Minas',
         contributors: ['Jefatura de Ingeniería y Planificación', 'Jefaturas de Mina Don Jaime y Peumo', 'Jefaturas de taller por faena'],
+        assigneeRoleKeys: ['planning_assistant', 'planning_lead', 'mine_don_jaime', 'mine_peumo', 'workshop_don_jaime', 'workshop_peumo', 'workshop_san_pedro'],
         acceptance: 'Cada usuario comprueba su vista, fuentes, alcance por cargo y acciones disponibles en una sesión propia; registrar defectos con captura y folio.', state: 'pending',
       },
       {
         key: 'minas-acceptance', title: 'Cerrar acta de aceptación y priorizar el siguiente bloque',
         startsOn: '2026-12-11', endsOn: '2026-12-11', owner: 'Jefatura de Ingeniería y Planificación de Minas',
         contributors: ['Jefatura Mina Don Jaime', 'Jefatura Mina Peumo', 'Responsable del proyecto'],
+        assigneeRoleKeys: ['planning_lead', 'mine_don_jaime', 'mine_peumo', 'operations_manager'],
         acceptance: 'Aceptar cada hallazgo con evidencia o dejarlo HOLD, con responsable y fecha; acordar el siguiente flujo operativo.', state: 'pending',
       },
       {
         key: 'minas-geology-owner', title: 'Confirmar responsable y permisos para revisión de Geología',
         startsOn: '2026-11-30', endsOn: '2026-12-04', owner: 'Jefatura de Ingeniería y Planificación de Minas',
         contributors: ['Asistencia de Ingeniería y Planificación Minas'],
+        assigneeRoleKeys: ['planning_lead', 'planning_assistant', 'geology'],
         acceptance: 'Confirmar quién es responsable de la revisión y verificar sus permisos antes de asignar registros de terreno.', state: 'blocked',
       },
     ],
