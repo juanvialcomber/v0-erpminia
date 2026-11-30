@@ -10,6 +10,8 @@ test('MOTIL central movement book is append-only, service-only and unit-aware', 
   assert.match(migration, /create table if not exists public\.bodega_motil_movement_book_v1/);
   assert.match(migration, /movement_kind text not null check \(movement_kind in \('opening','receipt','delivery','adjustment','other'\)\)/);
   assert.match(migration, /quantity_delta numeric\(20,6\) not null/);
+  assert.match(migration, /book_sequence bigint generated always as identity unique not null/);
+  assert.match(migration, /order by b\.book_sequence rows between unbounded preceding and current row/);
   assert.match(migration, /pending_stock_reconciliation/);
   assert.match(migration, /physical_quantity numeric\(20,6\) not null/);
   assert.match(migration, /before update or delete on public\.bodega_motil_movement_book_v1/);

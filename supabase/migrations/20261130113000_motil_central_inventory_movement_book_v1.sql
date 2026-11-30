@@ -23,6 +23,7 @@ create unique index if not exists stock_movements_org_request_idempotency_v1
 
 create table if not exists public.bodega_motil_movement_book_v1 (
   id uuid primary key default gen_random_uuid(),
+  book_sequence bigint generated always as identity unique not null,
   organization_id uuid not null references public.organizations(id),
   warehouse_id uuid not null references public.warehouses(id),
   stock_id uuid references public.warehouse_stock(id) on delete restrict,
