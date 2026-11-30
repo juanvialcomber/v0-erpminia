@@ -13,8 +13,10 @@ test('mine assistants are identity-bound and based on verified cargo and active 
   assert.match(persona, /personaForCargo\(cargo\.name, fullName\)/);
   assert.match(persona, /profile\.full_name \|\| \[profile\.first_name, profile\.last_name\]/);
   assert.doesNotMatch(persona, /Jaime Manques|Cristian Rubio|Joaquín Martínez/);
-  for (const cargo of ['jefe mina peumo','jefe mina don jaime','jefe de taller mina don jaime'])
+  for (const cargo of ['jefe mina peumo','jefe mina don jaime','jefe de taller mina don jaime','jefe de taller mina peumo','jefe de taller mina san pedro','mecanico mina don jaime','mecanico mina peumo'])
     assert.match(persona, new RegExp(cargo));
+  assert.match(persona, /assigned_person_id',persona\.personId/);
+  assert.match(persona, /No reasignes, apruebes ni cierres una OT/);
   assert.match(persona, /profile\.status !== 'active'/);
   assert.match(persona, /normalizeCargo\(cargoName\)/);
   assert.match(persona, /context\.userId/);
@@ -27,7 +29,7 @@ test('data retrieval is mine and tenant scoped in every dataset', () => {
   assert.match(persona, /\.eq\('organization_id',org\)\.eq\('workshop_site',mine\)/);
   assert.match(persona, /\.eq\('organization_id',org\)\.eq\('canonical_mine_source_id',mineId\)/);
   assert.match(persona, /\.eq\('organization_id',org\)\.eq\('mine_source_id',mineId\)/);
-  assert.match(persona, /\.eq\('organization_id',org\)\.in\('location',\[mine,'Mina '\+mine\]\)/);
+  assert.match(persona, /query\.in\('location',\[mine,'Mina '\+mine\]\)/);
   assert.match(persona, /\.eq\('organization_id',org\)\.ilike\('location','%'\+mine\+'%'\)/);
   assert.match(persona, /\.eq\('organization_id',org\)\.eq\('user_id',persona\.profileId\)/);
   assert.match(persona, /persona\.kind === 'mine_manager'/);
@@ -66,6 +68,8 @@ test('role widget shows a personal assistant and explicit report/request control
   assert.match(widget, /'jefe mina peumo'/);
   assert.match(widget, /'jefe mina don jaime'/);
   assert.match(widget, /'jefe de taller mina don jaime'/);
+  assert.match(widget, /'jefe de taller mina peumo'/);
+  assert.match(widget, /'mecanico mina peumo'/);
   assert.match(widget, /mineAssistant \|\| engineeringAssistant \|\| regularSpecialist/);
   assert.match(chat, /generateMineReport\(7\)/);
   assert.match(chat, /generateMineReport\(30\)/);
