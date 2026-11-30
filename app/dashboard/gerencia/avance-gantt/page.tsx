@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertCircle, AlertTriangle, CheckCircle2, CircleDashed, Clock3 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, CircleDashed, Clock3, UserRound } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/hooks/use-auth';
@@ -124,6 +124,31 @@ export default function GanttProgressPage() {
                     <p className="mt-1">{unit.blocker || 'Sin bloqueo registrado.'}</p>
                   </div>
                 </div>
+
+                {unit.workItems?.length ? (
+                  <section className="space-y-3" aria-label={`Bloques de trabajo de ${unit.name}`}>
+                    <div>
+                      <h4 className="font-semibold">Bloques con usuarios de Minas</h4>
+                      <p className="mt-1 text-xs text-muted-foreground">{unit.workPlanNote}</p>
+                    </div>
+                    <div className="grid gap-3 xl:grid-cols-2">
+                      {unit.workItems.map((item) => (
+                        <article key={item.key} className="rounded-md border p-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <h5 className="text-sm font-medium">{item.title}</h5>
+                            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${item.state === 'blocked' ? 'border-destructive/40 text-destructive' : 'text-muted-foreground'}`}>
+                              {item.state === 'blocked' ? 'Bloqueado' : 'Pendiente'}
+                            </span>
+                          </div>
+                          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarDays className="h-3.5 w-3.5" />{date.format(new Date(`${item.startsOn}T12:00:00`))}{item.startsOn !== item.endsOn ? ` → ${date.format(new Date(`${item.endsOn}T12:00:00`))}` : ''}</p>
+                          <p className="mt-2 flex items-start gap-1.5 text-xs"><UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" /><span><span className="font-medium">Responsable:</span> {item.owner}</span></p>
+                          <p className="mt-1 pl-5 text-xs text-muted-foreground"><span className="font-medium">Apoyo:</span> {item.contributors.join(' · ')}</p>
+                          <p className="mt-2 border-t pt-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">Aceptación:</span> {item.acceptance}</p>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
 
                 <p className="text-[11px] text-muted-foreground">
                   Última revisión: {unit.reviewedAt ? new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(unit.reviewedAt)) : 'pendiente'}.

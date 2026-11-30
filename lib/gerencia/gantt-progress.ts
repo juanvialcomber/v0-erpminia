@@ -7,6 +7,17 @@ export type GanttGate = {
   evidence?: string;
 };
 
+export type GanttWorkItem = {
+  key: string;
+  title: string;
+  startsOn: string;
+  endsOn: string;
+  owner: string;
+  contributors: string[];
+  acceptance: string;
+  state: 'pending' | 'blocked';
+};
+
 export type GanttUnit = {
   key: string;
   name: string;
@@ -16,6 +27,8 @@ export type GanttUnit = {
   reviewedAt: string | null;
   sourceStatus: 'DERIVED' | 'PROVISIONAL' | 'N/D';
   gates: GanttGate[];
+  workItems?: GanttWorkItem[];
+  workPlanNote?: string;
   blocker?: string;
   nextDelivery: string;
 };
@@ -80,8 +93,54 @@ export const ganttUnits: GanttUnit[] = [
     endsOn: '2026-12-11',
     reviewedAt: null,
     sourceStatus: 'N/D',
-    gates: gates('pending','pending','pending','pending','pending'),
-    nextDelivery: 'Levantar baseline y definir primer flujo de mayor valor.',
+    gates: gates('pending','pending','pending','pending','pending',{
+      data: 'El equipo activo está identificado por perfil y cargo; falta validar frescura y cobertura de las fuentes operacionales con los usuarios de cada faena.',
+      flow: 'La planificación y las acciones revisadas por cargo existen; falta recorrerlas con las jefaturas de Don Jaime y Peumo.',
+      access: 'La planificación se asigna por cargo y faena; falta confirmar sesión y alcance efectivo con los usuarios designados.',
+      qa: 'Pendiente sesión autenticada por cargo y revisión de datos reales en producción.',
+      acceptance: 'Pendiente aceptación operacional de las jefaturas de Mina e Ingeniería y Planificación.',
+    }),
+    workPlanNote: 'Propuesta para el bloque 30-nov a 11-dic, organizada por cargo y faena. Los usuarios se confirman desde sus sesiones activas; las fechas y criterios requieren validación G0. Los porcentajes siguen N/D hasta contar con evidencia de cada gate.',
+    workItems: [
+      {
+        key: 'minas-source-baseline', title: 'Acreditar corte de estadísticas, plan vigente y frescura de fuentes',
+        startsOn: '2026-11-30', endsOn: '2026-12-02', owner: 'Jefatura de Ingeniería y Planificación de Minas',
+        contributors: ['Asistencia de Ingeniería y Planificación Minas'],
+        acceptance: 'Registrar fuente, período, fecha de corte y brechas; si el dato está atrasado o falta, mantenerlo como N/D.', state: 'pending',
+      },
+      {
+        key: 'minas-plan-vs-evidence', title: 'Revisar plan versus evidencia por faena',
+        startsOn: '2026-12-02', endsOn: '2026-12-04', owner: 'Jefatura de Ingeniería y Planificación de Minas',
+        contributors: ['Asistencia de Ingeniería y Planificación Minas', 'Jefatura Mina Don Jaime', 'Jefatura Mina Peumo'],
+        acceptance: 'Validar Don Jaime y Peumo por separado, con el mismo corte operacional y sin reutilizar planes históricos como vigentes.', state: 'pending',
+      },
+      {
+        key: 'minas-exception-review', title: 'Revisar excepciones reales de OT y equipos por faena',
+        startsOn: '2026-12-03', endsOn: '2026-12-08', owner: 'Jefaturas de Mina Don Jaime y Peumo',
+        contributors: ['Jefatura de Taller Don Jaime', 'Jefatura de Taller Peumo', 'Jefatura de Taller San Pedro', 'Mecánicos asignados por faena'],
+        acceptance: 'Confirmar con cada responsable sólo OT/equipos de su faena; corregir asignación o escalar las señales antiguas, sin alterar el historial.', state: 'pending',
+      },
+      {
+        key: 'minas-role-qa', title: 'Ejecutar recorrido de Mi Trabajo con usuarios de Minas',
+        startsOn: '2026-12-08', endsOn: '2026-12-10', owner: 'Asistencia de Ingeniería y Planificación Minas',
+        contributors: ['Jefatura de Ingeniería y Planificación', 'Jefaturas de Mina Don Jaime y Peumo', 'Jefaturas de taller por faena'],
+        acceptance: 'Cada usuario comprueba su vista, fuentes, alcance por cargo y acciones disponibles en una sesión propia; registrar defectos con captura y folio.', state: 'pending',
+      },
+      {
+        key: 'minas-acceptance', title: 'Cerrar acta de aceptación y priorizar el siguiente bloque',
+        startsOn: '2026-12-11', endsOn: '2026-12-11', owner: 'Jefatura de Ingeniería y Planificación de Minas',
+        contributors: ['Jefatura Mina Don Jaime', 'Jefatura Mina Peumo', 'Responsable del proyecto'],
+        acceptance: 'Aceptar cada hallazgo con evidencia o dejarlo HOLD, con responsable y fecha; acordar el siguiente flujo operativo.', state: 'pending',
+      },
+      {
+        key: 'minas-geology-owner', title: 'Confirmar responsable y permisos para revisión de Geología',
+        startsOn: '2026-11-30', endsOn: '2026-12-04', owner: 'Jefatura de Ingeniería y Planificación de Minas',
+        contributors: ['Asistencia de Ingeniería y Planificación Minas'],
+        acceptance: 'Confirmar quién es responsable de la revisión y verificar sus permisos antes de asignar registros de terreno.', state: 'blocked',
+      },
+    ],
+    blocker: 'G0 por validar; además, falta confirmar responsable y permisos para la revisión de Geología.',
+    nextDelivery: 'Sesión con Ingeniería y Planificación y las jefaturas de Don Jaime y Peumo para acreditar corte, plan vigente y excepciones reales.',
   },
   {
     key: 'compras',
