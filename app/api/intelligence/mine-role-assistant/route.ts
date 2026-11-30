@@ -95,7 +95,7 @@ async function authorize(request:NextRequest) {
   if (!context.ok) return {ok:false as const,response:context.response};
   try {
     const persona=await resolveMineAssistantPersona(context);
-    if (!persona) return {ok:false as const,response:json({error:'Este asistente está disponible solamente para los tres perfiles de mina habilitados.'},403)};
+    if (!persona) return {ok:false as const,response:json({error:'No se pudo habilitar el asistente para este perfil: se requiere un usuario activo con cargo de jefatura de Mina Peumo, jefatura de Mina Don Jaime o jefatura de Taller Don Jaime y acceso vigente al módulo.'},403)};
     return {ok:true as const,context,persona,scope:scopeFor(context.organizationId,context.userId)};
   } catch(error) {
     return {ok:false as const,response:json({error:'No se pudieron verificar los permisos del cargo.'},500)};
