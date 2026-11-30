@@ -16,6 +16,7 @@ MOTIL is the operational system of record for warehouse balances, stock movement
 - Count evidence may include a private, organization-scoped photo plus a location/reference note; it is visible only to assigned Bodega verifiers.
 - The counted quantity is evidence first. An authorized warehouse verifier confirms product identity, unit, warehouse, quantity, and evidence before MOTIL accepts it as an opening balance.
 - Each accepted opening balance and subsequent receipt, issue, return, transfer, or adjustment is an attributable, idempotent movement. Current stock is derived from those movements and the accepted opening balance.
+- For MOTIL pilot receipts, the entered guide/document reference is stored in the movement book's `reference_doc` field; the operator's note remains separate in `reason`.
 - Laudus observations remain separate, timestamped comparison evidence. They never overwrite a MOTIL balance.
 - Legacy rows without a validated warehouse assignment remain historical/unassigned. They are excluded from available-to-reserve stock until explicitly reconciled.
 - Unknown, uncounted, ambiguous-identity, stale, or unit-conflicted quantities remain visibly unverified. They are never silently treated as zero or as available stock.
