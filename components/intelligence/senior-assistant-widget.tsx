@@ -9,6 +9,7 @@ import { resolveAssistantContext } from '@/lib/intelligence/assistant-context';
 import { SpecialistAssistantBody } from '@/components/intelligence/specialist-assistant-body';
 import { ControlledMemoryPopover } from '@/components/intelligence/controlled-memory-popover';
 import { useMotilSkillAvailability } from '@/hooks/use-motil-skill-availability';
+import { resolveBodegaAssistantDomain } from '@/lib/intelligence/motil-movement-book-evidence.mjs';
 
 const maintenanceToolCopy: Record<string, string> = {
   search_assets: 'Activos',
@@ -23,6 +24,8 @@ const maintenanceToolCopy: Record<string, string> = {
 };
 
 const inventoryToolCopy: Record<string, string> = {
+  read_motil_movement_book: 'Libro de movimientos MOTIL',
+  read_laudus_motil_reconciliation: 'Referencia Laudus',
   read_inventory_overview: 'Resumen de inventario',
   read_inventory_attention: 'Excepciones de stock',
   read_inventory_freshness: 'Frescura de inventario',
@@ -110,7 +113,7 @@ const specialistConfig = {
   inventory: {
     endpoint: '/api/inventory/assistant',
     loadingCopy: 'Cargando inventario canónico…',
-    emptyCopy: 'Pregunta por stock, quiebres, reposición, valorización y dependencias de compras. La frescura de la fuente se declara explícitamente.',
+    emptyCopy: 'Consulta saldos, recepciones y entregas del libro MOTIL. Los materiales sin apertura siguen pendientes de conteo; Laudus es sólo referencia de conciliación.',
     placeholder: 'Pregunta al Asistente de Inventario…',
     toolCopy: inventoryToolCopy,
   },
@@ -264,9 +267,11 @@ export function SeniorAssistantWidget() {
     },
   } as const;
   const roleProfile = mineProfiles[normalizedRole as keyof typeof mineProfiles] || null;
-  const bodegaRole = normalizedRole === 'jefe bodega' ? {
-    title: 'Asistente de Bodega · Esteban', context: 'Jefatura de Bodega',
-    starters: ['¿Qué materiales tienen quiebre o saldo bajo?', '¿Qué tan reciente es el inventario y qué fuente lo respalda?', '¿Qué movimientos requieren evidencia o conciliación?'],
+  const context = useMemo(() => resolveAssistantContext(pathname), [pathname]);
+  const effectiveDomain = resolveBodegaAssistantDomain(normalizedRole, pathname, context.domain) as typeof context.domain;
+  const bodegaRole = normalizedRole === 'jefe bodega' && effectiveDomain === 'inventory' ? {
+    title: 'Asistente de Bodega', context: 'Bodega Central · Libro MOTIL',
+    starters: ['¿Cuál es el estado del piloto de Bodega?', '¿Qué materiales tienen saldo disponible en el piloto?', '¿Qué movimientos requieren conciliación?'],
   } : null;
   const operationsRole = normalizedRole === 'gerente de operaciones' ? {
     title: 'Asistente de Operaciones', context: 'Vista ejecutiva operacional',
@@ -281,19 +286,18 @@ export function SeniorAssistantWidget() {
     toolCopy: {},
   } : null;
   const [open, setOpen] = useState(false);
-  const context = useMemo(() => resolveAssistantContext(pathname), [pathname]);
-  const regularSpecialist = Object.prototype.hasOwnProperty.call(specialistConfig, context.domain)
-    ? specialistConfig[context.domain as SpecialistDomain]
+  const regularSpecialist = Object.prototype.hasOwnProperty.call(specialistConfig, effectiveDomain)
+    ? specialistConfig[effectiveDomain as SpecialistDomain]
     : null;
   const specialist = mineAssistant || engineeringAssistant || regularSpecialist;
   const displayTitle = roleProfile?.title || bodegaRole?.title || operationsRole?.title || (engineeringAssistant ? (isProjectEngineer ? 'Asistente de Ingeniería y Proyectos' : isPlanningAssistant ? 'Asistente de Planificación Minas' : 'Asistente de Ingeniería Minera') : context.title);
   const displayContext = roleProfile?.context || bodegaRole?.context || operationsRole?.context || (engineeringAssistant ? (isProjectEngineer ? 'Ingeniería / Proyectos y fuentes mineras' : 'Ingeniería / Topografía') : context.label);
-  const showsControlledMemory = !mineAssistant && !engineeringAssistant && controlledMemoryDomains.has(context.domain);
+  const showsControlledMemory = !mineAssistant && !engineeringAssistant && controlledMemoryDomains.has(effectiveDomain);
   const contextualStarters = roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters
     ? [...(roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters || [])]
     : engineeringAssistant
       ? engineeringPrompts
-      : skillAvailability.promptsFor(context.domain, context.suggestedPrompts);
+      : skillAvailability.promptsFor(effectiveDomain, context.suggestedPrompts);
 
   useEffect(() => {
     if (!open) return;
@@ -329,6 +333,7 @@ export function SeniorAssistantWidget() {
 
           {specialist ? (
             <SpecialistAssistantBody
+              key={`${specialist.endpoint}:${user?.id || ''}:${normalizedRole}`}
               endpoint={specialist.endpoint}
               starters={contextualStarters}
               emptyCopy={specialist.emptyCopy}
