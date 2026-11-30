@@ -15,52 +15,48 @@ export type MineAssistantPersona = {
   starters: string[];
 };
 
-const VERIFIED_PERSONAS: Record<string, Omit<MineAssistantPersona, 'profileId' | 'cargoId'>> = {
-  'Jaime Manques': {
-    fullName: 'Jaime Manques', cargoName: 'JEFE MINA PEUMO', mine: 'Peumo', kind: 'mine_manager',
+function normalizeCargo(value: unknown) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function personaForCargo(cargoName: string, fullName: string) {
+  const cargo = normalizeCargo(cargoName);
+  if (cargo === 'jefe mina peumo') return {
+    fullName, cargoName, mine: 'Peumo' as const, kind: 'mine_manager' as const,
     focus: 'Producción, plan versus evidencias, continuidad operacional, activos, seguridad y coordinación de mantenimiento.',
-    starters: [
-      '¿Qué está pasando en la mina Peumo y qué requiere mi atención?',
-      'Genera el informe semanal de Peumo con fuentes y pendientes.',
-      '¿Cuál es el plan minero disponible y qué datos faltan para evaluar el avance?',
-    ],
-  },
-  'Cristian Rubio': {
-    fullName: 'Cristian Rubio', cargoName: 'JEFE MINA DON JAIME', mine: 'Don Jaime', kind: 'mine_manager',
-    focus: 'Producción minera, restricciones operacionales, seguridad, disponibilidad, coordinación con Joaquín y prioridades de Don Jaime.',
-    starters: [
-      '¿Qué debo priorizar hoy en Don Jaime?',
-      'Dame el estado de las OT y los equipos de Don Jaime.',
-      'Genera un reporte semanal de producción y mantenimiento de mi mina.',
-    ],
-  },
-  'Joaquín Martínez': {
-    fullName: 'Joaquín Martínez', cargoName: 'Jefe de Taller Mina Don Jaime', mine: 'Don Jaime', kind: 'workshop_lead',
+    starters: ['¿Qué está pasando en mi mina y qué requiere mi atención?', 'Genera el informe semanal de mi mina con fuentes y pendientes.', '¿Cuál es el plan disponible y qué datos faltan para evaluar el avance?'],
+  };
+  if (cargo === 'jefe mina don jaime') return {
+    fullName, cargoName, mine: 'Don Jaime' as const, kind: 'mine_manager' as const,
+    focus: 'Producción minera, restricciones operacionales, seguridad, disponibilidad, coordinación de mantenimiento y prioridades de la faena.',
+    starters: ['¿Qué debo priorizar hoy en mi mina?', 'Dame el estado de las OT y los equipos de mi mina.', 'Genera un reporte semanal de producción y mantenimiento de mi mina.'],
+  };
+  if (cargo === 'jefe de taller mina don jaime') return {
+    fullName, cargoName, mine: 'Don Jaime' as const, kind: 'workshop_lead' as const,
     focus: 'Órdenes de trabajo, inicio/pausa/cierre, disponibilidad, evidencia, ejecución del taller y pendientes de abastecimiento sin conciliación automática.',
-    starters: [
-      '¿Qué OT tengo pendientes de ejecutar o cerrar?',
-      '¿Qué pasó con el Scoop Atlas Copco ST-1030 y su mantención?',
-      'Genera un reporte semanal de taller, fotos y pendientes de aprobación.',
-    ],
-  },
-};
+    starters: ['¿Qué OT tengo pendientes de ejecutar o cerrar?', '¿Qué equipos requieren atención según sus OT y evidencias?', 'Genera un informe semanal de taller, evidencia y pendientes de aprobación.'],
+  };
+  return null;
+}
 
 export async function resolveMineAssistantPersona(context: OrganizationSuccessContext): Promise<MineAssistantPersona | null> {
   const { data: profile, error: profileError } = await context.supabase
     .from('profiles')
-    .select('id,full_name,cargo_id,status')
+    .select('id,full_name,first_name,last_name,cargo_id,status')
     .eq('id', context.userId)
     .eq('organization_id', context.organizationId)
     .maybeSingle();
   if (profileError) throw profileError;
   if (!profile || profile.status !== 'active' || !profile.cargo_id) return null;
 
-  const expected = VERIFIED_PERSONAS[String(profile.full_name || '').trim()];
-  if (!expected) return null;
   const { data: cargo, error: cargoError } = await context.supabase
     .from('cargos').select('name').eq('id', profile.cargo_id).maybeSingle();
   if (cargoError) throw cargoError;
-  if (cargo?.name !== expected.cargoName) return null;
+  if (!cargo?.name) return null;
+  const fullName = String(profile.full_name || [profile.first_name, profile.last_name].filter(Boolean).join(' ') || '').trim();
+  if (!fullName) return null;
+  const expected = personaForCargo(cargo.name, fullName);
+  if (!expected) return null;
   const level = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
   if (level !== 'ED' && level !== 'LEC') return null;
   if (expected.kind === 'workshop_lead') {

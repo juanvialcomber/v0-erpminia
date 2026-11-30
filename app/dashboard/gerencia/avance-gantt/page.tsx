@@ -1,10 +1,24 @@
 'use client';
 
-import { AlertCircle, AlertTriangle, CheckCircle2, CircleDashed, Clock3 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, CircleDashed, Clock3, UserRound } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/hooks/use-auth';
+import useSWR from 'swr';
 import { currentPhase, ganttUnits, overallProgress, unitProgress } from '@/lib/gerencia/gantt-progress';
+
+type GanttAssignee = { fullName: string; roleKey: string };
+type GanttAssigneeResponse = { assignees: GanttAssignee[] };
+
+async function fetchAssignees(url: string): Promise<GanttAssigneeResponse> {
+  const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
+  if (!response.ok) throw new Error('No se pudo verificar el equipo activo.');
+  return response.json();
+}
+
+function usersForRoleKeys(roleKeys: string[], assignees: GanttAssignee[] = []) {
+  return [...new Set(assignees.filter((person) => roleKeys.includes(person.roleKey)).map((person) => person.fullName))];
+}
 
 const date = new Intl.DateTimeFormat('es-CL', { day: '2-digit', month: 'short', year: 'numeric' });
 
@@ -19,6 +33,12 @@ export default function GanttProgressPage() {
   const overall = overallProgress();
   const phase = currentPhase();
   const reviewedUnits = ganttUnits.filter((unit) => unit.reviewedAt).length;
+  const canViewRoster = ['superadmin', 'admin', 'manager'].includes(role || '');
+  const { data: roster, error: rosterError } = useSWR<GanttAssigneeResponse>(
+    user && canViewRoster ? '/api/gerencia/gantt/minas-assignees' : null,
+    fetchAssignees,
+    { revalidateOnFocus: true, dedupingInterval: 60_000 },
+  );
 
   if (loading) return <div className="flex min-h-[50vh] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-b-primary" /></div>;
   if (!user || !['superadmin','admin','manager'].includes(role || '')) {
@@ -124,6 +144,35 @@ export default function GanttProgressPage() {
                     <p className="mt-1">{unit.blocker || 'Sin bloqueo registrado.'}</p>
                   </div>
                 </div>
+
+                {unit.workItems?.length ? (
+                  <section className="space-y-3" aria-label={`Bloques de trabajo de ${unit.name}`}>
+                    <div>
+                      <h4 className="font-semibold">Bloques con usuarios de Minas</h4>
+                      <p className="mt-1 text-xs text-muted-foreground">{unit.workPlanNote}</p>
+                    </div>
+                    <div className="grid gap-3 xl:grid-cols-2">
+                      {unit.workItems.map((item) => {
+                        const names = usersForRoleKeys(item.assigneeRoleKeys, roster?.assignees);
+                        return (
+                          <article key={item.key} className="rounded-md border p-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <h5 className="text-sm font-medium">{item.title}</h5>
+                            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${item.state === 'blocked' ? 'border-destructive/40 text-destructive' : 'text-muted-foreground'}`}>
+                              {item.state === 'blocked' ? 'Bloqueado' : 'Pendiente'}
+                            </span>
+                          </div>
+                          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarDays className="h-3.5 w-3.5" />{date.format(new Date(`${item.startsOn}T12:00:00`))}{item.startsOn !== item.endsOn ? ` → ${date.format(new Date(`${item.endsOn}T12:00:00`))}` : ''}</p>
+                          <p className="mt-2 flex items-start gap-1.5 text-xs"><UserRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" /><span><span className="font-medium">Responsable:</span> {item.owner}</span></p>
+                          <p className="mt-1 pl-5 text-xs text-muted-foreground"><span className="font-medium">Apoyo:</span> {item.contributors.join(' · ')}</p>
+                          <p className="mt-1 pl-5 text-xs text-muted-foreground"><span className="font-medium">Usuarios activos vinculados:</span> {rosterError ? 'No se pudieron verificar en este momento.' : !roster ? 'Cargando asignaciones…' : names.length ? names.join(' · ') : 'Sin perfil activo vinculado a estos cargos; confirmar responsable.'}</p>
+                          <p className="mt-2 border-t pt-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">Aceptación:</span> {item.acceptance}</p>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ) : null}
 
                 <p className="text-[11px] text-muted-foreground">
                   Última revisión: {unit.reviewedAt ? new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(unit.reviewedAt)) : 'pendiente'}.

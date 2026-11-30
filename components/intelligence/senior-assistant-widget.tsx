@@ -215,7 +215,7 @@ export function SeniorAssistantWidget() {
   const normalizedRole = String(user?.cargo || '').trim().toLowerCase();
   const mineProfiles = {
     'jefe mina peumo': {
-      title: 'Asistente de Jaime · Mina Peumo',
+      title: 'Asistente de Mina · Peumo',
       context: 'Jefatura de Mina Peumo',
       starters: [
         '¿Cuáles son las prioridades verificadas de Peumo?',
@@ -224,7 +224,7 @@ export function SeniorAssistantWidget() {
       ],
     },
     'jefe mina don jaime': {
-      title: 'Asistente de Cristian · Mina Don Jaime',
+      title: 'Asistente de Mina · Don Jaime',
       context: 'Jefatura de Mina Don Jaime',
       starters: [
         '¿Qué requiere atención en Don Jaime?',
@@ -233,7 +233,7 @@ export function SeniorAssistantWidget() {
       ],
     },
     'jefe de taller mina don jaime': {
-      title: 'Asistente de Joaquín · Taller Don Jaime',
+      title: 'Asistente de Taller · Don Jaime',
       context: 'Taller Don Jaime',
       starters: [
         '¿Qué OT debo priorizar y cuáles puedo cerrar?',
