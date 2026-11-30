@@ -10,11 +10,13 @@ const history = await readFile(new URL('../lib/intelligence/core-conversation.ts
 const migration = await readFile(new URL('../supabase/migrations/20261009173000_mine_role_assistants.sql', import.meta.url), 'utf8');
 
 test('mine assistants are identity-bound and based on verified cargo and active session', () => {
-  for (const name of ['Jaime Manques','Cristian Rubio','Joaquín Martínez']) assert.match(persona, new RegExp(name));
-  for (const cargo of ['JEFE MINA PEUMO','JEFE MINA DON JAIME','Jefe de Taller Mina Don Jaime'])
+  assert.match(persona, /personaForCargo\(cargo\.name, fullName\)/);
+  assert.match(persona, /profile\.full_name \|\| \[profile\.first_name, profile\.last_name\]/);
+  assert.doesNotMatch(persona, /Jaime Manques|Cristian Rubio|Joaquín Martínez/);
+  for (const cargo of ['jefe mina peumo','jefe mina don jaime','jefe de taller mina don jaime'])
     assert.match(persona, new RegExp(cargo));
   assert.match(persona, /profile\.status !== 'active'/);
-  assert.match(persona, /cargo\?\.name !== expected\.cargoName/);
+  assert.match(persona, /normalizeCargo\(cargoName\)/);
   assert.match(persona, /context\.userId/);
   assert.match(persona, /MODULE_KEYS\.MANT_OPERACIONES/);
   assert.match(api, /resolveMineAssistantPersona\(context\)/);
