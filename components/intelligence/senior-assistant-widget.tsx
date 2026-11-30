@@ -88,6 +88,10 @@ const executiveToolCopy: Record<string, string> = {
   read_executive_finance: 'Finanzas',
 };
 
+function normalizeCargo(value: unknown) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 const specialistConfig = {
   maintenance: {
     endpoint: '/api/maintenance/senior-assistant',
@@ -197,9 +201,11 @@ export function SeniorAssistantWidget() {
   const { user } = useAuth();
   const skillAvailability = useMotilSkillAvailability();
   // The cookie only controls visibility; the endpoint verifies cargo and permissions on the server.
-  const engineeringCargo = ['JEFE ING. PLA MINA', 'JEFE INGENIERIA Y PROYECTOS'].includes(String(user?.cargo || '').trim().toUpperCase());
-  const isProjectEngineer = String(user?.cargo || '').trim().toUpperCase() === 'JEFE INGENIERIA Y PROYECTOS';
-  const isEngineeringContext = pathname === '/dashboard' || pathname.startsWith('/dashboard/produccion/topografia') || pathname.startsWith('/dashboard/ingenieria/proyectos');
+  const normalizedRole = normalizeCargo(user?.cargo);
+  const isProjectEngineer = normalizedRole === 'jefe ingenieria y proyectos';
+  const isPlanningAssistant = normalizedRole === 'asistente ingenieria y planificacion minas';
+  const engineeringCargo = ['jefe ing. pla mina', 'jefe ingenieria y proyectos', 'asistente ingenieria y planificacion minas'].includes(normalizedRole);
+  const isEngineeringContext = pathname === '/dashboard' || pathname.startsWith('/dashboard/produccion/topografia') || pathname.startsWith('/dashboard/ingenieria/proyectos') || pathname.startsWith('/dashboard/planificacion');
   const engineeringAssistant = engineeringCargo && isEngineeringContext ? {
     endpoint: '/api/intelligence/engineering-assistant',
     loadingCopy: 'Verificando el plan, tus tareas y las brechas de fuente…',
@@ -212,7 +218,6 @@ export function SeniorAssistantWidget() {
     '¿Qué fuentes topográficas impiden comparar el avance?',
     '¿Qué debo verificar primero con Operaciones?',
   ];
-  const normalizedRole = String(user?.cargo || '').trim().toLowerCase();
   const mineProfiles = {
     'jefe mina peumo': {
       title: 'Asistente de Mina · Peumo',
@@ -241,8 +246,32 @@ export function SeniorAssistantWidget() {
         'Genera un informe semanal del taller.',
       ],
     },
+    'jefe de taller mina peumo': {
+      title: 'Asistente de Taller · Peumo', context: 'Taller Peumo',
+      starters: ['¿Qué OT requieren atención en mi taller?', '¿Qué pendientes de evidencia o materiales bloquean el cierre?', 'Prepara un reporte semanal del taller con fuentes y pendientes.'],
+    },
+    'jefe de taller mina san pedro': {
+      title: 'Asistente de Taller · San Pedro', context: 'Taller San Pedro',
+      starters: ['¿Qué OT requieren atención en mi taller?', '¿Qué pendientes de evidencia o materiales bloquean el cierre?', 'Prepara un reporte semanal del taller con fuentes y pendientes.'],
+    },
+    'mecanico mina don jaime': {
+      title: 'Asistente de Mecánico · Don Jaime', context: 'Trabajo asignado · Don Jaime',
+      starters: ['¿Qué OT están asignadas a mí y qué evidencia falta?', '¿Qué equipo de mis OT requiere seguimiento?', 'Prepara mi resumen semanal de trabajo y pendientes.'],
+    },
+    'mecanico mina peumo': {
+      title: 'Asistente de Mecánico · Peumo', context: 'Trabajo asignado · Peumo',
+      starters: ['¿Qué OT están asignadas a mí y qué evidencia falta?', '¿Qué equipo de mis OT requiere seguimiento?', 'Prepara mi resumen semanal de trabajo y pendientes.'],
+    },
   } as const;
   const roleProfile = mineProfiles[normalizedRole as keyof typeof mineProfiles] || null;
+  const bodegaRole = normalizedRole === 'jefe bodega' ? {
+    title: 'Asistente de Bodega · Esteban', context: 'Jefatura de Bodega',
+    starters: ['¿Qué materiales tienen quiebre o saldo bajo?', '¿Qué tan reciente es el inventario y qué fuente lo respalda?', '¿Qué movimientos requieren evidencia o conciliación?'],
+  } : null;
+  const operationsRole = normalizedRole === 'gerente de operaciones' ? {
+    title: 'Asistente de Operaciones', context: 'Vista ejecutiva operacional',
+    starters: ['¿Qué excepciones requieren decisión hoy?', 'Resume mantenimiento, inventario y compras con fecha de corte.', '¿Qué riesgos operacionales tienen evidencia suficiente?'],
+  } : null;
   // Only the server-validated assistant may access the data. This cookie is UI context alone.
   const mineAssistant = roleProfile ? {
     endpoint: '/api/intelligence/mine-role-assistant',
@@ -257,11 +286,11 @@ export function SeniorAssistantWidget() {
     ? specialistConfig[context.domain as SpecialistDomain]
     : null;
   const specialist = mineAssistant || engineeringAssistant || regularSpecialist;
-  const displayTitle = roleProfile?.title || (engineeringAssistant ? (isProjectEngineer ? 'Asistente de Ingeniería y Proyectos' : 'Asistente de Ingeniería Minera') : context.title);
-  const displayContext = roleProfile?.context || (engineeringAssistant ? (isProjectEngineer ? 'Ingeniería / Proyectos y fuentes mineras' : 'Ingeniería / Topografía') : context.label);
+  const displayTitle = roleProfile?.title || bodegaRole?.title || operationsRole?.title || (engineeringAssistant ? (isProjectEngineer ? 'Asistente de Ingeniería y Proyectos' : isPlanningAssistant ? 'Asistente de Planificación Minas' : 'Asistente de Ingeniería Minera') : context.title);
+  const displayContext = roleProfile?.context || bodegaRole?.context || operationsRole?.context || (engineeringAssistant ? (isProjectEngineer ? 'Ingeniería / Proyectos y fuentes mineras' : 'Ingeniería / Topografía') : context.label);
   const showsControlledMemory = !mineAssistant && !engineeringAssistant && controlledMemoryDomains.has(context.domain);
-  const contextualStarters = roleProfile?.starters
-    ? [...roleProfile.starters]
+  const contextualStarters = roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters
+    ? [...(roleProfile?.starters || bodegaRole?.starters || operationsRole?.starters || [])]
     : engineeringAssistant
       ? engineeringPrompts
       : skillAvailability.promptsFor(context.domain, context.suggestedPrompts);
