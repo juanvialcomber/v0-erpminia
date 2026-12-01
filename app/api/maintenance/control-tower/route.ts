@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getInventoryConflictEvidence } from '@/lib/inventory-trust';
+import { REVIEW_MINES, selectReviewCutoff, summarizeAvailabilityReview, unavailableReview } from '@/lib/maintenance/reported-availability-review.mjs';
+import type { ReviewSource, ReviewRow } from '@/lib/maintenance/reported-availability-review.mjs';
 
 function textValue(value: unknown) {
   const valueText = String(value ?? '').trim();
@@ -225,23 +227,57 @@ export async function GET(request: NextRequest) {
       weeklyWorkItems = weeklyItemsResult.data || [];
     }
 
-    let reportedAvailabilityRows: any[] = [];
-    const reportedAvailabilityResult = await context.supabase
-      .from('maintenance_reported_availability_daily_v1')
-      .select('reported_date,evidence_role,canonical_asset_id,raw_asset_name,reconciliation_status,availability_classification,availability_numerator,availability_denominator')
-      .eq('organization_id', context.organizationId)
-      .eq('mine', 'Don Jaime')
-      .gte('reported_date', santiagoDay(-29))
-      .lte('reported_date', santiagoDay())
-      .order('reported_date', { ascending: true })
-      .limit(5000);
-    if (reportedAvailabilityResult.error) {
-      const availabilityError = String(reportedAvailabilityResult.error.message || '');
-      if (!/maintenance_reported_availability_daily_v1|schema cache|does not exist|relation/i.test(availabilityError)) {
-        throw reportedAvailabilityResult.error;
+    // Read the source-owned review ledger without promoting staged evidence.
+    // The existing published view intentionally excludes these sources.
+    let availabilityReview = unavailableReview();
+    const reviewToday = santiagoDay();
+    try {
+      const reviewSourcesResult = await context.supabase
+        .from('maintenance_reported_availability_sources')
+        .select('id,mine,reported_date,status,is_current,source_manifest_id', { count: 'exact' })
+        .eq('organization_id', context.organizationId)
+        .in('mine', REVIEW_MINES)
+        .gte('reported_date', santiagoDay(-29))
+        .lte('reported_date', reviewToday)
+        .or('status.eq.review_required,and(status.eq.official_source,is_current.eq.true)')
+        .limit(500);
+      if (!reviewSourcesResult.error && reviewSourcesResult.count === reviewSourcesResult.data?.length) {
+        const { sources } = selectReviewCutoff((reviewSourcesResult.data || []) as ReviewSource[], reviewToday);
+        if (!sources.length) {
+          availabilityReview = summarizeAvailabilityReview([], [], reviewToday);
+        } else {
+          const reviewRowsResult = await context.supabase
+            .from('maintenance_reported_availability_rows')
+            .select('id,source_id,evidence_role,canonical_asset_id,raw_asset_name,normalized_state,reconciliation_status,availability_classification,validation_status,source_payload', { count: 'exact' })
+            .eq('organization_id', context.organizationId)
+            .in('source_id', sources.map(source => source.id))
+            .limit(750);
+          if (!reviewRowsResult.error && reviewRowsResult.count === reviewRowsResult.data?.length) {
+            availabilityReview = summarizeAvailabilityReview(sources, (reviewRowsResult.data || []) as ReviewRow[], reviewToday);
+          }
+        }
       }
-    } else {
-      reportedAvailabilityRows = reportedAvailabilityResult.data || [];
+    } catch {
+      // Preserve the rest of the read-only tower if review evidence is unavailable.
+      availabilityReview = unavailableReview();
+    }
+
+    let reportedAvailabilityRows: any[] = [];
+    if (availabilityReview.publicationAllowed && availabilityReview.cutoff) {
+      const reportedAvailabilityResult = await context.supabase
+        .from('maintenance_reported_availability_daily_v1')
+        .select('reported_date,evidence_role,canonical_asset_id,raw_asset_name,reconciliation_status,availability_classification,availability_numerator,availability_denominator,validation_status', { count: 'exact' })
+        .eq('organization_id', context.organizationId)
+        .eq('mine', 'Don Jaime')
+        .eq('reported_date', availabilityReview.cutoff)
+        .eq('validation_status', 'valid')
+        .eq('reconciliation_status', 'matched')
+        .limit(750);
+      const expected = availabilityReview.mines.find(mine => mine.mine === 'Don Jaime')?.reported;
+      if (!reportedAvailabilityResult.error && reportedAvailabilityResult.count === reportedAvailabilityResult.data?.length
+        && reportedAvailabilityResult.count === expected) {
+        reportedAvailabilityRows = reportedAvailabilityResult.data || [];
+      }
     }
 
     const assets = assetsResult.data || [];
@@ -748,10 +784,10 @@ export async function GET(request: NextRequest) {
         .filter(Boolean)
     );
     const reportedAvailabilityExpected = reportedAvailabilityExpectedKeys.size;
-    const reportedAvailabilityPct = reportedAvailabilityClassified.length
+    const reportedAvailabilityPct = availabilityReview.publicationAllowed && reportedAvailabilityClassified.length && reportedAvailabilityRows.length === reportedAvailabilityExpected
       ? Math.round((reportedAvailabilityAvailable.length / reportedAvailabilityClassified.length) * 1000) / 10
       : null;
-    const reportedAvailabilityCoveragePct = reportedAvailabilityExpected
+    const reportedAvailabilityCoveragePct = reportedAvailabilityPct != null && reportedAvailabilityExpected
       ? Math.round((reportedAvailabilityClassified.length / reportedAvailabilityExpected) * 1000) / 10
       : null;
     const reportedAvailabilityLatestDate = newest(...reportedAvailabilityRows.map((row: any) => textValue(row.reported_date)));
@@ -768,6 +804,7 @@ export async function GET(request: NextRequest) {
       rotationSeconds: 30,
       mode: 'read_only',
       operationalCutoff,
+      availabilityReview,
       summary: {
         canonicalAssets: rows.length,
         activeAssets: currentRows.length,
