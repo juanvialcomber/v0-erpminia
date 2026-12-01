@@ -9,6 +9,7 @@ export type AssistantDomain =
   | 'production'
   | 'finance'
   | 'documents'
+  | 'legal'
   | 'data_health'
   | 'executive';
 
@@ -96,7 +97,7 @@ const CONTEXTS: Array<AssistantContext & { prefixes: string[] }> = [
     capabilities: ['finance'],
     suggestedPrompts: [
       '¿Qué compromisos financieros requieren atención?',
-      '¿Qué costos muestran una excepción relevante?',
+      '¿Qué puedo dar por cerrado en julio y qué requiere mi revisión?',
       '¿Qué información falta para explicar esta variación?',
     ],
   },
@@ -111,6 +112,19 @@ const CONTEXTS: Array<AssistantContext & { prefixes: string[] }> = [
       '¿Qué documentos requieren atención?',
       '¿Qué contratos o certificados están próximos a vencer?',
       '¿Qué evidencia documental falta para cerrar este caso?',
+    ],
+  },
+  {
+    domain: 'legal',
+    prefixes: ['/dashboard/legal'],
+    label: 'Legal',
+    title: 'Asistente Legal MOTIL',
+    scopeHint: 'Parte desde contratos, estados de pago, proveedores, cumplimiento, permisos y evidencia financiera visible para Legal.',
+    capabilities: ['documents', 'finance'],
+    suggestedPrompts: [
+      '¿Qué contratos requieren atención hoy?',
+      '¿Qué falta pagar y qué evidencia respalda ese estado?',
+      '¿Qué proveedores o permisos tienen vencimientos pendientes?',
     ],
   },
   {
@@ -177,5 +191,5 @@ export function resolveAssistantContext(pathname: string): AssistantContext {
 }
 
 export function isAssistantDomain(value: unknown): value is AssistantDomain {
-  return ['global', 'maintenance', 'geology', 'inventory', 'procurement', 'production', 'finance', 'documents', 'data_health', 'executive'].includes(String(value || ''));
+  return ['global', 'maintenance', 'geology', 'inventory', 'procurement', 'production', 'finance', 'documents', 'legal', 'data_health', 'executive'].includes(String(value || ''));
 }

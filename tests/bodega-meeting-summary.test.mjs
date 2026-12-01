@@ -9,12 +9,12 @@ test('bodega meeting summary exposes state differences and decision',()=>{
   assert.match(page,/>Estado</);
   assert.match(page,/>Diferencias</);
   assert.match(page,/>Decisión</);
-  assert.match(page,/Laudus es la fuente primaria de stock/);
-  assert.match(page,/saldos negativos por conciliar/);
+  assert.match(page,/MOTIL primero · apertura física pendiente/);
+  assert.match(page,/Sin casos prioritarios de conciliación/);
 });
 
 test('bodega summary preserves human reconciliation boundary',()=>{
-  assert.match(page,/antes de ajustar stock, comprometer disponibilidad o disparar compras/);
+  assert.match(page,/contrastes históricos MOTIL · Laudus se conserva como referencia/);
   assert.match(page,/reconciliationSummary/);
   assert.match(page,/No se reemplaza una conciliación ausente por cero/);
 });

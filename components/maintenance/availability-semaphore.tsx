@@ -149,7 +149,7 @@ export function AvailabilitySemaphore() {
   if (!data || data.status === 'schema_pending') {
     return (
       <StatePanel
-        tone="empty"
+        tone="warning"
         title="Modelo V1 listo para activar"
         description="La vista de disponibilidad reportada está preparada, pero la migración y la carga histórica todavía no están aplicadas en este entorno. No se publica ningún porcentaje mientras falte esa base."
       />
@@ -159,7 +159,7 @@ export function AvailabilitySemaphore() {
   if (data.status === 'no_data' || !data.summary) {
     return (
       <StatePanel
-        tone="empty"
+        tone="neutral"
         title="Sin snapshots diarios en el período"
         description="No hay evidencia diaria clasificada para Mina Don Jaime en este rango. La ausencia de registros no se interpreta como 0% de disponibilidad."
       />

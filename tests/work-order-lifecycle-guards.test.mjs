@@ -25,7 +25,7 @@ test('work timer refuses play or resume without canonical assignee', async () =>
   assert.match(sql, /p_action in \('play', 'resume'\)[\s\S]*\('completed', 'closed', 'cancelled', 'canceled'\)/i);
 });
 
-test('timer mutation accepts module writers or the canonical assigned executor', async () => {
+test('timer mutation keeps mechanic execution scoped to the canonical assigned executor', async () => {
   const route = await readFile(timerRouteUrl, 'utf8');
 
   const postStart = route.indexOf('export async function POST');
@@ -35,16 +35,16 @@ test('timer mutation accepts module writers or the canonical assigned executor',
 
   assert.match(postSection, /getModuleAccessLevel/);
   assert.match(postSection, /requireAssignedMaintenanceExecution/);
-  assert.match(postSection, /accessLevel !== 'ED' && !executionAccess\.ok/);
+  assert.match(postSection, /accessLevel !== 'ED' \\|\\| context\.role === 'tecnico'/);
   assert.match(getSection, /requireAssignedMaintenanceExecution/);
 });
 
-test('legacy close endpoint delegates terminal transition to canonical RPC', async () => {
+test('legacy close endpoint reserves close to assigned executor and delegates terminal transition to canonical RPC', async () => {
   const route = await readFile(closeRouteUrl, 'utf8');
 
-  assert.match(route, /getModuleAccessLevel/);
   assert.match(route, /requireAssignedMaintenanceExecution/);
-  assert.match(route, /accessLevel !== 'ED' && !executionAccess\.ok/);
+  assert.match(route, /if \(!executionAccess\.ok\) return executionAccess\.response/);
+  assert.doesNotMatch(route, /accessLevel !== 'ED'/);
   assert.match(route, /rpc\('close_work_order_safely'/);
   assert.doesNotMatch(route, /status:\s*['"]closed['"]/);
 });

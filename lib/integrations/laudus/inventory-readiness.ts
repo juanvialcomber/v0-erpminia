@@ -50,6 +50,15 @@ type LaudusConsumableMismatchRow = {
   quantity_delta: number | string | null;
 };
 
+type LaudusFreshnessSummaryRow = {
+  quantity_mismatches: number | string | null;
+  fresh_mismatches_1d: number | string | null;
+  stale_mismatches_7d: number | string | null;
+  stale_mismatches_30d: number | string | null;
+  latest_laudus_stock_sync: string | null;
+  latest_motil_stock_update: string | null;
+};
+
 type LaudusReconciliationSummaryRow = {
   compared_products: number | string | null;
   aligned_products: number | string | null;
@@ -99,6 +108,7 @@ export async function loadLaudusInventoryReadiness(
     latestSnapshot,
     readinessResult,
     reconciliationSummaryResult,
+    freshnessSummaryResult,
     negativePositionsResult,
     consumableMismatchesResult,
     authorityResult,
@@ -133,6 +143,11 @@ export async function loadLaudusInventoryReadiness(
       .eq('organization_id', organizationId)
       .maybeSingle(),
     db
+      .from('laudus_inventory_freshness_summary_service_v1')
+      .select('quantity_mismatches,fresh_mismatches_1d,stale_mismatches_7d,stale_mismatches_30d,latest_laudus_stock_sync,latest_motil_stock_update')
+      .eq('organization_id', organizationId)
+      .maybeSingle(),
+    db
       .from('laudus_negative_stock_positions_service_v1')
       .select('product_external_id,sku,description,unit_of_measure,total_laudus_stock,warehouse_external_id,warehouse_name,warehouse_stock,source_date_to,synced_at')
       .eq('organization_id', organizationId)
@@ -155,24 +170,55 @@ export async function loadLaudusInventoryReadiness(
   if (latestSnapshot.error) throw new Error(latestSnapshot.error.message);
   if (readinessResult.error) throw new Error(readinessResult.error.message);
   if (reconciliationSummaryResult.error) throw new Error(reconciliationSummaryResult.error.message);
+  if (freshnessSummaryResult.error) throw new Error(freshnessSummaryResult.error.message);
   if (negativePositionsResult.error) throw new Error(negativePositionsResult.error.message);
   if (consumableMismatchesResult.error) throw new Error(consumableMismatchesResult.error.message);
   if (authorityResult.error) throw new Error(authorityResult.error.message);
 
   const readiness = (readinessResult.data || null) as LaudusReadinessRow | null;
   const reconciliationSummary = (reconciliationSummaryResult.data || null) as LaudusReconciliationSummaryRow | null;
-  const negativePositions = ((negativePositionsResult.data || []) as LaudusNegativePositionRow[]).map((row) => ({
-    productId: String(row.product_external_id || ''),
-    sku: String(row.sku || ''),
-    description: String(row.description || row.sku || ''),
-    unit: String(row.unit_of_measure || ''),
-    totalStock: n(row.total_laudus_stock),
-    warehouseCode: String(row.warehouse_external_id || ''),
-    warehouseName: String(row.warehouse_name || row.warehouse_external_id || 'Bodega sin nombre'),
-    warehouseStock: n(row.warehouse_stock),
-    sourceDate: row.source_date_to || null,
-    syncedAt: row.synced_at || null,
-  }));
+  const freshnessSummary = (freshnessSummaryResult.data || null) as LaudusFreshnessSummaryRow | null;
+  const negativeRaw = (negativePositionsResult.data || []) as LaudusNegativePositionRow[];
+  const negativeProductIds = [...new Set(negativeRaw.map((row) => String(row.product_external_id || '')).filter(Boolean))];
+  const { data: kardexRows, error: kardexError } = negativeProductIds.length
+    ? await db
+        .from('laudus_product_kardex_latest_service_v1')
+        .select('product_external_id,movement_date,movement_type,description,quantity,resulting_stock,synced_at')
+        .eq('organization_id', organizationId)
+        .in('product_external_id', negativeProductIds)
+    : { data: [], error: null };
+  if (kardexError) throw new Error(kardexError.message);
+
+  const latestKardexByProduct = new Map<string, Record<string, unknown>>();
+  for (const row of kardexRows || []) {
+    const productId = String((row as Record<string, unknown>).product_external_id || '');
+    if (productId && !latestKardexByProduct.has(productId)) latestKardexByProduct.set(productId, row as Record<string, unknown>);
+  }
+
+  const negativePositions = negativeRaw.map((row) => {
+    const productId = String(row.product_external_id || '');
+    const latest = latestKardexByProduct.get(productId);
+    return {
+      productId,
+      sku: String(row.sku || ''),
+      description: String(row.description || row.sku || ''),
+      unit: String(row.unit_of_measure || ''),
+      totalStock: n(row.total_laudus_stock),
+      warehouseCode: String(row.warehouse_external_id || ''),
+      warehouseName: String(row.warehouse_name || row.warehouse_external_id || 'Bodega sin nombre'),
+      warehouseStock: n(row.warehouse_stock),
+      sourceDate: row.source_date_to || null,
+      syncedAt: row.synced_at || null,
+      latestKardex: latest ? {
+        movementDate: latest.movement_date ? String(latest.movement_date) : null,
+        movementType: latest.movement_type ? String(latest.movement_type) : null,
+        description: latest.description ? String(latest.description) : null,
+        quantity: latest.quantity == null ? null : n(latest.quantity as number | string | null),
+        resultingStock: latest.resulting_stock == null ? null : n(latest.resulting_stock as number | string | null),
+        syncedAt: latest.synced_at ? String(latest.synced_at) : null,
+      } : null,
+    };
+  });
   const domainRank = (sku: string) => {
     if (sku.startsWith('COMBUSTIBLE') || sku.startsWith('EXPLOSIVO')) return 0;
     if (sku.startsWith('FORTIFIC')) return 1;
@@ -269,6 +315,9 @@ export async function loadLaudusInventoryReadiness(
       comparedProducts: n(reconciliationSummary?.compared_products),
       alignedProducts: n(reconciliationSummary?.aligned_products),
       quantityMismatches,
+      freshMismatches1d: n(freshnessSummary?.fresh_mismatches_1d),
+      staleMismatches7d: n(freshnessSummary?.stale_mismatches_7d),
+      staleMismatches30d: n(freshnessSummary?.stale_mismatches_30d),
       missingInMotilNonzero,
       laudusOnlyZero: n(reconciliationSummary?.laudus_only_zero),
       negativeProducts: laudusNegativeProducts,

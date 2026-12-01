@@ -21,13 +21,21 @@ const PUBLIC_API_ROUTES = new Set([
   '/api/health',
   '/api/auth/login',
   '/api/auth/logout',
+  // First access is authorized by its single-use bearer token in the handler.
+  '/api/auth/first-access',
   '/api/integrations/greenapi/webhook',
+  // Service-to-service route validates N3URALIA_TAX_GROUPS_TOKEN in the handler.
+  '/api/integrations/n3uralia-tax/whatsapp-groups',
+  // Service-to-service accounting reply bridge validates GREENAPI_WEBHOOK_TOKEN in the handler.
+  '/api/integrations/n3uralia-tax/whatsapp-send',
   // The cron handler validates CRON_SECRET before doing any work.
+  '/api/cron/weather-capture',
   '/api/cron/whatsapp-daily',
   '/api/cron/whatsapp-history',
   '/api/cron/whatsapp-media',
   '/api/cron/whatsapp-vision',
   '/api/cron/laudus-financial-masters-daily',
+  '/api/cron/laudus-core-daily',
   '/api/cron/laudus-products-daily',
   '/api/cron/laudus-stock-daily',
   '/api/cron/laudus-procurement-daily',
@@ -54,6 +62,34 @@ const DASHBOARD_EDIT_ROUTE_MODULES: Array<{ prefix: string; module: string }> = 
   { prefix: '/dashboard/finanzas/pagos', module: 'fin_finanzas' },
 ];
 
+
+function isVoucherPath(path: string) {
+  return path === '/dashboard/bodega/vales' || path === '/api/bodega/vales' || path === '/api/bodega/vales/qr';
+}
+// Narrow nominal permission: never grants access to other Bodega routes.
+async function voucherProxyAccess(identityId: string, path: string) {
+  if (!isVoucherPath(path)) return false;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return false;
+  const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  let profileId = identityId;
+  let profile = await db.from('profiles').select('id,organization_id,status').eq('id', profileId).maybeSingle();
+  if (profile.error) return false;
+  if (!profile.data) {
+    const link = await db.from('auth_profile_identity_links').select('profile_id').eq('auth_user_id', identityId).maybeSingle();
+    if (link.error || !link.data?.profile_id) return false;
+    profileId = link.data.profile_id;
+    profile = await db.from('profiles').select('id,organization_id,status').eq('id', profileId).maybeSingle();
+  }
+  if (profile.error || profile.data?.status !== 'active') return false;
+  const org = profile.data.organization_id;
+  const [access, settings] = await Promise.all([
+    db.from('warehouse_voucher_access').select('can_request,can_approve,can_deliver').eq('organization_id', org).eq('profile_id', profileId).gt('expires_at', new Date().toISOString()).maybeSingle(),
+    db.from('warehouse_voucher_settings').select('enabled').eq('organization_id', org).maybeSingle(),
+  ]);
+  return !access.error && !settings.error && settings.data?.enabled === true && Boolean(access.data && (access.data.can_request || access.data.can_approve || access.data.can_deliver));
+}
+
 const ADMIN_ROLES = new Set(['admin', 'superadmin', 'super_admin']);
 
 function requiredModulesForDashboardPath(pathname: string) {
@@ -73,6 +109,7 @@ function safePostLoginPath(request: NextRequest) {
 }
 
 async function canAccessDashboardRoute(profileId: string, role: string | null | undefined, pathname: string) {
+  if (await voucherProxyAccess(profileId, pathname)) return true;
   const requiredEditModule = requiredEditModuleForDashboardPath(pathname);
   const requiredModules = requiredModulesForDashboardPath(pathname);
   if ((!requiredModules && !requiredEditModule) || ADMIN_ROLES.has(role || '')) return true;
@@ -129,12 +166,85 @@ async function isFinanceManager(profileId: string): Promise<boolean> {
   if (linkedError) throw linkedError;
   return linked.status === 'active' && linked.cargo_id === FINANCE_MANAGER_CARGO_ID;
 }
+
+async function financeManagerMatrixAllowed(identityId: string, path: string, method: string): Promise<boolean> {
+  const readOnly = ['GET', 'HEAD', 'OPTIONS'].includes(method);
+  // Exact Bodega read dependencies outside /api/bodega. Each route also
+  // enforces the inventory module and organization context server-side.
+  const inventoryReadRoute = [
+    '/api/inventory/intelligence',
+    '/api/integrations/laudus/inventory-reconciliation-review',
+    '/api/integrations/laudus/inventory-readiness',
+    '/api/inventory/critical-spares',
+  ].includes(path);
+  if (inventoryReadRoute && !readOnly) return false;
+  const moduleKeys = inventoryReadRoute
+    ? ['bodega_inventario']
+    : path.startsWith('/api/maintenance/')
+      ? ['mant_operaciones', 'mant_gerencial', 'mant_recursos', 'mant_documentos']
+      : path.startsWith('/api/bodega/')
+        ? ['bodega_inventario', 'bodega_documentos']
+        : null;
+  if (!moduleKeys) return false;
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error('Missing permission lookup configuration');
+
+  const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+
+  let profileId = identityId;
+  let { data: profile, error: profileError } = await admin
+    .from('profiles')
+    .select('id,cargo_id,status')
+    .eq('id', profileId)
+    .maybeSingle();
+  if (profileError) throw profileError;
+
+  if (!profile) {
+    const { data: link, error: linkError } = await admin
+      .from('auth_profile_identity_links')
+      .select('profile_id')
+      .eq('auth_user_id', identityId)
+      .maybeSingle();
+    if (linkError) throw linkError;
+    if (!link?.profile_id) return false;
+    profileId = link.profile_id;
+    const linked = await admin
+      .from('profiles')
+      .select('id,cargo_id,status')
+      .eq('id', profileId)
+      .maybeSingle();
+    if (linked.error) throw linked.error;
+    profile = linked.data;
+  }
+
+  if (!profile?.cargo_id || profile.status !== 'active') return false;
+
+  const { data: accessRows, error: accessError } = await admin
+    .from('role_matrix')
+    .select('module_key,access_level')
+    .eq('cargo_id', profile.cargo_id)
+    .in('module_key', moduleKeys);
+  if (accessError) throw accessError;
+
+  return (accessRows ?? []).some((row) =>
+    readOnly
+      ? row.access_level === 'ED' || row.access_level === 'LEC'
+      : row.access_level === 'ED'
+  );
+}
+
 function financeManagerAllowed(path: string, method: string): boolean {
   const readOnly = ['GET','HEAD','OPTIONS'].includes(method);
-  if (path === '/dashboard' || path.startsWith('/dashboard/finanzas')) return true;
-  if (path === '/dashboard/compras') return true;
-  if (path.startsWith('/dashboard/compras/')) return true;
-  if (path.startsWith('/api/auth/') || path.startsWith('/api/me/')) return true;
+  if (path.startsWith('/api/auth/') || path === '/api/me' || path.startsWith('/api/me/')) return true;
+  if (path === '/api/actions/inbox' || path === '/api/data-sources/status' || path === '/api/weather/summary') return readOnly;
+  if (path === '/api/actions/state') return true;
+  // Route-level finance permissions and organization checks govern review decisions.
+  if (path === '/api/integrations/laudus/finance-reconciliation-review') return readOnly || method === 'POST';
+  if (path === '/api/finance/invoice-reconciliation' || path === '/api/finance/purchase-trace' || path === '/api/finance/purchase-order-evidence' || path === '/api/project-control/portfolio') return readOnly;
+  if (path.startsWith('/api/procurement/')) return readOnly;
+  if (path === '/api/pipeline/operational') return readOnly;
 
   const financeIntegrationRoutes = new Set([
     '/api/integrations/laudus/finance-control',
@@ -149,11 +259,20 @@ function financeManagerAllowed(path: string, method: string): boolean {
     return path === '/api/integrations/laudus/finance-review-feedback' ? true : readOnly;
   }
 
+  const procurementIntegrationRoutes = new Set([
+    '/api/integrations/laudus/procurement-readiness',
+    '/api/integrations/laudus/procurement-reconciliation',
+    '/api/integrations/laudus/supplier-resolution-queue',
+  ]);
+  if (procurementIntegrationRoutes.has(path)) return readOnly;
+
   const financeValueRoutes = new Set([
     '/api/value/finance-baseline',
     '/api/value/finance-priority-decision',
   ]);
   if (financeValueRoutes.has(path)) return true;
+
+  if (path === '/api/finance/sources/daniel-master') return readOnly;
 
   const financeApiAreas = ['assistant','certified','cost-centers','event-ledger','executive','intelligence','payables','sources','suppliers'];
   if (financeApiAreas.some(area => path === `/api/finance/${area}` || path.startsWith(`/api/finance/${area}/`))) return true;
@@ -305,12 +424,13 @@ async function proxyRequest(request: NextRequest) {
   }
 
   const isAuthenticated = Boolean(user || customSession);
-  // Apply the cargo-specific guard before the general API authorization shortcut.
-  // This also rejects non-finance dashboard URLs rather than relying on hidden navigation.
+  // Keep the finance-manager API boundary narrow, but let dashboard access be
+  // decided by the canonical role_matrix guard below. This avoids contradicting
+  // explicit LEC/ED grants for Bodega, Compras or Mantenimiento.
   const accessIdentityId = customSession?.user.id || user?.id;
-  if (accessIdentityId && (pathname.startsWith('/api/') || pathname.startsWith('/dashboard') || pathname.startsWith('/admin'))) {
+  if (accessIdentityId && (pathname.startsWith('/api/') || pathname.startsWith('/admin') || pathname.startsWith('/setup'))) {
     try {
-      if (await isFinanceManager(accessIdentityId) && !financeManagerAllowed(pathname, request.method)) {
+      if (!(await voucherProxyAccess(accessIdentityId, pathname)) && await isFinanceManager(accessIdentityId) && !financeManagerAllowed(pathname, request.method) && !(await financeManagerMatrixAllowed(accessIdentityId, pathname, request.method))) {
         if (pathname.startsWith('/api/')) {
           return withSecurityHeaders(NextResponse.json({ error: 'Acceso restringido al área de Finanzas' }, { status: 403 }));
         }

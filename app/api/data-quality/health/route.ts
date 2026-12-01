@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
 
     const [
       productionChecks,
+      extractionLatest,
       transportLatest,
       metallurgyLatest,
       drillingLatest,
@@ -53,6 +54,7 @@ export async function GET(request: NextRequest) {
       workOrders,
       poQuality,
       procurementExceptions,
+      laudusProcurementHealth,
       exceptionCenter,
       activeMaintenanceAssets,
       deterministicReconciliation,
@@ -65,8 +67,10 @@ export async function GET(request: NextRequest) {
       hseExternalInspections,
       legalCases,
       financePayables,
+      aiCoreErrors,
     ] = await Promise.all([
       productionAllowed ? context.supabase.from('production_canonical_package_quality_v1').select('status').eq('organization_id', org) : emptyRows(),
+      productionAllowed ? context.supabase.from('production_source_documents').select('period_end').eq('organization_id', org).eq('canonical_role', 'canonical').ilike('source_file', 'ESTADISTICAS DE PRODUCCION %.xlsx').not('period_end', 'is', null).order('period_end', { ascending: false }).limit(1) : emptyRows(),
       productionAllowed ? context.supabase.from('production_material_movements').select('movement_date').eq('organization_id', org).order('movement_date', { ascending: false }).limit(1) : emptyRows(),
       productionAllowed ? context.supabase.from('production_metallurgy_deterministic_v2').select('operation_date').eq('organization_id', org).order('operation_date', { ascending: false }).limit(1) : emptyRows(),
       productionAllowed ? context.supabase.from('production_drilling_source_reports').select('operation_date').eq('organization_id', org).order('operation_date', { ascending: false }).limit(1) : emptyRows(),
@@ -76,6 +80,7 @@ export async function GET(request: NextRequest) {
       maintenanceAllowed ? context.supabase.from('maintenance_work_orders').select('status, canonical_asset_id').eq('organization_id', org) : emptyRows(),
       procurementAllowed ? context.supabase.from('purchase_order_quality').select('quality_status').eq('organization_id', org) : emptyRows(),
       procurementAllowed ? context.supabase.from('procurement_match_exceptions').select('status').eq('organization_id', org) : emptyRows(),
+      procurementAllowed ? context.supabase.rpc('motil_get_laudus_data_quality_incident_summary_v2', { p_organization_id: org }) : emptyRows(),
       maintenanceAllowed ? context.supabase.from('operational_exception_center_summary_v1').select('*').eq('organization_id', org).maybeSingle() : emptyOne(),
       maintenanceAllowed ? context.supabase.from('canonical_assets_current').select('id', { count: 'exact', head: true }).eq('organization_id', org).eq('is_active', true) : emptyRows(),
       maintenanceAllowed ? context.supabase.from('maintenance_asset_reconciliation_v1').select('canonical_asset_id', { count: 'exact', head: true }).eq('organization_id', org).eq('reconciliation_status', 'deterministic_candidate') : emptyRows(),
@@ -88,22 +93,74 @@ export async function GET(request: NextRequest) {
       hseAllowed ? context.supabase.from('inspecciones_externas').select('id').eq('organization_id', org) : emptyRows(),
       legalAllowed ? context.supabase.from('legal_cases').select('id,status,legal_owner,due_at,source_type,source_id').eq('organization_id', org) : emptyRows(),
       financeAllowed ? context.supabase.from('procurement_accounts_payable').select('id,status,due_date,invoice_id,supplier_id').eq('organization_id', org) : emptyRows(),
+      access.admin
+        ? context.supabase
+            .from('motil_ai_core_errors')
+            .select('domain,failure_phase,error_code,http_status,created_at')
+            .eq('organization_id', org)
+            .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
+            .order('created_at', { ascending: false })
+            .limit(200)
+        : emptyRows(),
     ] as Promise<QueryResult>[]);
 
-    const failures = [productionChecks, transportLatest, metallurgyLatest, drillingLatest, drillingQueue, inventoryOverview, inventorySnapshot, workOrders, poQuality, procurementExceptions, exceptionCenter, activeMaintenanceAssets, deterministicReconciliation, reviewRequiredReconciliation, rawMeterRows, meterObservations, hseDocuments, hseCommitments, hseInternalInspections, hseExternalInspections, legalCases, financePayables]
+    const failures = [productionChecks, extractionLatest, transportLatest, metallurgyLatest, drillingLatest, drillingQueue, inventoryOverview, inventorySnapshot, workOrders, poQuality, procurementExceptions, laudusProcurementHealth, exceptionCenter, activeMaintenanceAssets, deterministicReconciliation, reviewRequiredReconciliation, rawMeterRows, meterObservations, hseDocuments, hseCommitments, hseInternalInspections, hseExternalInspections, legalCases, financePayables, aiCoreErrors]
       .map((result: QueryResult) => result.error)
       .filter(Boolean);
     if (failures.length) throw failures[0];
 
     const domains: any[] = [];
 
+    if (access.admin) {
+      const aiErrors = aiCoreErrors.data || [];
+      const now = Date.now();
+      const errors24h = aiErrors.filter((row: any) => {
+        const created = new Date(row.created_at).getTime();
+        return Number.isFinite(created) && now - created <= 86400000;
+      });
+      const errors7d = aiErrors.length;
+      const lastError = aiErrors[0]?.created_at || null;
+      const criticalCodes = new Set(['ai_configuration_missing', 'canonical_source_contract_failure']);
+      const critical24h = errors24h.filter((row: any) => criticalCodes.has(String(row.error_code || ''))).length;
+      const intelligenceStatus: HealthStatus = critical24h > 0 || errors24h.length >= 5
+        ? 'critical'
+        : errors24h.length > 0 || errors7d > 0
+          ? 'watch'
+          : 'healthy';
+      const latestCode = aiErrors[0]?.error_code || null;
+
+      domains.push({
+        key: 'intelligence',
+        label: 'Inteligencia MOTIL',
+        status: intelligenceStatus,
+        headline: errors24h.length > 0
+          ? `${errors24h.length} error(es) del Intelligence Core en las últimas 24 h`
+          : errors7d > 0
+            ? `Sin errores en 24 h · ${errors7d} registrado(s) en los últimos 7 días`
+            : 'Sin errores del Intelligence Core registrados en los últimos 7 días',
+        metrics: [
+          { label: 'Errores · 24 h', value: errors24h.length },
+          { label: 'Errores · 7 días', value: errors7d },
+          { label: 'Último error', value: lastError },
+          { label: 'Último código', value: latestCode },
+        ],
+        action: intelligenceStatus === 'critical'
+          ? 'Revisar configuración, contrato de fuente o disponibilidad del modelo antes de confiar en respuestas ejecutivas.'
+          : intelligenceStatus === 'watch'
+            ? 'Mantener observación hasta completar 7 días sin errores; no afecta por sí solo los datos canónicos.'
+            : 'Sin acción prioritaria. Mantener observabilidad del Intelligence Core.',
+        href: '/dashboard/decisiones',
+      });
+    }
+
     if (productionAllowed) {
+      const extractionDate = extractionLatest.data?.[0]?.period_end || null;
       const transportDate = transportLatest.data?.[0]?.movement_date || null;
       const metallurgyDate = metallurgyLatest.data?.[0]?.operation_date || null;
       const drillingDate = drillingLatest.data?.[0]?.operation_date || null;
       const prodChecks = productionChecks.data || [];
       const productionFailed = prodChecks.filter((row: any) => !['PASS', 'pass'].includes(String(row.status))).length;
-      const productionFreshness = [transportDate, metallurgyDate, drillingDate].map(daysOld);
+      const productionFreshness = [extractionDate, transportDate, metallurgyDate, drillingDate].map(daysOld);
       const productionAges = productionFreshness.filter((value): value is number => value !== null);
       const productionWorstAge = productionAges.length ? Math.max(...productionAges) : null;
       const productionMissingFreshness = productionFreshness.some((value) => value === null);
@@ -126,6 +183,7 @@ export async function GET(request: NextRequest) {
               ? 'Cobertura temporal incompleta en fuentes de Producción'
               : `${prodChecks.length}/${prodChecks.length} checks canónicos PASS`,
         metrics: [
+          { label: 'Extracción · último dato', value: extractionDate, ageDays: daysOld(extractionDate) },
           { label: 'Transporte · último dato', value: transportDate, ageDays: daysOld(transportDate) },
           { label: 'Planta · último dato', value: metallurgyDate, ageDays: daysOld(metallurgyDate) },
           { label: 'Sondaje · último dato', value: drillingDate, ageDays: daysOld(drillingDate) },
@@ -237,7 +295,18 @@ export async function GET(request: NextRequest) {
       const poRows = poQuality.data || [];
       const poWarnings = poRows.filter((row: any) => String(row.quality_status).toLowerCase() !== 'valid').length;
       const openProcurementExceptions = (procurementExceptions.data || []).filter((row: any) => !['resolved', 'closed', 'ignored'].includes(String(row.status || '').toLowerCase())).length;
-      const procurementStatus: HealthStatus = openProcurementExceptions > 0 ? 'critical' : poWarnings > 0 ? 'watch' : poRows.length === 0 ? 'unknown' : 'healthy';
+      const laudusHealthRows = laudusProcurementHealth.data || [];
+      const laudusSourceIncidents = laudusHealthRows.reduce((sum: number, row: any) => sum + Number(row.open_incidents || 0), 0);
+      const laudusCriticalIncidents = laudusHealthRows.reduce((sum: number, row: any) => sum + Number(row.critical_incidents || 0), 0);
+      const laudusErrorIncidents = laudusHealthRows.reduce((sum: number, row: any) => sum + Number(row.error_incidents || 0), 0);
+      const laudusWarningIncidents = laudusHealthRows.reduce((sum: number, row: any) => sum + Number(row.warning_incidents || 0), 0);
+      const procurementStatus: HealthStatus = openProcurementExceptions > 0 || laudusCriticalIncidents > 0 || laudusErrorIncidents > 0
+        ? 'critical'
+        : poWarnings > 0 || laudusSourceIncidents > 0
+          ? 'watch'
+          : poRows.length === 0
+            ? 'unknown'
+            : 'healthy';
 
       domains.push({
         key: 'procurement',
@@ -245,24 +314,31 @@ export async function GET(request: NextRequest) {
         status: procurementStatus,
         headline: openProcurementExceptions > 0
           ? `${openProcurementExceptions} excepción(es) de matching abiertas`
-          : poWarnings > 0
-            ? `${poWarnings} OC con warning de calidad`
-            : poRows.length === 0
-              ? 'Sin OC evaluables para acreditar calidad de Compras'
-              : 'OC evaluadas sin warnings de calidad abiertos',
+          : laudusSourceIncidents > 0
+            ? `${laudusSourceIncidents} incidente(s) de calidad en datos fuente Laudus`
+            : poWarnings > 0
+              ? `${poWarnings} OC con warning de calidad`
+              : poRows.length === 0
+                ? 'Sin OC evaluables para acreditar calidad de Compras'
+                : 'OC evaluadas sin warnings de calidad abiertos',
         metrics: [
           { label: 'OC evaluadas', value: poRows.length === 0 ? null : poRows.length },
           { label: 'OC válidas', value: poRows.length === 0 ? null : poRows.length - poWarnings },
           { label: 'OC con warning', value: poRows.length === 0 ? null : poWarnings },
           { label: 'Excepciones de matching abiertas', value: openProcurementExceptions },
+          { label: 'Incidentes Laudus fuente', value: laudusSourceIncidents },
+          { label: 'Errores Laudus', value: laudusCriticalIncidents + laudusErrorIncidents },
+          { label: 'Advertencias Laudus', value: laudusWarningIncidents },
         ],
         action: openProcurementExceptions > 0
           ? 'Resolver excepciones de matching antes del cierre de compra.'
-          : poWarnings > 0
-            ? 'Revisar las OC con warning; no implican bloqueo automático.'
-            : poRows.length === 0
-              ? 'Recuperar evidencia de OC antes de declarar Compras confiable.'
-              : 'Sin acción de calidad prioritaria.',
+          : laudusSourceIncidents > 0
+            ? 'Revisar los incidentes de fuente Laudus antes de usar fechas en KPIs o timelines.'
+            : poWarnings > 0
+              ? 'Revisar las OC con warning; no implican bloqueo automático.'
+              : poRows.length === 0
+                ? 'Recuperar evidencia de OC antes de declarar Compras confiable.'
+                : 'Sin acción de calidad prioritaria.',
         href: '/dashboard/compras',
       });
     }

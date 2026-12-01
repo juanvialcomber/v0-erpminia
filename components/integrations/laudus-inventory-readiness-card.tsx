@@ -35,6 +35,9 @@ type Payload = {
     comparedProducts: number;
     alignedProducts: number;
     quantityMismatches: number;
+    freshMismatches1d: number;
+    staleMismatches7d: number;
+    staleMismatches30d: number;
     missingInMotilNonzero: number;
     laudusOnlyZero: number;
     negativeProducts: number;
@@ -61,6 +64,14 @@ type Payload = {
       warehouseStock: number;
       sourceDate: string | null;
       syncedAt: string | null;
+      latestKardex: {
+        movementDate: string | null;
+        movementType: string | null;
+        description: string | null;
+        quantity: number | null;
+        resultingStock: number | null;
+        syncedAt: string | null;
+      } | null;
     }>;
   };
   authority: {
@@ -183,18 +194,18 @@ export function LaudusInventoryReadinessCard() {
           <LaudusSourceMark state={sourceState} />
         </div>
         <p className="mt-1 max-w-3xl text-xs leading-5 text-muted-foreground">
-          Laudus es la fuente primaria de stock cuando está fresco y no existe evidencia oficial contradictoria. Correo y WhatsApp actúan como contraste y abren conciliación antes de aceptar una cifra como vigente.
+          Laudus se conserva como referencia de conciliación. Sus saldos, el correo, WhatsApp y el conteo físico se revisan antes de reconocer la apertura MOTIL; ninguna cifra Laudus habilita disponibilidad.
         </p>
       </div>
 
-      <div className={`border-b px-4 py-3 text-xs ${data?.authority.laudusIsPrimary ? 'bg-emerald-500/5' : 'bg-amber-500/5'}`}>
+      <div className="border-b bg-amber-500/5 px-4 py-3 text-xs">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
           <p className="font-medium">
             {isLoading || !data
               ? 'Verificando autoridad de stock.'
               : data.authority.laudusIsPrimary
-                ? 'Fuente primaria: Laudus'
-                : 'Fuente en revisión · Laudus no se usa como verdad única'}
+                ? 'Referencia Laudus heredada · apertura MOTIL pendiente'
+                : 'Conciliación pendiente · no se usa como verdad única'}
           </p>
           {!isLoading && data?.authority.latestEmailStockCutoff ? (
             <p className="text-muted-foreground">
@@ -221,7 +232,7 @@ export function LaudusInventoryReadinessCard() {
           <p className="mt-2 text-2xl font-semibold">{isLoading || !data ? '—' : count(data.laudus.quantityMismatches)}</p>
           <p className="mt-1 text-xs text-muted-foreground">Saldos distintos entre MOTIL y Laudus</p>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {isLoading || !data ? '—' : `${count(data.laudus.missingInMotilNonzero)} SKU con saldo Laudus sin existencia MOTIL · ${count(data.laudus.stockRows)} posiciones ERP`}
+            {isLoading || !data ? '—' : `${count(data.laudus.freshMismatches1d)} frescas · ${count(data.laudus.staleMismatches30d)} con evidencia MOTIL >30 días más antigua · ${count(data.laudus.missingInMotilNonzero)} SKU con saldo Laudus sin existencia MOTIL`}
           </p>
         </div>
         <div className="bg-card p-4">
@@ -261,6 +272,16 @@ export function LaudusInventoryReadinessCard() {
                 <span className="font-mono">{row.sku}</span>
                 <div className="min-w-0">
                   <span className="block truncate" title={row.description}>{row.description}</span>
+                  {row.latestKardex ? (
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                      Último movimiento: {row.latestKardex.movementType || 'Sin tipo'}
+                      {row.latestKardex.quantity == null ? '' : ` · ${row.latestKardex.quantity > 0 ? '+' : ''}${count(row.latestKardex.quantity)} ${row.unit}`}
+                      {row.latestKardex.resultingStock == null ? '' : ` · saldo ${count(row.latestKardex.resultingStock)} ${row.unit}`}
+                      {row.latestKardex.movementDate ? ` · ${dateTime(row.latestKardex.movementDate)}` : ''}
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">Kardex aún no recuperado.</span>
+                  )}
                   {kardexMessage[row.sku] ? <span className="mt-0.5 block text-[11px] text-muted-foreground">{kardexMessage[row.sku]}</span> : null}
                 </div>
                 <span className="text-muted-foreground">{row.warehouseName}</span>
@@ -340,12 +361,12 @@ export function LaudusInventoryReadinessCard() {
             <p className="mt-1 text-xs text-muted-foreground">
               {isLoading || !data
                 ? 'Verificando conciliación.'
-                : `${count(data.laudus.alignedProducts)} SKU coinciden · ${count(data.laudus.quantityMismatches)} difieren · ${count(data.laudus.missingInMotilNonzero)} tienen saldo Laudus y no están en existencias MOTIL.`}
+                : `${count(data.laudus.alignedProducts)} SKU coinciden · ${count(data.laudus.freshMismatches1d)} diferencias frescas · ${count(data.laudus.staleMismatches30d)} diferencias con evidencia MOTIL >30 días más antigua.`}
             </p>
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          {data?.authority.laudusIsPrimary ? 'Laudus primario · validación cruzada activa' : 'Conciliación activa · sin overwrite automático'}
+          {data?.authority.laudusIsPrimary ? 'Laudus · referencia heredada' : 'Conciliación activa · sin overwrite automático'}
         </p>
       </div>
     </section>

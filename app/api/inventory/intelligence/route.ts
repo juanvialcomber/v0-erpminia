@@ -45,9 +45,30 @@ export async function GET(request: NextRequest) {
     if (status) positionsQuery = positionsQuery.eq('stock_status', status);
     if (query) positionsQuery = positionsQuery.or(`product_code.ilike.%${query}%,product_name.ilike.%${query}%`);
 
-    const [overviewResult, positionsResult, dieselPositionResult] = await Promise.all([
+    let missingOperationalQuery = context.supabase
+      .from('bodega_inventory_operational_service_v1')
+      .select('canonical_product_id,sku,description,unit_of_measure,operational_category,operational_quantity,legacy_motil_quantity,quantity_delta,reconciliation_state,operational_resolution,laudus_stock_date,laudus_synced_at,motil_updated_at')
+      .eq('organization_id', organizationId)
+      .eq('reconciliation_state', 'missing_in_motil')
+      .neq('operational_quantity', 0)
+      .order('operational_quantity', { ascending: true })
+      .limit(100);
+
+    if (query) {
+      missingOperationalQuery = missingOperationalQuery.or(
+        `sku.ilike.%${query}%,description.ilike.%${query}%,operational_category.ilike.%${query}%`,
+      );
+    }
+    if (status && status !== 'negative') {
+      missingOperationalQuery = missingOperationalQuery.limit(0);
+    } else if (status === 'negative') {
+      missingOperationalQuery = missingOperationalQuery.lt('operational_quantity', 0);
+    }
+
+    const [overviewResult, positionsResult, missingOperationalResult, dieselPositionResult] = await Promise.all([
       context.supabase.from('inventory_intelligence_overview_v1').select('*').eq('organization_id', organizationId).maybeSingle(),
       positionsQuery,
+      missingOperationalQuery,
       context.supabase
         .from('inventory_intelligence_position_v1')
         .select('stock_id,product_id,product_code,product_name,family,unit,quantity_available,quantity_reserved,unit_cost,stock_value,stock_status,last_counted_date,warehouse_code,validation_status')
@@ -57,10 +78,11 @@ export async function GET(request: NextRequest) {
         .limit(1),
     ]);
 
-    const initialError = overviewResult.error || positionsResult.error || dieselPositionResult.error;
+    const initialError = overviewResult.error || positionsResult.error || missingOperationalResult.error || dieselPositionResult.error;
     if (initialError) throw initialError;
 
     const rawPositions = positionsResult.data || [];
+    const rawMissingOperational = missingOperationalResult.data || [];
     const positionSkus = [...new Set(
       rawPositions
         .map((row: any) => String(row.product_code || '').trim().toUpperCase())
@@ -83,7 +105,7 @@ export async function GET(request: NextRequest) {
           .in('sku', positionSkus)
       : Promise.resolve({ data: [], error: null } as any);
 
-    const [reconciliationResult, operationalResult, dieselLaudusResult, dieselOperationalResult, reconciliationSummaryResult, authorityResult] = await Promise.all([
+    const [reconciliationResult, operationalResult, dieselLaudusResult, dieselOperationalResult, reconciliationSummaryResult, authorityResult, blockingOperationalResult, legacyContrastResult] = await Promise.all([
       reconciliationPromise,
       operationalPromise,
       context.supabase
@@ -108,9 +130,19 @@ export async function GET(request: NextRequest) {
         .select('authority_state,authority_reason,latest_laudus_stock_sync,latest_laudus_stock_date,latest_email_stock_cutoff,latest_email_pending_reconciliation,latest_whatsapp_stock_evidence,whatsapp_stock_evidence_since_laudus')
         .eq('organization_id', organizationId)
         .maybeSingle(),
+      context.supabase
+        .from('bodega_inventory_operational_service_v1')
+        .select('sku', { count: 'exact', head: true })
+        .eq('organization_id', organizationId)
+        .eq('operational_resolution', 'review'),
+      context.supabase
+        .from('bodega_inventory_operational_service_v1')
+        .select('sku', { count: 'exact', head: true })
+        .eq('organization_id', organizationId)
+        .eq('operational_resolution', 'legacy_motil_stale'),
     ]);
 
-    const reconciliationError = reconciliationResult.error || operationalResult.error || dieselLaudusResult.error || dieselOperationalResult.error || reconciliationSummaryResult.error || authorityResult.error;
+    const reconciliationError = reconciliationResult.error || operationalResult.error || dieselLaudusResult.error || dieselOperationalResult.error || reconciliationSummaryResult.error || authorityResult.error || blockingOperationalResult.error || legacyContrastResult.error;
     if (reconciliationError) throw reconciliationError;
 
     const authority = authorityResult.data || null;
@@ -127,7 +159,7 @@ export async function GET(request: NextRequest) {
       if (row?.sku) operationalBySku.set(String(row.sku).toUpperCase(), row);
     }
 
-    const positions = rawPositions.map((row: any) => {
+    const canonicalPositions = rawPositions.map((row: any) => {
       const sku = String(row.product_code || '').trim().toUpperCase();
       const laudus = reconciliationBySku.get(sku) || null;
       const operational = operationalBySku.get(sku) || null;
@@ -153,6 +185,50 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    const canonicalSkus = new Set(
+      canonicalPositions.map((row: any) => String(row.product_code || '').trim().toUpperCase()).filter(Boolean),
+    );
+    const missingOperationalPositions = laudusIsPrimary
+      ? rawMissingOperational
+          .filter((row: any) => row?.canonical_product_id && row?.sku)
+          .filter((row: any) => !canonicalSkus.has(String(row.sku).trim().toUpperCase()))
+          .map((row: any) => {
+            const quantity = num(row.operational_quantity) ?? 0;
+            const sku = String(row.sku || '').trim();
+            return {
+              stock_id: `laudus:${row.canonical_product_id}`,
+              product_id: row.canonical_product_id,
+              product_code: sku,
+              product_name: String(row.description || sku),
+              family: row.operational_category || null,
+              unit: row.unit_of_measure || null,
+              quantity_available: quantity,
+              quantity_reserved: 0,
+              unit_cost: null,
+              stock_value: null,
+              stock_status: quantity < 0 ? 'negative' : quantity === 0 ? 'out_of_stock' : 'healthy',
+              last_counted_date: null,
+              warehouse_code: null,
+              validation_status: 'laudus_primary',
+              laudus_stock: quantity,
+              laudus_synced_at: row.laudus_synced_at ?? null,
+              laudus_source_date_to: row.laudus_stock_date ?? null,
+              laudus_quantity_delta: num(row.quantity_delta),
+              laudus_reconciliation_state: row.reconciliation_state ?? 'missing_in_motil',
+              laudus_stock_position_count: 0,
+              operational_resolution: row.operational_resolution ?? 'laudus_only_current',
+              operational_quantity: quantity,
+              legacy_motil_quantity: num(row.legacy_motil_quantity),
+              operational_stock_date: row.laudus_stock_date ?? null,
+              effective_quantity: quantity,
+              effective_source: 'laudus',
+              source_authority_state: authority?.authority_state || 'review_laudus_unavailable',
+            };
+          })
+      : [];
+
+    const positions = [...canonicalPositions, ...missingOperationalPositions].slice(0, 200);
+
     const currentDiesel = dieselPositionResult.data?.[0] || null;
     const dieselLaudus = normalizeReconciliation(dieselLaudusResult.data || null);
     const dieselOperational = dieselOperationalResult.data || null;
@@ -161,7 +237,7 @@ export async function GET(request: NextRequest) {
       !dieselLaudus ||
       dieselLaudus.reconciliation_state !== 'aligned'
     );
-    const hasDieselConflict = !laudusIsPrimary && dieselSourcesDiffer;
+    const hasDieselConflict = dieselSourcesDiffer;
 
     const summary = reconciliationSummaryResult.data
       ? {
@@ -191,6 +267,11 @@ export async function GET(request: NextRequest) {
         operationalResolution: dieselOperational?.operational_resolution ?? null,
       } : null,
       reconciliationSummary: summary,
+      operationalDifferenceSummary: {
+        blockingReviews: Number(blockingOperationalResult.count || 0),
+        legacyMotilStale: Number(legacyContrastResult.count || 0),
+        authorityState: authority?.authority_state || 'review_laudus_unavailable',
+      },
       sourceAuthority: authority ? {
         state: authority.authority_state,
         reason: authority.authority_reason,

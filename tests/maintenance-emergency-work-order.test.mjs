@@ -49,8 +49,9 @@ test('OT inbox exposes emergency creation separately from planned OT creation', 
 
 test('execution home exposes OTe creation using the canonical viewer capability, even without assigned work', () => {
   assert.match(homeUi, /<MobileTerrainPanel canCreateEmergencyWorkOrder=\{viewer\?\.canCreateEmergencyWorkOrder === true\}/);
-  assert.match(terrainUi, /canCreateEmergencyWorkOrder = false/);
-  const creation = terrainUi.indexOf('{canCreateEmergencyWorkOrder ? (');
+  assert.match(terrainUi, /canCreateEmergencyWorkOrder === undefined \? '\/api\/maintenance\/viewer-context' : null/);
+  assert.match(terrainUi, /const emergencyCreationAllowed = canCreateEmergencyWorkOrder \?\? viewer\?\.canCreateEmergencyWorkOrder === true/);
+  const creation = terrainUi.indexOf('{emergencyCreationAllowed ? (');
   assert.ok(creation > 0);
   assert.ok(creation < terrainUi.indexOf('{isLoading ?'));
   assert.match(terrainUi.slice(creation, terrainUi.indexOf(') : null}', creation)), /create\?mode=emergency/);
@@ -80,4 +81,13 @@ test('OTe detection evidence is append-once and not silently rewritten', () => {
 test('OTe detection is visible with time in the canonical entity timeline', () => {
   assert.match(timeline, /emergency_detected: 'Emergencia detectada'/);
   assert.match(timeline, /timeStyle: 'short'/);
+});
+
+
+test('field executors do not see planned OT creation UI', () => {
+  assert.match(createUi, /Tu perfil no crea OT planificadas/);
+  assert.match(createUi, /viewerContext\.canCreateWorkOrder/);
+  assert.match(createUi, /viewerContext\.canCreateEmergencyWorkOrder/);
+  assert.match(createUi, /Registrar OTe/);
+  assert.match(createUi, /Volver a mis órdenes/);
 });

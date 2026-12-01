@@ -6,7 +6,8 @@ import { getModuleAccessLevel, MODULE_KEYS, requireModuleAccess } from '@/lib/ap
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { findOtherRunningWorkOrder } from '@/lib/maintenance/other-running-work-order';
-import { resolveWorkshopHeadScope, workshopSiteFromRoleTitle } from '@/lib/maintenance/workshop-site-scope';
+import { getWorkOrderReleaseReadiness } from '@/lib/maintenance/work-order-release-readiness';
+import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopSiteFromRoleTitle } from '@/lib/maintenance/workshop-site-scope';
 
 type WorkOrderPatchPayload = {
   status?: string;
@@ -68,7 +69,8 @@ async function loadAssignees(context: Awaited<ReturnType<typeof getOrganizationC
     .not('profile_id', 'is', null)
     .order('full_name');
   if (error) throw error;
-  return data || [];
+  const workshopScope = await resolveWorkshopHeadScope(context);
+  return filterAssigneesForWorkshop(workshopScope, data || []);
 }
 
 async function resolveAssignee(context: Awaited<ReturnType<typeof getOrganizationContext>> & { ok: true }, personId: string) {
@@ -137,7 +139,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!data || isExplicitDemoRecord(data)) return NextResponse.json({ error: 'No se encontró la orden de trabajo' }, { status: 404 });
 
     const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
-    const canReadModule = accessLevel === 'ED' || accessLevel === 'LEC';
+    const isExecutionRole = context.role === 'tecnico';
+    const canReadModule = !isExecutionRole && (accessLevel === 'ED' || accessLevel === 'LEC');
     const assignedExecution = await requireAssignedMaintenanceExecution(context, id);
     const canExecuteAssigned = assignedExecution.ok && Boolean(data.created_by);
 
@@ -161,7 +164,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       costCenters,
       assignees,
       closeReadiness,
-      canEdit: recordScope === 'operational' && (accessLevel === 'ED' || canExecuteAssigned),
+      canEdit: recordScope === 'operational' && (canExecuteAssigned || (accessLevel === 'ED' && !isExecutionRole)),
       assignedExecution: canExecuteAssigned,
       record_scope: recordScope,
       canonical: true,
@@ -178,7 +181,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { id } = await params;
   try {
     const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
-    const hasModuleWrite = accessLevel === 'ED';
+    const hasModuleWrite = accessLevel === 'ED' && context.role !== 'tecnico';
     const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, id);
     if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
 
@@ -229,11 +232,24 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       }
     }
     if (body.status === 'in_progress') {
+      const releaseReadiness = await getWorkOrderReleaseReadiness(context.supabase, context.organizationId, id);
+      if (!releaseReadiness.ready) {
+        return NextResponse.json(
+          {
+            error: 'La OT no está preparada para ejecución.',
+            blockers: releaseReadiness.blockers,
+            emergencyBypass: releaseReadiness.emergencyBypass,
+          },
+          { status: 409 },
+        );
+      }
+
       const other = await findOtherRunningWorkOrder(context, id);
       if (other) {
         return NextResponse.json({
           error: 'Primero pausa ' + (other.work_order_number || 'la otra OT') + ' e indica el motivo antes de iniciar esta orden.',
           concurrentWorkOrderId: other.id,
+          concurrentTimerStartedAt: other.timer_start_time,
         }, { status: 409 });
       }
     }

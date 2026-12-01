@@ -15,18 +15,24 @@ test('programas semanales tienen una sola version activa por faena y conservan f
  assert.match(migration,/reconciliation_status/);
  assert.match(migration,/on delete restrict/);
 });
-test('work program remains evidence and does not create or close OT',()=>{
+test('official weekly program stays source evidence while import auto-creates eligible OTs',()=>{
  assert.match(route,/requireModuleAccess\(request, MODULE_KEYS.MANT_OPERACIONES\)/);
  assert.match(route,/\.eq\('organization_id',context.organizationId\)/);
  assert.match(route,/\.eq\('is_current',true\)/);
- assert.doesNotMatch(route,/\.insert\(|\.upsert\(|\.update\(/);
- assert.match(screen,/no crea ni cierra órdenes automáticamente/i);
- assert.match(screen,/review/);
+ assert.match(screen,/OT generadas/i);
+ assert.match(screen,/cierre y la aprobación siguen siendo humanos/i);
 });
 test('official program is in Ariel current planning surface',()=>{
  assert.match(planning,/OfficialWeeklyWorkPlan/);
- assert.match(screen,/Trabajos por faena/);
+ assert.match(screen,/Programa oficial/);
  assert.match(screen,/Ver fuente/);
+ assert.match(screen,/Fuente/);
+ assert.match(screen,/Actividades/);
+ assert.match(screen,/OT generadas/);
+ assert.match(screen,/Excepciones/);
+ assert.match(screen,/source\.status==='review_required'/);
+ assert.match(screen,/coverageStart/);
+ assert.match(screen,/Cobertura/);
 });
 test('urgencias oficiales preservan filas P1/P2 aunque falte vinculación de equipo',()=>{
  assert.match(route,/officialMaster/);
@@ -36,4 +42,69 @@ test('urgencias oficiales preservan filas P1/P2 aunque falte vinculación de equ
  assert.match(route,/pending:priorityRows\.filter\(r=>!r\.matched\)/);
  assert.match(screen,/Prioridades del maestro/);
  assert.match(screen,/Pendientes de vincular/);
+});
+
+
+test('weekly import creates only current/future, matched and assigned OTs with source linkage',()=>{
+ const importer=read('app/api/maintenance/official-weekly-plan/import/route.ts');
+ assert.match(importer,/item\.planned_date<today/);
+ assert.match(importer,/reconciliation_status!=='matched'/);
+ assert.match(importer,/peopleByName/);
+ assert.match(importer,/historicalByLabel/);
+ assert.match(importer,/programas semanales oficiales previamente conciliados/);
+ assert.match(importer,/idempotency-key',item\.id/);
+ assert.match(importer,/linked_work_order_id/);
+ assert.match(importer,/official_weekly_program_imported/);
+ assert.match(importer,/source_sha256:sha256/);
+ assert.match(importer,/status\.includes\('terminado'\)/);
+});
+
+
+test('weekly import uses Chile date and the recognized program sheet for idempotency',()=>{
+ const importer=read('app/api/maintenance/official-weekly-plan/import/route.ts');
+ assert.match(importer,/chileTodayDateKey\(\)/);
+ assert.match(importer,/return \{sheetName,mine,weekStart,weekEnd/);
+ assert.match(importer,/\.eq\('source_sheet',program\.sheetName\)/);
+ assert.match(importer,/source_sheet:program\.sheetName/);
+ assert.doesNotMatch(importer,/const today=new Date\(\)\.toISOString\(\)\.slice\(0,10\)/);
+ assert.doesNotMatch(importer,/workbook\.SheetNames\[0\]/);
+});
+
+
+test('weekly import preserves priority semantics and fails closed on unknown work type',()=>{
+ const importer=read('app/api/maintenance/official-weekly-plan/import/route.ts');
+ assert.match(importer,/priorityRaw\.includes\('crit'\)\?'critical'/);
+ assert.match(importer,/priorityRaw\.includes\('baja'\)\?'low'/);
+ assert.match(importer,/workTypeRaw\.includes\('predict'\)\?'predictive':null/);
+ assert.match(importer,/skippedClassification\+=1/);
+ assert.match(importer,/clasificación de trabajo no reconocida/);
+ assert.doesNotMatch(importer,/includes\('prevent'\)\?'preventive':'corrective'/);
+});
+
+
+test('duplicate weekly imports retry only missing linked OTs and preserve event idempotency',()=>{
+ const importer=read('app/api/maintenance/official-weekly-plan/import/route.ts');
+ assert.match(importer,/if\(item\.linked_work_order_id\)\{automation\.skippedLinked\+=1;continue;\}/);
+ assert.match(importer,/automation=await createEligibleOrders\(\{request,context,sourceId:existing\.id/);
+ assert.match(importer,/idempotentReplay===true/);
+ assert.match(importer,/eq\('event_type','official_weekly_program_imported'\)/);
+ assert.match(importer,/eq\('source_record_id',item\.id\)/);
+});
+
+test('weekly import refuses multiple recognized program sheets instead of silently dropping one',()=>{
+ const importer=read('app/api/maintenance/official-weekly-plan/import/route.ts');
+ assert.match(importer,/if\(parsed\.length>1\)/);
+ assert.match(importer,/más de una hoja de programa semanal/);
+ assert.match(importer,/sheets:parsed\.map\(program=>program\.sheetName\)/);
+});
+
+
+test('cross-user retry checks organization-wide creation keys before creating another OT',()=>{
+ const importer=read('app/api/maintenance/official-weekly-plan/import/route.ts');
+ assert.match(importer,/existingByRequest/);
+ assert.match(importer,/\.eq\('organization_id',context\.organizationId\)\.in\('creation_request_id',ids\)/);
+ assert.match(importer,/offset\+=50/);
+ assert.match(importer,/existingOrders\.length>1/);
+ assert.match(importer,/OT existente encontrada pero no se pudo reparar el vínculo/);
+ assert.match(importer,/repaired_link:true/);
 });
