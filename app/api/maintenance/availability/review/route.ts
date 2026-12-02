@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
-import { getOrganizationContext } from '@/lib/api/organization-context';
+import { getOrganizationContext, hasMaintenanceWriteRole } from '@/lib/api/organization-context';
 import { loadAvailabilityReview } from '@/lib/maintenance/load-availability-review';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +10,9 @@ export async function GET(request: NextRequest) {
   if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if (access.organizationId !== context.organizationId || access.user?.id !== context.userId) {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+  }
 
   const cutoff = request.nextUrl.searchParams.get('corte');
   if (cutoff !== null) {
@@ -24,7 +27,9 @@ export async function GET(request: NextRequest) {
     if (data.review.status === 'unavailable') {
       return NextResponse.json({ error: 'No se pudo comprobar el corte completo.' }, { status: 503 });
     }
-    return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
+    const canConfirmIdentity = access.canWrite && hasMaintenanceWriteRole(context.role)
+      && process.env.MOTIL_AVAILABILITY_RECONCILIATION_ENABLED === 'true';
+    return NextResponse.json({ ...data, canConfirmIdentity }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return NextResponse.json({ error: 'No fue posible consultar las excepciones.' }, { status: 503 });
   }

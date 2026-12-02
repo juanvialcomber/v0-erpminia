@@ -59,6 +59,10 @@ function normalizeRole(role?: string | null) {
   return String(role || '').trim().toLowerCase();
 }
 
+export function hasMaintenanceWriteRole(role?: string | null) {
+  return maintenanceWriteRoles.has(normalizeRole(role));
+}
+
 function isMutation(request: NextRequest, prefix: string) {
   return (
     request.nextUrl.pathname.startsWith(prefix) &&

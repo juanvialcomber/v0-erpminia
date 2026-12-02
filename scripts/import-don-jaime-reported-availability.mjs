@@ -6,6 +6,7 @@ import process from 'node:process';
 import { basename } from 'node:path';
 import pg from 'pg';
 import * as XLSX from 'xlsx';
+import { prepareReportedAvailabilityImport } from '../lib/maintenance/availability-ingest-lock.mjs';
 
 const { Client } = pg;
 const ORG_DEFAULT = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
@@ -288,18 +289,7 @@ async function main() {
   await client.connect();
   try {
     await client.query('begin');
-    // The reviewer uses the same tenant lock before locking the source and observation.
-    await client.query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('motil:reported-availability:' || $1::uuid::text, 0))", [args.organizationId]);
-    // Replaying the same bytes must never reset an approved identity or re-promote an archived report.
-    // Leave metadata corrections to explicit review rather than silently rewriting this evidence.
-    const preserved = await client.query(
-      `select s.id from public.maintenance_reported_availability_sources s
-         where s.organization_id=$1 and s.source_sha256=$2 and s.source_sheet=$3
-           and exists (select 1 from public.maintenance_reported_availability_rows r
-             where r.source_id=s.id and r.organization_id=s.organization_id
-               and r.reconciliation_method='manual_identity_v1')`,
-      [args.organizationId, sourceSha, parsed.sheetName],
-    );
+    const preserved = await prepareReportedAvailabilityImport(client, args.organizationId, sourceSha, parsed.sheetName);
     if (preserved.rowCount > 0) {
       await client.query('commit');
       console.log(JSON.stringify({ ...dryRun, committed: false, preservedManualDecision: true,

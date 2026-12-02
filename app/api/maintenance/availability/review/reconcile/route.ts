@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
-  if (access.organizationId !== context.organizationId || access.user.id !== context.userId) {
+  if (access.organizationId !== context.organizationId || access.user?.id !== context.userId) {
     return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
   }
   // Release gate: not enabled until the actual database contract and write roles are certified.
@@ -49,6 +49,9 @@ export async function POST(request: NextRequest) {
       : status === 400 ? 'Solicitud de conciliación inválida.' : 'No fue posible confirmar la identidad.';
     return NextResponse.json({ error: message }, { status });
   }
+  const receipt = z.object({ decisionId: z.string().uuid(), rowId: z.string().uuid(),
+    sourceId: z.string().uuid(), assetId: z.string().uuid(), decidedAt: z.string(), replayed: z.boolean() }).safeParse(data);
+  if (!receipt.success) return NextResponse.json({ error: 'No se pudo comprobar el recibo. Reintenta la misma solicitud.' }, { status: 503 });
   // The RPC has committed: never disguise a successful write as a failed refresh.
   let review = null;
   let availableCutoffs: string[] = [];
@@ -59,6 +62,6 @@ export async function POST(request: NextRequest) {
       availableCutoffs = result.availableCutoffs;
     }
   } catch { /* receipt remains authoritative; caller refreshes separately */ }
-  return NextResponse.json({ receipt: data, review, availableCutoffs, refreshRequired: !review },
+  return NextResponse.json({ receipt: receipt.data, review, availableCutoffs, refreshRequired: !review },
     { headers: { 'Cache-Control': 'private, no-store' } });
 }

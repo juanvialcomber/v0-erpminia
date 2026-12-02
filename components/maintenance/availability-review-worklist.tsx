@@ -13,7 +13,7 @@ import {
 } from '@/lib/maintenance/reported-availability-review.mjs';
 import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 
-type WorklistData = { review: ReviewSummary; availableCutoffs: string[] };
+type WorklistData = { review: ReviewSummary; availableCutoffs: string[]; canConfirmIdentity?: boolean };
 
 const endpoint = '/api/maintenance/availability/review';
 const fieldClass = 'h-10 min-w-0 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -39,6 +39,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
   const [mine, setMine] = useState('');
   const [reason, setReason] = useState('');
   const [search, setSearch] = useState('');
+  const [decisionNotice, setDecisionNotice] = useState('');
   const { data, error, isLoading, mutate } = useSWR<WorklistData, Error>(
     cutoff ? `${endpoint}?corte=${encodeURIComponent(cutoff)}` : endpoint,
     fetchWorklist,
@@ -46,6 +47,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
   );
 
   function changeCutoff(value: string) {
+    setDecisionNotice('');
     setCutoff(value);
     const url = new URL(window.location.href);
     if (value) url.searchParams.set('corte', value);
@@ -108,6 +110,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
         </label>
       </div>
 
+      {decisionNotice && <p role="status" className="rounded-md border bg-muted/40 px-4 py-3 text-sm">{decisionNotice}</p>}
       {error ? (
         <StatePanel tone="error" title="No se pudo cargar la revisión" description={error.message}
           actions={<Button type="button" variant="outline" onClick={() => void mutate().catch(() => undefined)}>Reintentar</Button>} />
@@ -142,13 +145,15 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                 </thead>
                 <tbody className="divide-y">
                   {matches.map((item, index) => (
-                    <tr key={JSON.stringify([review.cutoff, item.mine, item.assetName, item.reason, item.evidence, index])} className="bg-card align-top">
+                    <tr key={JSON.stringify([review.cutoff, item.mine, item.assetName, item.reason, item.target?.rowId, item.target?.revision, item.evidence, index])} className="bg-card align-top">
                       <td className="px-4 py-3">{item.mine}</td>
                       <th scope="row" className="px-4 py-3 font-medium [overflow-wrap:anywhere]">{item.assetName}</th>
                       <td className="px-4 py-3">
                         {AVAILABILITY_EXCEPTION_LABELS[item.reason]}
                         {['identity', 'duplicate_identity', 'location'].includes(item.reason) && (
-                          <AvailabilityCandidatePicker reportedName={item.assetName} mine={item.mine} />
+                          <AvailabilityCandidatePicker reportedName={item.assetName} mine={item.mine}
+                            target={item.target} canConfirmIdentity={data?.canConfirmIdentity === true}
+                            onDecision={message => { setDecisionNotice(message); void mutate().catch(() => undefined); }} />
                         )}
                       </td>
                       <td className="max-w-md space-y-2 px-4 py-3 [overflow-wrap:anywhere]">

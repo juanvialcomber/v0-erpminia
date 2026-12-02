@@ -32,11 +32,19 @@ test('route is read-only, organization-scoped and guarded before querying', asyn
   assert.doesNotMatch(route, /export async function (POST|PUT|PATCH|DELETE)|\.(insert|update|upsert|delete|rpc)\(/);
 });
 
-test('picker does not write or auto-confirm', async () => {
+test('picker only submits an explicit versioned decision with server capability', async () => {
   const picker = await readFile(new URL('../components/maintenance/availability-candidate-picker.tsx', import.meta.url), 'utf8');
-  assert.match(picker, /<Button type="button" size="sm" disabled>Confirmar conciliación<\/Button>/);
-  assert.doesNotMatch(picker, /method:\s*['"](?:POST|PUT|PATCH|DELETE)/);
+  const review = await readFile(new URL('../app/api/maintenance/availability/review/route.ts', import.meta.url), 'utf8');
+  assert.match(picker, /canConfirmIdentity = false/);
+  assert.match(picker, /const canConfirm = canConfirmIdentity && !!target/);
+  assert.match(picker, /reason\.trim\(\)\.length >= 10/);
+  assert.match(picker, /if \(!canSubmit \|\| !target \|\| busy\.current\) return/);
+  assert.match(picker, /disabled=\{!canSubmit\} onClick=\{\(\) => void confirm\(\)\}/);
+  assert.match(picker, /pending\.current\?\.key === key/);
+  assert.match(picker, /response\.status === 409/);
   assert.match(picker, /setSelected\(''\)/);
+  assert.match(review, /access\.canWrite && hasMaintenanceWriteRole\(context\.role\)/);
+  assert.match(review, /MOTIL_AVAILABILITY_RECONCILIATION_ENABLED === 'true'/);
 });
 
 // Exercise the actual GET handler with mocked module/organization guards and a

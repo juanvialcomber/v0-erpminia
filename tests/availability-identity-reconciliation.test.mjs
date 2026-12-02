@@ -73,6 +73,7 @@ test('server uses write permission, trusted organization and actor, release gate
   const api = await read('app/api/maintenance/availability/review/reconcile/route.ts');
   const importer = await read('scripts/import-don-jaime-reported-availability.mjs');
   const migration = await read('supabase/review/availability-identity-reconciliation-v1.sql');
+  const ingestLock = await read('lib/maintenance/availability-ingest-lock.mjs');
   const rpc = api.indexOf("context.supabase.rpc('reconcile_reported_availability_identity_v1'");
   assert.ok(rpc>api.indexOf('requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES, true)'));
   assert.ok(rpc>api.indexOf('access.organizationId !== context.organizationId'));
@@ -81,6 +82,7 @@ test('server uses write permission, trusted organization and actor, release gate
   assert.match(api,/p_actor_id: context\.userId/);
   assert.match(api,/await loadAvailabilityReview\(context/);
   assert.match(migration,/pg_advisory_xact_lock[\s\S]*motil:reported-availability:/);
-  assert.match(importer,/pg_advisory_xact_lock[\s\S]*motil:reported-availability:/);
+  assert.match(ingestLock,/pg_advisory_xact_lock[\s\S]*motil:reported-availability:/);
+  assert.ok(importer.indexOf('prepareReportedAvailabilityImport(client, args.organizationId')<importer.indexOf('if (preserved.rowCount > 0)'));
   assert.ok(importer.indexOf('if (preserved.rowCount > 0)')<importer.indexOf('update public.maintenance_reported_availability_sources'));
 });
