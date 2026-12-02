@@ -13,6 +13,8 @@ create table public.maintenance_availability_identity_decisions (
   actor_id uuid not null,
   reason text not null check (char_length(btrim(reason)) between 10 and 500),
   matched_fields jsonb not null check (jsonb_typeof(matched_fields) = 'array'),
+  reported_asset_name text not null,
+  source_reference jsonb not null check (jsonb_typeof(source_reference) = 'object'),
   previous_values jsonb not null,
   decided_at timestamptz not null default clock_timestamp(),
   unique (organization_id, request_id),
@@ -148,8 +150,13 @@ begin
   ) then raise exception 'duplicate_asset_for_cutoff' using errcode = '40001'; end if;
 
   insert into public.maintenance_availability_identity_decisions
-    (organization_id, request_id, row_id, source_id, row_hash, previous_revision, asset_id, actor_id, reason, matched_fields, previous_values)
+    (organization_id, request_id, row_id, source_id, row_hash, previous_revision, asset_id, actor_id, reason, matched_fields,
+      reported_asset_name, source_reference, previous_values)
     values (p_organization_id, p_request_id, obs.id, src.id, obs.row_hash, obs.updated_at, p_asset_id, p_actor_id, btrim(p_reason), p_matched_fields,
+      coalesce(obs.raw_asset_name, ''), jsonb_build_object(
+        'mine', src.mine, 'reportedDate', src.reported_date, 'file', src.source_file,
+        'sheet', coalesce(obs.source_sheet, src.source_sheet), 'row', obs.source_row,
+        'sourceUrl', src.source_url, 'manifestId', src.source_manifest_id),
       jsonb_build_object('assetId', obs.canonical_asset_id, 'status', obs.reconciliation_status,
         'method', obs.reconciliation_method, 'classification', obs.availability_classification,
         'reason', obs.review_reason, 'reviewedBy', obs.reviewed_by, 'reviewedAt', obs.reviewed_at))

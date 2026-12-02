@@ -8,14 +8,13 @@ export const dynamic = 'force-dynamic';
 const pageSize = 50;
 const headers = { 'Cache-Control': 'private, no-store' };
 
-type DecisionRecord = {
-  id: string; row_id: string; source_id: string; actor_id: string;
-  reason: string; matched_fields: IdentityMatchField[]; decided_at: string;
+type SourceReference = {
+  mine: string; reportedDate: string; file: string | null;
+  sheet: string | null; row: number | null; sourceUrl: string | null; manifestId: string | null;
 };
-type ReportRow = { id: string; raw_asset_name: string; source_sheet: string | null; source_row: number | null };
-type ReportSource = {
-  id: string; mine: string; reported_date: string;
-  source_file: string | null; source_sheet: string | null; source_url: string | null;
+type DecisionRecord = {
+  id: string; actor_id: string; reported_asset_name: string; source_reference: SourceReference;
+  reason: string; matched_fields: IdentityMatchField[]; decided_at: string;
 };
 
 function originalMessageUrl(value: string | null) {
@@ -50,7 +49,7 @@ export async function GET(request: NextRequest) {
     // review window do not determine whether a receipt appears in this history.
     const decisions = await context.supabase
       .from('maintenance_availability_identity_decisions')
-      .select('id,row_id,source_id,actor_id,reason,matched_fields,decided_at', { count: 'exact' })
+      .select('id,actor_id,reason,matched_fields,reported_asset_name,source_reference,decided_at', { count: 'exact' })
       .eq('organization_id', context.organizationId)
       .order('decided_at', { ascending: false })
       .order('id', { ascending: false })
@@ -62,24 +61,9 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ enabled: true, items: [], total: decisions.count, page, pageSize }, { headers });
     }
 
-    const rowIds = [...new Set(records.map(item => item.row_id))];
-    const sourceIds = [...new Set(records.map(item => item.source_id))];
     const actorIds = [...new Set(records.map(item => item.actor_id))];
-    const [rows, sources, profiles] = await Promise.all([
-      context.supabase.from('maintenance_reported_availability_rows')
-        .select('id,raw_asset_name,source_sheet,source_row')
-        .eq('organization_id', context.organizationId).in('id', rowIds)
-        .overrideTypes<ReportRow[], { merge: false }>(),
-      context.supabase.from('maintenance_reported_availability_sources')
-        .select('id,mine,reported_date,source_file,source_sheet,source_url')
-        .eq('organization_id', context.organizationId).in('id', sourceIds)
-        .overrideTypes<ReportSource[], { merge: false }>(),
-      context.supabase.from('profiles').select('id,full_name,first_name,last_name').in('id', actorIds),
-    ]);
-    if (rows.error || sources.error || rows.data?.length !== rowIds.length
-      || sources.data?.length !== sourceIds.length) throw new Error('Receipt source unavailable');
-    const rowById = new Map((rows.data ?? []).map(row => [row.id, row]));
-    const sourceById = new Map((sources.data ?? []).map(source => [source.id, source]));
+    const profiles = await context.supabase.from('profiles')
+      .select('id,full_name,first_name,last_name').in('id', actorIds);
     const names = new Map<string, string>();
     if (!profiles.error) {
       for (const profile of profiles.data ?? []) {
@@ -88,14 +72,13 @@ export async function GET(request: NextRequest) {
       }
     }
     const items = records.map(record => {
-      const row = rowById.get(record.row_id)!;
-      const source = sourceById.get(record.source_id)!;
-      const evidence: ReviewEvidence[] = source.source_file ? [{
-        file: source.source_file,
-        sheet: row.source_sheet ?? source.source_sheet,
-        row: row.source_row,
-        messageUrl: originalMessageUrl(source.source_url),
-      }] : [];
+      const source = record.source_reference;
+      const evidence: ReviewEvidence[] = [{
+        file: source.file ?? 'Reporte sin nombre',
+        sheet: source.sheet,
+        row: source.row,
+        messageUrl: originalMessageUrl(source.sourceUrl),
+      }];
       return {
         receipt: {
           id: record.id,
@@ -106,8 +89,8 @@ export async function GET(request: NextRequest) {
           decidedAt: record.decided_at,
         },
         mine: source.mine,
-        sourceDate: source.reported_date,
-        assetName: row.raw_asset_name || 'Equipo sin nombre',
+        sourceDate: source.reportedDate,
+        assetName: record.reported_asset_name || 'Equipo sin nombre',
         evidence,
       };
     });

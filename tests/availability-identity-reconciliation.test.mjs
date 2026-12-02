@@ -9,8 +9,9 @@ const uid = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const org = uid(1), otherOrg = uid(2), actor = uid(3), source = uid(4), row = uid(5);
 const asset = uid(6), foreignAsset = uid(7), otherAsset = uid(8), receipt = uid(9);
 const revision = '2026-01-01T00:00:00.123456+00:00';
-const sql = 'select public.reconcile_reported_availability_identity_v1($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::text,$7::timestamptz,$8::uuid,$9::text) as result';
-const args = [org,actor,receipt,row,source,'hash1',revision,asset,'Identidad contrastada con patente.'];
+const sql = 'select public.reconcile_reported_availability_identity_v1($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::text,$7::timestamptz,$8::uuid,$9::text,$10::jsonb) as result';
+const args = [org,actor,receipt,row,source,'hash1',revision,asset,'Identidad contrastada con nombre.',
+  JSON.stringify([{field:'Nombre',value:'Equipo A',terms:['Equipo']}])];
 
 test('real PostgreSQL transaction: tenant isolation, duplicate denial, revision, receipt, replay and direct role denial', async () => {
   const db = new PGlite();
@@ -46,6 +47,16 @@ test('real PostgreSQL transaction: tenant isolation, duplicate denial, revision,
     assert.equal(data.raw_status,'OPERATIVO');
     assert.equal(data.normalized_state,'available');
     assert.equal(Number((await db.query('select count(*) from public.maintenance_availability_identity_decisions')).rows[0].count),1);
+    const snapshot = (await db.query('select reported_asset_name,source_reference from public.maintenance_availability_identity_decisions where id=$1',[result.decisionId])).rows[0];
+    assert.equal(snapshot.reported_asset_name,'Equipo A');
+    assert.equal(snapshot.source_reference.file,'fixture.xlsx');
+    assert.equal(snapshot.source_reference.row,1);
+    assert.equal(snapshot.source_reference.mine,'Don Jaime');
+    await db.query("update public.maintenance_reported_availability_rows set raw_asset_name='Nombre actualizado' where id=$1",[row]);
+    await db.query("update public.maintenance_reported_availability_sources set source_file='archivo-actualizado.xlsx' where id=$1",[source]);
+    const stored = (await db.query('select reported_asset_name,source_reference from public.maintenance_availability_identity_decisions where id=$1',[result.decisionId])).rows[0];
+    assert.deepEqual(stored,snapshot);
+
     await assert.rejects(db.exec('delete from public.maintenance_availability_identity_decisions'),/permission denied/);
     await db.exec('reset role; set role authenticated');
     await assert.rejects(run(args),/permission denied/);

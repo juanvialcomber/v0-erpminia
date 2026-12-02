@@ -1,6 +1,6 @@
 # MOTIL — revisión protegida de migraciones
 
-La migración de disponibilidad aprobada en pruebas sintéticas en #410 sigue siendo un candidato en supabase/review; no debe aplicarse como está. Este circuito no modifica datos, esquemas ni permisos productivos.
+La migración de disponibilidad iniciada en #410 sigue siendo un candidato en supabase/review; esta revisión requiere nueva certificación antes de aplicarse. Este circuito no modifica datos, esquemas ni permisos productivos.
 
 ## Flujo
 
@@ -18,8 +18,10 @@ La cuenta de Supabase actualmente denegada NO se sustituye por llaves de aplicac
 
 Configurar MOTIL_MIGRATION_AUTHORIZED_SHA como variable del entorno solamente para el SHA revisado y autorizado. El revisor independiente debe registrar exactamente el comentario:
 
-MOTIL ttlptyheuqeotadtcbaw <preflight-o-postcheck> <sha-completo> c6afeba8b0c17886be998dffa9dd4740cc47c9b4
+MOTIL ttlptyheuqeotadtcbaw <preflight-o-postcheck> <sha-completo> 531a939a1616711f1d1b6e92b43f88e48f9c0523
 
 El workflow verifica el registro de revisión de GitHub y no acepta reintentos del mismo run. No imprimir secretos ni resultados de datos. El entorno debe ser validado por el administrador; el repositorio no certifica por sí mismo que el entorno o sus secretos existan.
 
 La aplicación automática de DDL queda fuera de este PR hasta que se confirme oficialmente la autorización y se genere una migración versionada revisada. No usar db push indiscriminado para resolver diferencias de historial.
+
+La decisión conserva el nombre reportado y una copia de faena, fecha, archivo, hoja, fila y URL original en la misma transacción. El historial lee esta copia, aun si cambian el reporte o su clasificación. El SQL sigue sin aplicarse.

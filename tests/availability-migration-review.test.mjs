@@ -7,7 +7,7 @@ const sha='a'.repeat(40);
 const review = () => ({
   event:'workflow_dispatch',repo:REPO,ref:'refs/heads/main',sha,currentMain:sha,runAttempt:'1',stage:'preflight',
   authorizedSha:sha,actor:'operator',triggeringActor:'operator',
-  environment:{id:1,name:ENVIRONMENT,protection_rules:[{type:'required_reviewers',prevent_self_review:true,reviewers:[{type:'User',reviewer:{login:'admin'}}]}],
+  environment:{id:1,name:ENVIRONMENT,can_admins_bypass:false,protection_rules:[{type:'required_reviewers',prevent_self_review:true,reviewers:[{type:'User',reviewer:{login:'admin'}}]}],
     deployment_branch_policy:{custom_branch_policies:true,protected_branches:false}},
   policies:{total_count:1,branch_policies:[{type:'branch',name:'main'}]},
   approvals:[{state:'approved',user:{login:'admin'},environments:[{id:1,name:ENVIRONMENT}],comment:'MOTIL '+PROJECT+' preflight '+sha+' '+BLOB}]
@@ -28,6 +28,7 @@ test('exact independent approval, scope and main required; deny self-review or r
     {policies:{total_count:1,branch_policies:[{name:'*',type:'branch'}]}}]) assert.throws(()=>authorize({...review(),...patch}));
   const missing=review();missing.environment.protection_rules=[];assert.throws(()=>authorize(missing));
   const bypass=review();bypass.environment.protection_rules[0].prevent_self_review=false;assert.throws(()=>authorize(bypass));
+  const adminBypass=review();adminBypass.environment.can_admins_bypass=true;assert.throws(()=>authorize(adminBypass));
 });
 test('connection must be canonical, with dedicated role and verified TLS',()=>{
   const host='db.'+PROJECT+'.supabase.co';
