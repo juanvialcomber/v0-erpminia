@@ -246,11 +246,14 @@ test('wallboard cross-checks declared OT materials against scoped bodega invento
   assert.match(api, /canonical_products_v1/);
   assert.match(api, /bodega_inventory/);
   assert.match(api, /organizationProductSkus/);
+  assert.match(api, /loadStockRows\(productIds/);
+  assert.match(api, /\.in\('id', ids\)/);
+  assert.match(api, /\.in\('sku', skus\)/);
   assert.match(api, /stockChecks/);
   assert.match(api, /Materiales no declarados/);
   assert.match(api, /Stock por confirmar/);
   assert.match(api, /Bloqueada por faltante/);
-  assert.match(page, /Productos de Bodega vinculados/);
+  assert.match(page, /Insumos de OT vinculados a Bodega/);
 });
 
 test('missing OT material declaration is not presented as stock coverage', () => {
@@ -287,8 +290,9 @@ test('wallboard excludes conflicted inventory from usable stock coverage', () =>
   assert.match(api, /getInventoryConflictEvidence/);
   assert.match(api, /trustedBodegaRows/);
   assert.match(api, /conflictedSkus/);
-  assert.match(page, /Productos por revisar/);
-  assert.match(page, /Productos con stock disponible/);
+  assert.match(api, /bodegaMatchesBySku\.get[^\n]+=== 1/);
+  assert.match(page, /Insumos de OT por revisar/);
+  assert.match(page, /Insumos de OT con stock disponible/);
 });
 
 

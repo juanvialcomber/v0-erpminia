@@ -557,7 +557,7 @@ function ScheduleSlide({ data }: { data: any }) {
         </Panel>
         <Panel
           title="Órdenes en ejecución"
-          subtitle={`OT canónicas · Mañana por confirmar: ${data?.summary?.dueTomorrowNotReadyWorkOrders || 0} · stock informado ${dateTime(data?.inventory?.latestAt)} · reservas de Bodega por separado`}
+          subtitle={`OT canónicas · Mañana por confirmar: ${data?.summary?.dueTomorrowNotReadyWorkOrders || 0} · stock informado de insumos de OT ${dateTime(data?.inventory?.latestAt)} · reservas de Bodega por separado`}
         >
           {open.length ? (
             <DataTable
@@ -578,9 +578,9 @@ function ScheduleSlide({ data }: { data: any }) {
       </div>
       <div className="grid gap-2 md:grid-cols-4">
         <BasisRow label="Fuentes semanales vigentes" value={data?.weeklyPlanning?.sourceCount || 0} />
-        <BasisRow label="Productos de Bodega vinculados" value={data?.inventory?.matchedCanonicalSkus || 0} />
-        <BasisRow label="Productos con stock disponible" value={data?.inventory?.positiveStockSkus || 0} />
-        <BasisRow label="Productos por revisar" value={data?.inventory?.conflictedSkus || 0} />
+        <BasisRow label="Insumos de OT vinculados a Bodega" value={data?.inventory?.matchedCanonicalSkus || 0} />
+        <BasisRow label="Insumos de OT con stock disponible" value={data?.inventory?.positiveStockSkus || 0} />
+        <BasisRow label="Insumos de OT por revisar" value={data?.inventory?.conflictedSkus || 0} />
       </div>
     </div>
   );

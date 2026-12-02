@@ -65,6 +65,22 @@ function santiagoDay(offsetDays = 0) {
   }).format(new Date(Date.now() + offsetDays * 86400000));
 }
 
+async function loadStockRows<T>(
+  keys: string[],
+  read: (batch: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
+) {
+  const requests = [];
+  const batchSize = 100;
+  for (let start = 0; start < keys.length; start += batchSize) {
+    requests.push(read(keys.slice(start, start + batchSize)));
+  }
+  const results = await Promise.all(requests);
+  return results.flatMap(result => {
+    if (result.error) throw result.error;
+    return result.data ?? [];
+  });
+}
+
 export async function GET(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
   if (!access.authorized) return access.response;
@@ -88,8 +104,6 @@ export async function GET(request: NextRequest) {
       supervisorReviewsResult,
       preventiveSchedulesResult,
       materialRequirementsResult,
-      canonicalProductsResult,
-      bodegaInventoryResult,
       inventoryConflictEvidence,
     ] = await Promise.all([
       context.supabase
@@ -183,23 +197,13 @@ export async function GET(request: NextRequest) {
         .select('id,work_order_id,canonical_product_id,quantity_required,status,required_date')
         .eq('organization_id', context.organizationId)
         .limit(5000),
-      context.supabase
-        .from('canonical_products_v1')
-        .select('id,product_code,name,is_active')
-        .eq('organization_id', context.organizationId)
-        .eq('is_active', true)
-        .limit(20000),
-      context.supabase
-        .from('bodega_inventory')
-        .select('sku,name,quantity,quantity_reported,updated_at')
-        .limit(10000),
       getInventoryConflictEvidence(context.supabase, context.organizationId),
     ]);
 
     const error =
       assetsResult.error || planningResult.error || emailResult.error || whatsappResult.error ||
       statusResult.error || workOrdersResult.error || pendingEmailResult.error ||
-      latestEmailResult.error || whatsappInputResult.error || supplyChainResult.error || workOrderEvidenceResult.error || supervisorReviewsResult.error || preventiveSchedulesResult.error || materialRequirementsResult.error || canonicalProductsResult.error || bodegaInventoryResult.error;
+      latestEmailResult.error || whatsappInputResult.error || supplyChainResult.error || workOrderEvidenceResult.error || supervisorReviewsResult.error || preventiveSchedulesResult.error || materialRequirementsResult.error;
     if (error) throw error;
 
     const weeklySourcesResult = await context.supabase
@@ -289,25 +293,40 @@ export async function GET(request: NextRequest) {
     const whatsappRows = whatsappResult.data || [];
     const statusRows = statusResult.data || [];
     const workOrders = workOrdersResult.data || [];
-    const productById = new Map(
-      (canonicalProductsResult.data || []).map((row: any) => [String(row.id), row])
-    );
-    const organizationProductSkus = new Set(
-      (canonicalProductsResult.data || [])
-        .map((row: any) => textValue(row.product_code)?.trim().toUpperCase())
-        .filter(Boolean)
-    );
-    const matchedBodegaRows = (bodegaInventoryResult.data || []).filter((row: any) =>
+    const materialRequirements = materialRequirementsResult.data || [];
+    const productIds = [...new Set(materialRequirements.map(row => textValue(row.canonical_product_id)))]
+      .filter((id): id is string => id !== null);
+    const canonicalProducts = await loadStockRows(productIds, ids => context.supabase
+      .from('canonical_products_v1')
+      .select('id,product_code,name')
+      .eq('organization_id', context.organizationId)
+      .eq('is_active', true)
+      .in('id', ids));
+    const productById = new Map(canonicalProducts.map(row => [String(row.id), row]));
+    const productCodes = canonicalProducts.map(row => textValue(row.product_code)).filter((code): code is string => code !== null);
+    const organizationProductSkus = new Set(productCodes.map(code => code.toUpperCase()));
+    const lookupSkus = [...new Set(productCodes.flatMap(code => [code, code.toUpperCase(), code.toLowerCase()]))];
+    const bodegaInventory = await loadStockRows(lookupSkus, skus => context.supabase
+      .from('bodega_inventory')
+      .select('sku,quantity,quantity_reported,updated_at')
+      .in('sku', skus));
+    const matchedBodegaRows = bodegaInventory.filter(row =>
       row.sku && organizationProductSkus.has(String(row.sku).trim().toUpperCase())
     );
+    const bodegaMatchesBySku = new Map<string, number>();
+    for (const row of matchedBodegaRows) {
+      const sku = String(row.sku).trim().toUpperCase();
+      bodegaMatchesBySku.set(sku, (bodegaMatchesBySku.get(sku) ?? 0) + 1);
+    }
     const trustedBodegaRows = matchedBodegaRows.filter((row: any) =>
-      !inventoryConflictEvidence.conflictCodes.has(String(row.sku || '').trim().toUpperCase())
+      bodegaMatchesBySku.get(String(row.sku).trim().toUpperCase()) === 1
+      && !inventoryConflictEvidence.conflictCodes.has(String(row.sku).trim().toUpperCase())
     );
     const bodegaBySku = new Map(
       trustedBodegaRows.map((row: any) => [String(row.sku).trim().toUpperCase(), row])
     );
     const requirementsByWorkOrder = new Map<string, any[]>();
-    for (const row of materialRequirementsResult.data || []) {
+    for (const row of materialRequirements) {
       const workOrderId = String(row.work_order_id || '');
       if (!workOrderId) continue;
       const rows = requirementsByWorkOrder.get(workOrderId) || [];
@@ -910,11 +929,12 @@ export async function GET(request: NextRequest) {
       inventory: {
         source: 'bodega_inventory',
         role: 'advisory_stock_signal',
+        scope: 'work_order_materials',
         reservationSource: 'warehouse_stock',
         latestAt: bodegaLatestAt,
         sourceRows: matchedBodegaRows.length,
-        matchedCanonicalSkus: matchedBodegaRows.length,
-        conflictedSkus: matchedBodegaRows.length - trustedBodegaRows.length,
+        matchedCanonicalSkus: bodegaMatchesBySku.size,
+        conflictedSkus: bodegaMatchesBySku.size - trustedBodegaRows.length,
         usableStockSkus: trustedBodegaRows.length,
         positiveStockSkus: trustedBodegaRows.filter((row: any) =>
           (numberValue(row.quantity_reported) ?? numberValue(row.quantity) ?? 0) > 0
