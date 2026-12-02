@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import useSWR from 'swr';
@@ -25,6 +26,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
 import { cn } from '@/lib/utils';
+import { AVAILABILITY_EXCEPTION_LABELS } from '@/lib/maintenance/reported-availability-review.mjs';
 import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 
 class TowerRequestError extends Error {
@@ -621,7 +623,11 @@ function FleetSlide({ data }: { data: any }) {
 
   return (
     <div className="grid min-h-full items-start gap-3 p-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
-      <Panel title="Control general de flota" subtitle="Reportes por faena y estado actual de los equipos">
+      <Panel title="Control general de flota" subtitle="Reportes por faena y estado actual de los equipos"
+        action={<Link className="shrink-0 text-sm font-semibold text-[var(--tower-copper)] underline underline-offset-4"
+          href={review?.cutoff
+            ? `/dashboard/mantenimiento/disponibilidad/revision?corte=${encodeURIComponent(review.cutoff)}`
+            : '/dashboard/mantenimiento/disponibilidad/revision'}>Revisar excepciones</Link>}>
         <AvailabilityReviewPanel review={review} certified={reportedAvailability !== null} />
         {review?.publicationAllowed && reportedAvailability !== null ? (
           <div className="mb-3 grid gap-3 rounded-lg border border-[var(--tower-copper)]/30 bg-[var(--tower-copper-soft)] p-4 md:grid-cols-[1.4fr_.8fr_.8fr_.8fr]">
@@ -671,7 +677,7 @@ function FleetSlide({ data }: { data: any }) {
         {!!review?.exceptions.length && (
           <Panel title={`Excepciones de reportes · ${number(review.exceptionCount, 0)}`}>
             <DataTable essential headers={['Faena', 'Equipo o fuente', 'Por revisar']} columnTemplate=".85fr 1.6fr 1fr"
-              rows={review.exceptions.map(item => [item.mine, item.assetName, availabilityExceptionLabel[item.reason]])} />
+              rows={review.exceptions.map(item => [item.mine, item.assetName, AVAILABILITY_EXCEPTION_LABELS[item.reason]])} />
           </Panel>
         )}
         <Panel title="Equipos que requieren atención" subtitle="Prioridad, OT, repuestos y señal reciente">
@@ -685,11 +691,6 @@ function FleetSlide({ data }: { data: any }) {
     </div>
   );
 }
-
-const availabilityExceptionLabel = {
-  identity: 'Identidad', location: 'Ubicación', missing_base: 'No informado', duplicate_identity: 'Identidad repetida',
-  source_conflict: 'Versiones en conflicto', source_unlinked: 'Fuente sin respaldo',
-} as const;
 
 function AvailabilityReviewPanel({ review, certified }: { review?: ReviewSummary; certified: boolean }) {
   if (!review || review.status === 'unavailable') return (
@@ -888,11 +889,14 @@ function SourceMark({ source }: { source: unknown }) {
   return <span className={cn('h-2.5 w-2.5 rounded-full', isGreen ? 'bg-[var(--tower-green)]' : 'bg-[var(--tower-copper)]')} aria-hidden="true" />;
 }
 
-function Panel({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+function Panel({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="min-w-0 rounded-lg border border-[var(--tower-border)] bg-[var(--tower-surface)]">
       <div className="border-b border-[var(--tower-border)] bg-[var(--tower-surface-muted)] px-3 py-2.5 sm:px-5 sm:py-3.5">
-        <h2 className="font-heading text-xl font-semibold tracking-[-0.015em] 2xl:text-2xl">{title}</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h2 className="font-heading text-xl font-semibold tracking-[-0.015em] 2xl:text-2xl">{title}</h2>
+          {action}
+        </div>
         {subtitle ? <p className="mt-1 text-base text-[var(--tower-ink-muted)]">{subtitle}</p> : null}
       </div>
       <div className="p-3 sm:p-5">{children}</div>

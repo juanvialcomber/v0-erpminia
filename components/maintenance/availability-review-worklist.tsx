@@ -1,0 +1,175 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import useSWR from 'swr';
+import { ArrowLeft, Monitor } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { StatePanel } from '@/components/ui/state-panel';
+import {
+  AVAILABILITY_EXCEPTION_LABELS,
+  REVIEW_MINES,
+} from '@/lib/maintenance/reported-availability-review.mjs';
+import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
+
+type WorklistData = { review: ReviewSummary; availableCutoffs: string[] };
+
+const endpoint = '/api/maintenance/availability/review';
+const fieldClass = 'h-10 min-w-0 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const number = new Intl.NumberFormat('es-CL');
+
+function formatCutoff(value: string) {
+  const [year, month, day] = value.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : value;
+}
+
+async function fetchWorklist(url: string): Promise<WorklistData> {
+  const response = await fetch(url, { cache: 'no-store' });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Se requiere una sesión con acceso a Mantenimiento Operacional.');
+  }
+  if (response.status === 400) throw new Error('La fecha de corte no es válida.');
+  if (!response.ok) throw new Error('No fue posible consultar el corte. Intenta nuevamente.');
+  return response.json();
+}
+
+export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: string }) {
+  const [cutoff, setCutoff] = useState(initialCutoff);
+  const [mine, setMine] = useState('');
+  const [reason, setReason] = useState('');
+  const [search, setSearch] = useState('');
+  const { data, error, isLoading, mutate } = useSWR<WorklistData, Error>(
+    cutoff ? `${endpoint}?corte=${encodeURIComponent(cutoff)}` : endpoint,
+    fetchWorklist,
+    { shouldRetryOnError: false },
+  );
+
+  function changeCutoff(value: string) {
+    setCutoff(value);
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set('corte', value);
+    else url.searchParams.delete('corte');
+    window.history.replaceState(null, '', url);
+  }
+
+  const query = search.trim().toLocaleLowerCase('es-CL');
+  const review = data?.review;
+  const matches = (review?.exceptions ?? []).filter(item =>
+    (!mine || item.mine === mine) && (!reason || item.reason === reason)
+    && (!query || [item.assetName, ...(item.evidence ?? []).map(source => source.file)]
+      .some(value => value.toLocaleLowerCase('es-CL').includes(query))),
+  );
+  const dates = data?.availableCutoffs ?? [];
+  const missingMines = review?.mines.filter(item => item.state === 'no_source') ?? [];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/dashboard/mantenimiento/disponibilidad" className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-4" aria-hidden="true" /> Disponibilidad
+        </Link>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/monitor/mantenimiento"><Monitor className="size-4" aria-hidden="true" /> Torre de Control</Link>
+        </Button>
+      </div>
+
+      <div>
+        <h1 className="text-3xl font-semibold tracking-tight">Excepciones de disponibilidad</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Ubica el reporte y la fila de origen de los casos que requieren revisión.</p>
+      </div>
+
+      <div className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 xl:grid-cols-4">
+        <label className="grid gap-1.5 text-sm font-medium">
+          Fecha de corte
+          <select className={fieldClass} value={cutoff} onChange={event => changeCutoff(event.target.value)}>
+            <option value="">Último corte disponible</option>
+            {cutoff && !dates.includes(cutoff) && <option value={cutoff}>{formatCutoff(cutoff)}</option>}
+            {dates.map(date => <option key={date} value={date}>{formatCutoff(date)}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Faena
+          <select className={fieldClass} value={mine} onChange={event => setMine(event.target.value)}>
+            <option value="">Todas las faenas</option>
+            {REVIEW_MINES.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Motivo
+          <select className={fieldClass} value={reason} onChange={event => setReason(event.target.value)}>
+            <option value="">Todos los motivos</option>
+            {Object.entries(AVAILABILITY_EXCEPTION_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          Equipo o archivo
+          <input className={fieldClass} type="search" value={search} onChange={event => setSearch(event.target.value)} />
+        </label>
+      </div>
+
+      {error ? (
+        <StatePanel tone="error" title="No se pudo cargar la revisión" description={error.message}
+          actions={<Button type="button" variant="outline" onClick={() => void mutate().catch(() => undefined)}>Reintentar</Button>} />
+      ) : isLoading ? (
+        <StatePanel tone="loading" title="Cargando excepciones" />
+      ) : !review?.cutoff ? (
+        <StatePanel title={cutoff ? 'Sin reportes para esta fecha' : 'Sin reportes recientes'}
+          description="La bandeja consulta los últimos 30 días." />
+      ) : (
+        <section className="space-y-3" aria-label="Resultados de la revisión">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold">Corte del {formatCutoff(review.cutoff)}</h2>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {number.format(matches.length)} de {number.format(review.exceptionCount ?? 0)} excepciones
+            </p>
+          </div>
+          {missingMines.length > 0 && (
+            <p className="rounded-md border bg-muted/40 px-4 py-3 text-sm">
+              Sin reporte para este corte en {missingMines.map(item => item.mine).join(', ')}.
+            </p>
+          )}
+          {matches.length ? (
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[42rem] text-left text-sm">
+                <thead className="border-b bg-muted/60 text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-medium">Faena</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Equipo o fuente</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Motivo</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Respaldo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {matches.map((item, index) => (
+                    <tr key={index} className="bg-card align-top">
+                      <td className="px-4 py-3">{item.mine}</td>
+                      <th scope="row" className="px-4 py-3 font-medium [overflow-wrap:anywhere]">{item.assetName}</th>
+                      <td className="px-4 py-3">{AVAILABILITY_EXCEPTION_LABELS[item.reason]}</td>
+                      <td className="max-w-md space-y-2 px-4 py-3 [overflow-wrap:anywhere]">
+                        {item.evidence?.length ? item.evidence.map((source, sourceIndex) => (
+                          <div key={sourceIndex}>
+                            {source.messageUrl
+                              ? <a href={source.messageUrl} target="_blank" rel="noopener noreferrer"
+                                className="font-medium text-primary underline underline-offset-4"
+                                aria-label={`Abrir correo original de ${source.file}`}>{source.file}</a>
+                              : <p className="font-medium">{source.file}</p>}
+                            <p className="text-muted-foreground">
+                              {[source.sheet, source.row === null ? null : `Fila ${number.format(source.row)}`].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+                        )) : <span className="text-muted-foreground">Referencia no registrada</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <StatePanel title={review.exceptionCount ? 'Ninguna excepción coincide con los filtros' : 'Sin excepciones en este corte'}
+              actions={review.exceptionCount ? <Button type="button" variant="outline" onClick={() => { setMine(''); setReason(''); setSearch(''); }}>Limpiar filtros</Button> : undefined} />
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

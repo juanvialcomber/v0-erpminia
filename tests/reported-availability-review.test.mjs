@@ -42,8 +42,17 @@ test('shows the last eligible date per mine without combining report dates',()=>
  assert.equal(result.publicationAllowed,false);
 });
 test('multiple active versions on the same day are not silently selected',()=>{
- const result=summarizeAvailabilityReview([...sources,source(REVIEW_MINES[0],9)],complete,today);
+ const messageUrl='https://mail.google.com/mail/u/0/#all/abcdef';
+ const withEvidence=[{...sources[0],source_file:'A.xlsx',source_sheet:'General',source_url:messageUrl}, ...sources.slice(1)];
+ const result=summarizeAvailabilityReview([...withEvidence,source(REVIEW_MINES[0],9,{source_file:'B.xlsx',source_sheet:'General',source_url:'https://mail.google.com.example/mail/#all/abcdef'})],complete,today);
  assert.equal(result.mines[0].state,'source_conflict'); assert.equal(result.mines[0].reported,null); assert.equal(result.totals,null);
+ assert.deepEqual(result.exceptions[0].evidence.map(reference=>reference.file),['A.xlsx','B.xlsx']);
+ assert.deepEqual(result.exceptions[0].evidence.map(reference=>reference.messageUrl),[messageUrl,null]);
+ const detail=summarizeAvailabilityReview(withEvidence,[
+  ...complete,row('unmatched','s0',{canonical_asset_id:null,source_sheet:'Equipos',source_row:42}),
+ ],today);
+ assert.deepEqual(detail.exceptions[0].evidence,[{file:'A.xlsx',sheet:'Equipos',row:42,messageUrl}]);
+ assert.equal(summarizeAvailabilityReview(sources,[...complete,row('unmatched','s0',{canonical_asset_id:null})],today).exceptions[0].evidence,undefined);
 });
 test('duplicate asset across two mines is not counted as reconciled twice',()=>{
  const result=summarizeAvailabilityReview(sources,[...complete.slice(0,1),{...complete[1],canonical_asset_id:complete[0].canonical_asset_id},...complete.slice(2)],today);
@@ -67,15 +76,21 @@ test('stale source or duplicate rows fail closed, not zero coverage',()=>{
 });
 test('API reads both review tables only after module authorization, always tenant-scoped; errors do not publish',async()=>{
  const api=await readFile(new URL('../app/api/maintenance/control-tower/route.ts',import.meta.url),'utf8');
- const guard=api.indexOf('const context = await getOrganizationContext(request)');
+ const worklist=await readFile(new URL('../app/api/maintenance/availability/review/route.ts',import.meta.url),'utf8');
+ const loader=await readFile(new URL('../lib/maintenance/load-availability-review.ts',import.meta.url),'utf8');
+ for(const route of [api,worklist]){
+  const guard=route.indexOf('const context = await getOrganizationContext(request)');
+  assert.ok(guard>route.indexOf('requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES)'));
+  assert.ok(route.indexOf('await loadAvailabilityReview(context')>guard);
+ }
  for(const table of ['maintenance_reported_availability_sources','maintenance_reported_availability_rows']){
-  const index=api.indexOf(".from('"+table+"')"); assert.ok(index>guard);
-  assert.match(api.slice(index,index+850),/eq\('organization_id', context\.organizationId\)/);
+  const index=loader.indexOf(".from('"+table+"')"); assert.ok(index>=0);
+  assert.match(loader.slice(index,index+850),/eq\('organization_id', organizationId\)/);
  }
  assert.match(api,/availabilityReview\.publicationAllowed && availabilityReview\.cutoff/);
- assert.match(api,/reviewRowsResult\.count === reviewRowsResult\.data\?\.length/);
- assert.match(api,/\.in\('source_id', cutoffSources\.map/);
- assert.match(api,/summarizeAvailabilityReview\(reviewSources, \(reviewRowsResult\.data/);
+ assert.match(loader,/rowResult\.count !== rowResult\.data\?\.length/);
+ assert.match(loader,/\.in\('source_id', selected\.map/);
+ assert.match(loader,/summarizeAvailabilityReview\(visibleSources, rowResult\.data/);
  assert.match(api,/availabilityReview,/);
 });
 

@@ -1,12 +1,17 @@
 export const REVIEW_MINES: string[];
+export type ReviewReason = 'identity' | 'location' | 'missing_base' | 'duplicate_identity' | 'source_conflict' | 'source_unlinked';
+export const AVAILABILITY_EXCEPTION_LABELS: Record<ReviewReason, string>;
+export type ReviewEvidence = { file: string; sheet: string | null; row: number | null; messageUrl: string | null };
 export type ReviewSource = {
   id: string; mine: string; reported_date: string; status: string; is_current: boolean; source_manifest_id: string | null;
+  source_file?: string; source_sheet?: string; source_url?: string | null;
 };
 export type ReviewRow = {
   id: string; source_id: string; evidence_role: string; canonical_asset_id: string | null;
   raw_asset_name: string; normalized_state: string; reconciliation_status: string;
   availability_classification: string; validation_status: string;
   source_payload: { location_review_required?: boolean | string } | null;
+  source_sheet?: string; source_row?: number;
 };
 export type ReviewMine = {
   mine: string; sourceDate: string | null; latestReportDate: string | null; sourceCount: number;
@@ -21,9 +26,10 @@ export type ReviewSummary = {
   publicationAllowed: boolean;
   totals: Pick<ReviewMine,'reported'|'matched'|'identityPending'|'locationPending'|'missingBase'|'reviewPending'|'rejected'> | null;
   mines: ReviewMine[];
-  exceptions: {mine: string; assetName: string; reason: 'identity'|'location'|'missing_base'|'duplicate_identity'|'source_conflict'|'source_unlinked'}[];
+  exceptions: { mine: string; assetName: string; reason: ReviewReason; evidence?: ReviewEvidence[] }[];
   exceptionCount: number | null;
 };
 export function selectReviewCutoff(sources: ReviewSource[], today: string): {cutoff: string|null; sources: ReviewSource[]};
+export function eligibleReviewSources(sources: ReviewSource[], today: string): ReviewSource[];
 export function unavailableReview(): ReviewSummary;
 export function summarizeAvailabilityReview(sources: ReviewSource[], rows: ReviewRow[], today: string): ReviewSummary;

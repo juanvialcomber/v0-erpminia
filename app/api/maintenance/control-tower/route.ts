@@ -4,8 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getInventoryConflictEvidence } from '@/lib/inventory-trust';
-import { REVIEW_MINES, selectReviewCutoff, summarizeAvailabilityReview, unavailableReview } from '@/lib/maintenance/reported-availability-review.mjs';
-import type { ReviewSource, ReviewRow } from '@/lib/maintenance/reported-availability-review.mjs';
+import { loadAvailabilityReview } from '@/lib/maintenance/load-availability-review';
+import { unavailableReview } from '@/lib/maintenance/reported-availability-review.mjs';
 
 function textValue(value: unknown) {
   const valueText = String(value ?? '').trim();
@@ -234,36 +234,8 @@ export async function GET(request: NextRequest) {
     // Read the source-owned review ledger without promoting staged evidence.
     // The existing published view intentionally excludes these sources.
     let availabilityReview = unavailableReview();
-    const reviewToday = santiagoDay();
     try {
-      const reviewSourcesResult = await context.supabase
-        .from('maintenance_reported_availability_sources')
-        .select('id,mine,reported_date,status,is_current,source_manifest_id', { count: 'exact' })
-        .eq('organization_id', context.organizationId)
-        .in('mine', REVIEW_MINES)
-        .gte('reported_date', santiagoDay(-29))
-        .lte('reported_date', reviewToday)
-        .or('status.eq.review_required,and(status.eq.official_source,is_current.eq.true)')
-        .limit(500);
-      if (!reviewSourcesResult.error && reviewSourcesResult.count === reviewSourcesResult.data?.length) {
-        const reviewSources = (reviewSourcesResult.data || []) as ReviewSource[];
-        const { sources: cutoffSources } = selectReviewCutoff(reviewSources, reviewToday);
-        if (!cutoffSources.length) {
-          availabilityReview = summarizeAvailabilityReview(reviewSources, [], reviewToday);
-        } else {
-          const reviewRowsResult = await context.supabase
-            .from('maintenance_reported_availability_rows')
-            .select('id,source_id,evidence_role,canonical_asset_id,raw_asset_name,normalized_state,reconciliation_status,availability_classification,validation_status,source_payload', { count: 'exact' })
-            .eq('organization_id', context.organizationId)
-            .in('source_id', cutoffSources.map(source => source.id))
-            .order('source_sheet')
-            .order('source_row')
-            .limit(750);
-          if (!reviewRowsResult.error && reviewRowsResult.count === reviewRowsResult.data?.length) {
-            availabilityReview = summarizeAvailabilityReview(reviewSources, (reviewRowsResult.data || []) as ReviewRow[], reviewToday);
-          }
-        }
-      }
+      availabilityReview = (await loadAvailabilityReview(context)).review;
     } catch {
       // Preserve the rest of the read-only tower if review evidence is unavailable.
       availabilityReview = unavailableReview();
