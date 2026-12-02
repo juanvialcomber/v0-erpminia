@@ -6,6 +6,7 @@ import process from 'node:process';
 import { basename } from 'node:path';
 import pg from 'pg';
 import * as XLSX from 'xlsx';
+import { prepareReportedAvailabilityImport } from '../lib/maintenance/availability-ingest-lock.mjs';
 
 const { Client } = pg;
 const ORG_DEFAULT = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
@@ -288,6 +289,13 @@ async function main() {
   await client.connect();
   try {
     await client.query('begin');
+    const preserved = await prepareReportedAvailabilityImport(client, args.organizationId, sourceSha, parsed.sheetName);
+    if (preserved.rowCount > 0) {
+      await client.query('commit');
+      console.log(JSON.stringify({ ...dryRun, committed: false, preservedManualDecision: true,
+        sourceId: preserved.rows[0].id, reviewRequired: 'El reporte ya contiene una identidad confirmada.' }, null, 2));
+      return;
+    }
     const maps = await crosswalk(client, args.organizationId, args.mine);
     const manifestResult = await client.query(
       `select id,gmail_message_id,email_sent_at,email_sender,filename,source_cutoff_date,source_profile

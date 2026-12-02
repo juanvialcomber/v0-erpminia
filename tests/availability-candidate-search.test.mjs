@@ -32,11 +32,19 @@ test('route is read-only, organization-scoped and guarded before querying', asyn
   assert.doesNotMatch(route, /export async function (POST|PUT|PATCH|DELETE)|\.(insert|update|upsert|delete|rpc)\(/);
 });
 
-test('picker does not write or auto-confirm', async () => {
+test('picker only submits an explicit versioned decision with server capability', async () => {
   const picker = await readFile(new URL('../components/maintenance/availability-candidate-picker.tsx', import.meta.url), 'utf8');
-  assert.match(picker, /<Button type="button" size="sm" disabled>Confirmar conciliación<\/Button>/);
-  assert.doesNotMatch(picker, /method:\s*['"](?:POST|PUT|PATCH|DELETE)/);
+  const review = await readFile(new URL('../app/api/maintenance/availability/review/route.ts', import.meta.url), 'utf8');
+  assert.match(picker, /canConfirmIdentity = false/);
+  assert.match(picker, /const canConfirm = canConfirmIdentity && !!target/);
+  assert.match(picker, /reason\.trim\(\)\.length >= 10/);
+  assert.match(picker, /if \(!canSubmit \|\| !target \|\| busy\.current\) return/);
+  assert.match(picker, /disabled=\{!canSubmit\} onClick=\{\(\) => void confirm\(\)\}/);
+  assert.match(picker, /pending\.current\?\.key === key/);
+  assert.match(picker, /response\.status === 409/);
   assert.match(picker, /setSelected\(''\)/);
+  assert.match(review, /access\.canWrite && hasMaintenanceWriteRole\(context\.role\)/);
+  assert.match(review, /MOTIL_AVAILABILITY_RECONCILIATION_ENABLED === 'true'/);
 });
 
 // Exercise the actual GET handler with mocked module/organization guards and a
@@ -104,4 +112,27 @@ test('GET distinguishes a genuine empty result from unavailable evidence', async
   const failedResult = await failed.get('DJ-001');
   assert.equal(failedResult.status, 503);
   assert.doesNotMatch(JSON.stringify(failedResult.body), /private detail/);
+});
+
+
+test('worklist prioritizes one equipment review while retaining filters and evidence', async () => {
+  const worklist = await readFile(new URL('../components/maintenance/availability-review-worklist.tsx', import.meta.url), 'utf8');
+  const picker = await readFile(new URL('../components/maintenance/availability-candidate-picker.tsx', import.meta.url), 'utf8');
+  const primary = worklist.slice(worklist.indexOf('aria-label="Filtros principales"'), worklist.indexOf('<details className="text-sm">'));
+  assert.match(primary, /Equipo o archivo/);
+  assert.match(primary, /Faena/);
+  assert.doesNotMatch(primary, /Fecha de corte|Motivo/);
+  assert.match(worklist, /Más filtros[\s\S]*Fecha de corte[\s\S]*Motivo/);
+  assert.match(worklist, /<ul aria-label="Equipos y reportes por revisar"/);
+  assert.doesNotMatch(worklist, /min-w-\[42rem\]|<table/);
+  assert.match(worklist, /target=\{item.target\} canConfirmIdentity=\{data\?\.canConfirmIdentity === true\}/);
+  assert.match(worklist, /evidence=\{evidence.length \? <EvidenceReferences/);
+  assert.match(worklist, /Ver respaldo/);
+  assert.match(worklist, /source.messageUrl/);
+  assert.match(worklist, /Sin respaldo registrado/);
+  assert.match(picker, /<details name="availability-equipment-review"/);
+  assert.match(picker, /Revisar equipo/);
+  assert.match(picker, /event.preventDefault\(\); void search\(\)/);
+  assert.match(picker, /canConfirm && selected && !finished/);
+  assert.ok(picker.indexOf('Respaldo del reporte') < picker.lastIndexOf('Confirmar identidad'));
 });

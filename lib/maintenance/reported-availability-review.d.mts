@@ -1,5 +1,5 @@
 export const REVIEW_MINES: string[];
-export type ReviewReason = 'identity' | 'location' | 'missing_base' | 'duplicate_identity' | 'source_conflict' | 'source_unlinked';
+export type ReviewReason = 'identity' | 'location' | 'missing_base' | 'duplicate_identity' | 'source_conflict' | 'source_unlinked' | 'status_review';
 export const AVAILABILITY_EXCEPTION_LABELS: Record<ReviewReason, string>;
 export type ReviewEvidence = { file: string; sheet: string | null; row: number | null; messageUrl: string | null };
 export type ReviewSource = {
@@ -11,7 +11,7 @@ export type ReviewRow = {
   raw_asset_name: string; normalized_state: string; reconciliation_status: string;
   availability_classification: string; validation_status: string;
   source_payload: { location_review_required?: boolean | string } | null;
-  source_sheet?: string; source_row?: number;
+  source_sheet?: string; source_row?: number; row_hash?: string; updated_at?: string; reconciliation_method?: string | null;
 };
 export type ReviewMine = {
   mine: string; sourceDate: string | null; latestReportDate: string | null; sourceCount: number;
@@ -26,7 +26,7 @@ export type ReviewSummary = {
   publicationAllowed: boolean;
   totals: Pick<ReviewMine,'reported'|'matched'|'identityPending'|'locationPending'|'missingBase'|'reviewPending'|'rejected'> | null;
   mines: ReviewMine[];
-  exceptions: { mine: string; assetName: string; reason: ReviewReason; evidence?: ReviewEvidence[] }[];
+  exceptions: { mine: string; assetName: string; reason: ReviewReason; evidence?: ReviewEvidence[]; target?: { rowId: string; sourceId: string; rowHash: string; revision: string } }[];
   exceptionCount: number | null;
 };
 export function selectReviewCutoff(sources: ReviewSource[], today: string): {cutoff: string|null; sources: ReviewSource[]};
