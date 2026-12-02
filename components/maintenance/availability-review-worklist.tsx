@@ -74,7 +74,7 @@ function CopyDecisionReceiptButton({ receipt, mine, assetName, evidence }: {
       receipt.reason,
       'Coincidencias:',
       ...receipt.matchedFields.map(match =>
-        '- ' + match.field + ': "' + match.value.replace(/\\s+/gu, ' ').trim()
+        '- ' + match.field + ': "' + match.value.replace(/\s+/gu, ' ').trim()
           + '" | términos: ' + match.terms.join(', ')),
       'Respaldo:',
       ...(evidence.length ? evidence.flatMap(source => [
@@ -85,7 +85,7 @@ function CopyDecisionReceiptButton({ receipt, mine, assetName, evidence }: {
     ];
 
     try {
-      await navigator.clipboard.writeText(lines.join('\\n'));
+      await navigator.clipboard.writeText(lines.join('\n'));
       setStatus('Comprobante copiado.');
     } catch {
       setStatus('No se pudo copiar el comprobante.');
