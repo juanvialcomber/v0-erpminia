@@ -14,6 +14,8 @@ import {
 import type { IdentityDecisionReceipt, ReviewEvidence, ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 
 type WorklistData = { review: ReviewSummary; availableCutoffs: string[]; canConfirmIdentity?: boolean };
+type HistoryEntry = { receipt: IdentityDecisionReceipt; mine: string; sourceDate: string; assetName: string; evidence: ReviewEvidence[] };
+type HistoryData = { enabled: boolean; items: HistoryEntry[]; total: number; page: number; pageSize: number };
 
 const endpoint = '/api/maintenance/availability/review';
 const fieldClass = 'h-10 min-w-0 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -114,7 +116,7 @@ function formatReceiptsCsv(review: ReviewSummary, items: ReviewSummary['exceptio
   return '\uFEFF' + [headers, ...rows].map(row => row.map(csvCell).join(';')).join('\r\n');
 }
 
-function DecisionReceiptActions({ receipt, mine, assetName, evidence }: {
+export function DecisionReceiptActions({ receipt, mine, assetName, evidence }: {
   receipt: IdentityDecisionReceipt;
   mine: string;
   assetName: string;
@@ -234,6 +236,9 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Excepciones de disponibilidad</h1>
         <p className="mt-2 text-sm text-muted-foreground">Revisa los equipos pendientes usando su reporte original. Confirmar una identidad no aprueba la disponibilidad.</p>
+        <Link href="/dashboard/mantenimiento/disponibilidad/revision/historial" className="mt-2 inline-block text-sm font-medium text-primary underline underline-offset-4">
+          Historial de comprobantes
+        </Link>
       </div>
 
       <div className="space-y-3">
@@ -355,6 +360,83 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
           )}
         </section>
       )}
+    </div>
+  );
+}
+
+
+export function AvailabilityDecisionHistory() {
+  const [page, setPage] = useState(0);
+  const { data, error, isLoading } = useSWR<HistoryData, Error>(
+    '/api/maintenance/availability/review/history?pagina=' + page,
+    async url => {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('Se requiere una sesión con acceso a Mantenimiento Operacional.');
+      }
+      if (!response.ok) throw new Error('No fue posible consultar el historial.');
+      return response.json();
+    },
+    { shouldRetryOnError: false },
+  );
+
+  return (
+    <div className="space-y-5">
+      <Link href="/dashboard/mantenimiento/disponibilidad/revision"
+        className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" aria-hidden="true" /> Volver a excepciones
+      </Link>
+      <div>
+        <h1 className="text-3xl font-semibold tracking-tight">Historial de comprobantes</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Decisiones de identidad guardadas, incluso si el equipo ya no aparece entre las excepciones.
+        </p>
+      </div>
+      {error ? <StatePanel tone="error" title="No se pudo cargar el historial" description={error.message} />
+        : isLoading ? <StatePanel tone="loading" title="Cargando comprobantes" />
+        : !data?.enabled ? <StatePanel title="Historial aún no habilitado"
+            description="La conciliación sigue bloqueada hasta certificar los controles de producción." />
+        : !data.items.length && page === 0 ? <StatePanel title="Sin comprobantes registrados" />
+        : (
+          <section aria-label="Decisiones de identidad registradas" className="space-y-3">
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {number.format(data.total)} comprobantes registrados
+            </p>
+            <ul className="divide-y border-y">
+              {data.items.map(({ receipt, mine, sourceDate, assetName, evidence }) => (
+                <li key={receipt.id} className="min-w-0 space-y-2 py-4 text-sm [overflow-wrap:anywhere]">
+                  <p className="font-medium">{assetName} · {mine}</p>
+                  <p className="text-muted-foreground">
+                    Reporte {sourceDate ? formatCutoff(sourceDate) : 'sin fecha'} · Confirmó {receipt.actorName}
+                    {' · '}{dateTime.format(new Date(receipt.decidedAt))}
+                  </p>
+                  <details>
+                    <summary className="cursor-pointer py-1 font-medium text-primary">Ver comprobante</summary>
+                    <div className="space-y-2 pt-2">
+                      <p>ID: {receipt.id}</p>
+                      <p>Motivo registrado: {receipt.reason}</p>
+                      <ul className="list-inside list-disc">
+                        {receipt.matchedFields.map((match, index) => (
+                          <li key={match.field + index}>{match.field}: “{match.value}” · términos: {match.terms.join(', ')}</li>
+                        ))}
+                      </ul>
+                      <EvidenceReferences evidence={evidence} />
+                      <DecisionReceiptActions receipt={receipt} mine={mine} assetName={assetName} evidence={evidence} />
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center gap-3">
+              <Button type="button" size="sm" variant="outline" disabled={page === 0}
+                onClick={() => setPage(value => value - 1)}>Anterior</Button>
+              <span className="text-sm text-muted-foreground">Página {page + 1}</span>
+              <Button type="button" size="sm" variant="outline"
+                disabled={(page + 1) * data.pageSize >= data.total}
+                onClick={() => setPage(value => value + 1)}>Siguiente</Button>
+            </div>
+          </section>
+        )}
     </div>
   );
 }
