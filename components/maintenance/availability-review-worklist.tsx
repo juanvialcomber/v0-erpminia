@@ -18,6 +18,7 @@ type WorklistData = { review: ReviewSummary; availableCutoffs: string[]; canConf
 const endpoint = '/api/maintenance/availability/review';
 const fieldClass = 'h-10 min-w-0 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const number = new Intl.NumberFormat('es-CL');
+const dateTime = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santiago' });
 
 function formatCutoff(value: string) {
   const [year, month, day] = value.split('-');
@@ -168,6 +169,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
               {matches.map(({ item, key }) => {
                 const reviewable = ['identity', 'duplicate_identity', 'location'].includes(item.reason);
                 const evidence = item.evidence ?? [];
+                const receipt = item.decisionReceipt;
                 return (
                   <li key={key} className="min-w-0 py-4">
                     <div className="min-w-0 space-y-1">
@@ -177,6 +179,19 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                       </p>
                       {!evidence.length && <p className="text-sm text-muted-foreground">Sin respaldo registrado.</p>}
                     </div>
+                    {receipt && (
+                      <details className="min-w-0 pt-1">
+                        <summary className="cursor-pointer py-2 text-sm font-medium text-primary">Ver comprobante de identidad</summary>
+                        <div className="space-y-1 pb-2 text-sm text-muted-foreground">
+                          <p>Registrado {dateTime.format(new Date(receipt.decidedAt))}</p>
+                          <ul className="list-inside list-disc">
+                            {receipt.matchedFields.map((match, index) => (
+                              <li key={match.field + index}>{match.field}: {match.terms.join(', ')}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </details>
+                    )}
                     {reviewable ? (
                       <AvailabilityCandidatePicker reportedName={item.assetName} mine={item.mine}
                         target={item.target} canConfirmIdentity={data?.canConfirmIdentity === true}
