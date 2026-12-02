@@ -11,7 +11,7 @@ import {
   AVAILABILITY_EXCEPTION_LABELS,
   REVIEW_MINES,
 } from '@/lib/maintenance/reported-availability-review.mjs';
-import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
+import type { ReviewEvidence, ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 
 type WorklistData = { review: ReviewSummary; availableCutoffs: string[]; canConfirmIdentity?: boolean };
 
@@ -32,6 +32,25 @@ async function fetchWorklist(url: string): Promise<WorklistData> {
   if (response.status === 400) throw new Error('La fecha de corte no es válida.');
   if (!response.ok) throw new Error('No fue posible consultar el corte. Intenta nuevamente.');
   return response.json();
+}
+
+function EvidenceReferences({ evidence }: { evidence: ReviewEvidence[] }) {
+  return (
+    <div className="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
+      {evidence.length ? evidence.map((source, sourceIndex) => (
+        <div key={sourceIndex}>
+          {source.messageUrl
+            ? <a href={source.messageUrl} target="_blank" rel="noopener noreferrer"
+                className="font-medium text-primary underline underline-offset-4"
+                aria-label={'Abrir correo original de ' + source.file}>{source.file}</a>
+            : <p className="font-medium">{source.file}</p>}
+          <p className="text-muted-foreground">
+            {[source.sheet, source.row === null ? null : 'Fila ' + number.format(source.row)].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+      )) : <p className="text-muted-foreground">Sin respaldo registrado.</p>}
+    </div>
+  );
 }
 
 export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: string }) {
@@ -57,7 +76,9 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
 
   const query = search.trim().toLocaleLowerCase('es-CL');
   const review = data?.review;
-  const matches = (review?.exceptions ?? []).filter(item =>
+  const matches = (review?.exceptions ?? []).map((item, index) => ({
+    item, key: JSON.stringify([review?.cutoff, item.mine, item.assetName, item.reason, item.target?.rowId, item.target?.revision, item.evidence, index]),
+  })).filter(({ item }) =>
     (!mine || item.mine === mine) && (!reason || item.reason === reason)
     && (!query || [item.assetName, ...(item.evidence ?? []).map(source => source.file)]
       .some(value => value.toLocaleLowerCase('es-CL').includes(query))),
@@ -78,36 +99,46 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
 
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Excepciones de disponibilidad</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Ubica el reporte y la fila de origen de los casos que requieren revisión.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Revisa los equipos pendientes usando su reporte original. Confirmar una identidad no aprueba la disponibilidad.</p>
       </div>
 
-      <div className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-2 xl:grid-cols-4">
-        <label className="grid gap-1.5 text-sm font-medium">
-          Fecha de corte
-          <select className={fieldClass} value={cutoff} onChange={event => changeCutoff(event.target.value)}>
-            <option value="">Último corte disponible</option>
-            {cutoff && !dates.includes(cutoff) && <option value={cutoff}>{formatCutoff(cutoff)}</option>}
-            {dates.map(date => <option key={date} value={date}>{formatCutoff(date)}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-sm font-medium">
-          Faena
-          <select className={fieldClass} value={mine} onChange={event => setMine(event.target.value)}>
-            <option value="">Todas las faenas</option>
-            {REVIEW_MINES.map(name => <option key={name}>{name}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-sm font-medium">
-          Motivo
-          <select className={fieldClass} value={reason} onChange={event => setReason(event.target.value)}>
-            <option value="">Todos los motivos</option>
-            {Object.entries(AVAILABILITY_EXCEPTION_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-sm font-medium">
-          Equipo o archivo
-          <input className={fieldClass} type="search" value={search} onChange={event => setSearch(event.target.value)} />
-        </label>
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" aria-label="Filtros principales">
+          <label className="grid gap-1.5 text-sm font-medium">
+            Equipo o archivo
+            <input className={fieldClass} type="search" value={search} onChange={event => setSearch(event.target.value)} />
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium">
+            Faena
+            <select className={fieldClass} value={mine} onChange={event => setMine(event.target.value)}>
+              <option value="">Todas las faenas</option>
+              {REVIEW_MINES.map(name => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+        <details className="text-sm">
+          <summary className="cursor-pointer py-2 font-medium text-primary">
+            Más filtros{cutoff ? ' · ' + formatCutoff(cutoff) : ''}
+            {reason ? ' · ' + AVAILABILITY_EXCEPTION_LABELS[reason as keyof typeof AVAILABILITY_EXCEPTION_LABELS] : ''}
+          </summary>
+          <div className="grid gap-3 pb-2 sm:grid-cols-2">
+            <label className="grid gap-1.5 font-medium">
+              Fecha de corte
+              <select className={fieldClass} value={cutoff} onChange={event => changeCutoff(event.target.value)}>
+                <option value="">Último corte disponible</option>
+                {cutoff && !dates.includes(cutoff) && <option value={cutoff}>{formatCutoff(cutoff)}</option>}
+                {dates.map(date => <option key={date} value={date}>{formatCutoff(date)}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1.5 font-medium">
+              Motivo
+              <select className={fieldClass} value={reason} onChange={event => setReason(event.target.value)}>
+                <option value="">Todos los motivos</option>
+                {Object.entries(AVAILABILITY_EXCEPTION_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+          </div>
+        </details>
       </div>
 
       {decisionNotice && <p role="status" className="rounded-md border bg-muted/40 px-4 py-3 text-sm">{decisionNotice}</p>}
@@ -133,48 +164,34 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
             </p>
           )}
           {matches.length ? (
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[42rem] text-left text-sm">
-                <thead className="border-b bg-muted/60 text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="px-4 py-3 font-medium">Faena</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Equipo o fuente</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Motivo</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Respaldo</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {matches.map((item, index) => (
-                    <tr key={JSON.stringify([review.cutoff, item.mine, item.assetName, item.reason, item.target?.rowId, item.target?.revision, item.evidence, index])} className="bg-card align-top">
-                      <td className="px-4 py-3">{item.mine}</td>
-                      <th scope="row" className="px-4 py-3 font-medium [overflow-wrap:anywhere]">{item.assetName}</th>
-                      <td className="px-4 py-3">
-                        {AVAILABILITY_EXCEPTION_LABELS[item.reason]}
-                        {['identity', 'duplicate_identity', 'location'].includes(item.reason) && (
-                          <AvailabilityCandidatePicker reportedName={item.assetName} mine={item.mine}
-                            target={item.target} canConfirmIdentity={data?.canConfirmIdentity === true}
-                            onDecision={message => { setDecisionNotice(message); void mutate().catch(() => undefined); }} />
-                        )}
-                      </td>
-                      <td className="max-w-md space-y-2 px-4 py-3 [overflow-wrap:anywhere]">
-                        {item.evidence?.length ? item.evidence.map((source, sourceIndex) => (
-                          <div key={sourceIndex}>
-                            {source.messageUrl
-                              ? <a href={source.messageUrl} target="_blank" rel="noopener noreferrer"
-                                className="font-medium text-primary underline underline-offset-4"
-                                aria-label={`Abrir correo original de ${source.file}`}>{source.file}</a>
-                              : <p className="font-medium">{source.file}</p>}
-                            <p className="text-muted-foreground">
-                              {[source.sheet, source.row === null ? null : `Fila ${number.format(source.row)}`].filter(Boolean).join(' · ')}
-                            </p>
-                          </div>
-                        )) : <span className="text-muted-foreground">Referencia no registrada</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul aria-label="Equipos y reportes por revisar" className="divide-y border-y">
+              {matches.map(({ item, key }) => {
+                const reviewable = ['identity', 'duplicate_identity', 'location'].includes(item.reason);
+                const evidence = item.evidence ?? [];
+                return (
+                  <li key={key} className="min-w-0 py-4">
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-medium [overflow-wrap:anywhere]">{item.assetName}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {item.mine} · {AVAILABILITY_EXCEPTION_LABELS[item.reason]}
+                      </p>
+                      {!evidence.length && <p className="text-sm text-muted-foreground">Sin respaldo registrado.</p>}
+                    </div>
+                    {reviewable ? (
+                      <AvailabilityCandidatePicker reportedName={item.assetName} mine={item.mine}
+                        target={item.target} canConfirmIdentity={data?.canConfirmIdentity === true}
+                        evidence={evidence.length ? <EvidenceReferences evidence={evidence} /> : undefined}
+                        onDecision={message => { setDecisionNotice(message); void mutate().catch(() => undefined); }} />
+                    ) : evidence.length ? (
+                      <details className="min-w-0 pt-1">
+                        <summary className="cursor-pointer py-2 text-sm font-medium text-primary">Ver respaldo</summary>
+                        <EvidenceReferences evidence={evidence} />
+                      </details>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
             <StatePanel title={review.exceptionCount ? 'Ninguna excepción coincide con los filtros' : 'Sin excepciones en este corte'}
               actions={review.exceptionCount ? <Button type="button" variant="outline" onClick={() => { setMine(''); setReason(''); setSearch(''); }}>Limpiar filtros</Button> : undefined} />

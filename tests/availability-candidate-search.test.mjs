@@ -113,3 +113,26 @@ test('GET distinguishes a genuine empty result from unavailable evidence', async
   assert.equal(failedResult.status, 503);
   assert.doesNotMatch(JSON.stringify(failedResult.body), /private detail/);
 });
+
+
+test('worklist prioritizes one equipment review while retaining filters and evidence', async () => {
+  const worklist = await readFile(new URL('../components/maintenance/availability-review-worklist.tsx', import.meta.url), 'utf8');
+  const picker = await readFile(new URL('../components/maintenance/availability-candidate-picker.tsx', import.meta.url), 'utf8');
+  const primary = worklist.slice(worklist.indexOf('aria-label="Filtros principales"'), worklist.indexOf('<details className="text-sm">'));
+  assert.match(primary, /Equipo o archivo/);
+  assert.match(primary, /Faena/);
+  assert.doesNotMatch(primary, /Fecha de corte|Motivo/);
+  assert.match(worklist, /Más filtros[\s\S]*Fecha de corte[\s\S]*Motivo/);
+  assert.match(worklist, /<ul aria-label="Equipos y reportes por revisar"/);
+  assert.doesNotMatch(worklist, /min-w-\[42rem\]|<table/);
+  assert.match(worklist, /target=\{item.target\} canConfirmIdentity=\{data\?\.canConfirmIdentity === true\}/);
+  assert.match(worklist, /evidence=\{evidence.length \? <EvidenceReferences/);
+  assert.match(worklist, /Ver respaldo/);
+  assert.match(worklist, /source.messageUrl/);
+  assert.match(worklist, /Sin respaldo registrado/);
+  assert.match(picker, /<details name="availability-equipment-review"/);
+  assert.match(picker, /Revisar equipo/);
+  assert.match(picker, /event.preventDefault\(\); void search\(\)/);
+  assert.match(picker, /canConfirm && selected && !finished/);
+  assert.ok(picker.indexOf('Respaldo del reporte') < picker.lastIndexOf('Confirmar identidad'));
+});
