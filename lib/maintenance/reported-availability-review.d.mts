@@ -1,0 +1,29 @@
+export const REVIEW_MINES: string[];
+export type ReviewSource = {
+  id: string; mine: string; reported_date: string; status: string; is_current: boolean; source_manifest_id: string | null;
+};
+export type ReviewRow = {
+  id: string; source_id: string; evidence_role: string; canonical_asset_id: string | null;
+  raw_asset_name: string; normalized_state: string; reconciliation_status: string;
+  availability_classification: string; validation_status: string;
+  source_payload: { location_review_required?: boolean | string } | null;
+};
+export type ReviewMine = {
+  mine: string; sourceDate: string | null; sourceCount: number;
+  state: 'no_source' | 'source_conflict' | 'empty' | 'approved' | 'review_required';
+  reported: number | null; matched: number | null; identityPending: number | null; locationPending: number | null;
+  missingBase: number | null; reviewPending: number | null; reportedAvailable: number | null; reportedUnavailable: number | null;
+  standby: number | null; unknown: number | null; rejected: number | null;
+};
+export type ReviewSummary = {
+  status: 'unavailable' | 'no_data' | 'stale' | 'approved' | 'review_required';
+  cutoff: string | null;
+  publicationAllowed: boolean;
+  totals: Pick<ReviewMine,'reported'|'matched'|'identityPending'|'locationPending'|'missingBase'|'reviewPending'|'rejected'> | null;
+  mines: ReviewMine[];
+  exceptions: {mine: string; assetName: string; reason: 'identity'|'location'|'missing_base'|'duplicate_identity'|'source_conflict'|'source_unlinked'}[];
+  exceptionCount: number | null;
+};
+export function selectReviewCutoff(sources: ReviewSource[], today: string): {cutoff: string|null; sources: ReviewSource[]};
+export function unavailableReview(): ReviewSummary;
+export function summarizeAvailabilityReview(sources: ReviewSource[], rows: ReviewRow[], today: string): ReviewSummary;

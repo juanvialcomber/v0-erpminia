@@ -25,6 +25,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
 import { cn } from '@/lib/utils';
+import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
@@ -218,16 +219,20 @@ export default function MaintenanceControlTowerPage() {
   return createPortal(
     <div className="motil-control-tower fixed inset-0 z-[9999] flex h-[100dvh] min-h-0 w-screen flex-col gap-2 overflow-hidden bg-[var(--tower-canvas)] p-3 text-[var(--tower-ink)] 2xl:p-4">
       <style>{`
+        .motil-control-tower .tower-fleet-context .tower-detail-row:nth-child(n+4) { display: none; }
         @media (max-height: 950px) {
+          .motil-control-tower .tower-fleet-context .tower-detail-row:nth-child(n+3) { display: none; }
           .motil-control-tower .tower-detail-row:nth-child(n+6) { display: none; }
           .motil-control-tower .tower-extra-row:nth-child(n+6) { display: none; }
         }
         @media (max-height: 820px) {
+          .motil-control-tower .tower-fleet-context { display: none; }
           .motil-control-tower .tower-detail-row:nth-child(n+5) { display: none; }
           .motil-control-tower .tower-extra-row:nth-child(n+5) { display: none; }
           .motil-control-tower .tower-screen-heading { font-size: 1.75rem; line-height: 2rem; }
         }
         @media (max-height: 700px) {
+          .motil-control-tower .tower-review-row > div { padding-top: 0.25rem; padding-bottom: 0.25rem; font-size: 0.875rem; }
           .motil-control-tower .tower-detail-row:nth-child(n+4) { display: none; }
           .motil-control-tower .tower-extra-row:nth-child(n+4) { display: none; }
           .motil-control-tower .tower-screen-heading { font-size: 1.5rem; line-height: 1.75rem; }
@@ -573,6 +578,8 @@ function FleetSlide({ data }: { data: any }) {
     return [...map.entries()].map(([label, item]) => ({ label, ...item })).sort((a, b) => b.total - a.total);
   }, [rows]);
 
+  const review: ReviewSummary | undefined = data?.availabilityReview;
+
   const reportedAvailability = management.availabilityMethod === 'reported_snapshot_v1'
     ? Number(management.availabilityPct)
     : null;
@@ -583,7 +590,8 @@ function FleetSlide({ data }: { data: any }) {
   return (
     <div className="grid h-full min-h-0 gap-3 p-3 xl:grid-cols-[1.15fr_.85fr] xl:[&>section]:min-h-0">
       <Panel title="Control general de flota" subtitle="Estado actual por mina + disponibilidad reportada sólo donde existe denominador trazable">
-        {reportedAvailability !== null && Number.isFinite(reportedAvailability) ? (
+        <AvailabilityReviewPanel review={review} certified={reportedAvailability !== null && Number.isFinite(reportedAvailability)} />
+        {review?.publicationAllowed && reportedAvailability !== null && Number.isFinite(reportedAvailability) ? (
           <div className="mb-3 grid gap-3 rounded-lg border border-[var(--tower-copper)]/30 bg-[var(--tower-copper-soft)] p-4 md:grid-cols-[1.4fr_.8fr_.8fr_.8fr]">
             <div>
               <p className="text-sm font-semibold uppercase tracking-[0.08em] text-[var(--tower-ink-muted)]">Don Jaime · disponibilidad reportada</p>
@@ -603,47 +611,90 @@ function FleetSlide({ data }: { data: any }) {
               <p className="mt-1 text-2xl font-semibold tabular-nums">{shortDate(management.availabilityLatestDate)}</p>
             </div>
           </div>
-        ) : (
-          <div className="mb-3 rounded-lg border border-dashed p-3 text-sm text-[var(--tower-ink-muted)]">
-            Disponibilidad reportada Don Jaime: sin base clasificada todavía. Se muestran estados actuales sin convertirlos en porcentaje de disponibilidad.
-          </div>
-        )}
+        ) : null}
 
         {sites.length === 0 ? <EmptyState title="Sin equipos clasificados por mina" text="No hay registros con fuente suficiente." /> : null}
-        <div className="space-y-2">
-          {sites.slice(0, 8).map((site) => (
-            <div key={site.label} className="tower-detail-row rounded-md border border-border/60 p-2">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="text-base font-semibold">{site.label}</div>
-                  <div className="mt-1 text-sm text-[var(--tower-ink-muted)]">{site.total} equipos registrados · {site.attention} requieren atención</div>
+        <div className={cn("mt-3", review?.cutoff && "tower-fleet-context")}>
+          <p className="mb-2 text-sm font-semibold text-[var(--tower-ink-muted)]">Estado actual de flota · Sin % derivado de este snapshot</p>
+          <div className="space-y-1.5">
+            {sites.slice(0, 8).map(site => (
+              <div key={site.label} className="tower-detail-row rounded-md border border-border/60 px-3 py-1.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="text-base font-semibold">{site.label}</span>
+                  <span className="text-sm text-[var(--tower-ink-muted)]">{site.total} equipos registrados</span>
                 </div>
-                <div className="shrink-0 text-right">
-                  <div className="text-2xl font-semibold tabular-nums">{site.stopped}</div>
-                  <div className="text-sm text-[var(--tower-ink-muted)]">detenidos reportados</div>
+                <div className="mt-1 flex h-2 overflow-hidden rounded bg-muted">
+                  <div className="bg-[var(--tower-green)]" style={{ width: String(site.total ? site.operational / site.total * 100 : 0) + '%' }} />
+                  <div className="bg-destructive/80" style={{ width: String(site.total ? site.stopped / site.total * 100 : 0) + '%' }} />
+                </div>
+                <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-[var(--tower-ink-muted)]">
+                  <span>{site.operational} operativos reportados</span><span>{site.stopped} detenidos</span><span>{site.unknown} sin estado confirmado</span>
                 </div>
               </div>
-              <div className="mt-2 flex h-3 overflow-hidden rounded bg-muted">
-                <div className="bg-[var(--tower-green)]" style={{ width: `${site.total ? site.operational / site.total * 100 : 0}%` }} />
-                <div className="bg-destructive/80" style={{ width: `${site.total ? site.stopped / site.total * 100 : 0}%` }} />
-              </div>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[var(--tower-ink-muted)]">
-                <span>{site.operational} operativos reportados</span>
-                <span>{site.stopped} detenidos</span>
-                <span>{site.unknown} sin estado confirmado</span>
-                <span>Sin % derivado de este snapshot</span>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </Panel>
       <Panel title="Equipos que requieren atención" subtitle="Prioridad, OT, repuestos y señal reciente">
         <DataTable headers={['Equipo', 'Faena', 'Prioridad', 'OT', 'Repuestos', 'Fuente']} columnTemplate="1.55fr .9fr .9fr .55fr 1fr .85fr"
-          rows={(data?.attentionRows || []).slice(0, 8).map((row: any) => [
+          rows={(data?.attentionRows || []).slice(0, 5).map((row: any) => [
             row.assetName, row.site, row.reportedStopped ? 'Detenido' : priorityLabel(row.planningPriority || 'Atención'),
             row.openWorkOrders || '—', row.partsPending ? 'Pendiente' : '—', sourceLabel(row.latestSignalSource),
           ])} />
+        {!!review?.exceptions.length && (
+          <div className="mt-4">
+            <p className="mb-2 text-base font-semibold">Excepciones de reportes · {review.exceptionCount}</p>
+            <DataTable headers={['Faena', 'Equipo', 'Por revisar']} columnTemplate=".85fr 1.6fr 1fr"
+              rows={review.exceptions.slice(0, 5).map(item => [item.mine, item.assetName, availabilityExceptionLabel[item.reason]])} />
+            {Number(review.exceptionCount) > 5 ? <p className="mt-2 text-sm text-[var(--tower-ink-muted)]">Excepciones principales. Totales completos por faena.</p> : null}
+          </div>
+        )}
       </Panel>
+    </div>
+  );
+}
+
+const availabilityExceptionLabel = {
+  identity: 'Identidad', location: 'Ubicación', missing_base: 'No informado', duplicate_identity: 'Identidad repetida',
+  source_conflict: 'Versiones en conflicto', source_unlinked: 'Fuente sin respaldo',
+} as const;
+
+function AvailabilityReviewPanel({ review, certified }: { review?: ReviewSummary; certified: boolean }) {
+  if (!review || review.status === 'unavailable') return (
+    <div className="mb-3 rounded-lg border border-dashed p-3 text-base text-[var(--tower-ink-muted)]">
+      Revisión de disponibilidad no disponible · No se publica un porcentaje sin comprobar las fuentes.
+    </div>
+  );
+  if (review.status === 'no_data') return (
+    <div className="mb-3 rounded-lg border border-dashed p-3 text-base text-[var(--tower-ink-muted)]">
+      Sin reportes diarios recientes · Disponibilidad N/D.
+    </div>
+  );
+  const totals = review.totals;
+  return (
+    <div className="mb-3">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <p className="text-base font-semibold">Revisión de disponibilidad por faena</p>
+          <p className="text-sm text-[var(--tower-ink-muted)]">Corte {shortDate(review.cutoff)}{review.status === 'stale' ? ' · Reporte anterior' : ''} · Estados informados, no disponibilidad horaria</p>
+        </div>
+        {(!review.publicationAllowed || !certified) && <p className="text-lg font-semibold text-[var(--tower-copper)]">Disponibilidad N/D · {review.publicationAllowed ? "Sin base publicada" : "En revisión"}</p>}
+      </div>
+      <DataTable essential headers={['Faena / estado informado', 'Identificados', 'Sin identidad', 'Ubicación', 'Sin reporte']} columnTemplate="1.75fr 1fr .8fr .8fr .8fr"
+        rows={review.mines.map(mine => [
+          <div key={mine.mine}>
+            <p className="font-semibold">{mine.mine}</p>
+            <p className="text-sm text-[var(--tower-ink-muted)]">{mine.reported === null
+              ? mine.state === 'source_conflict' ? 'Versiones en conflicto' : 'Sin fuente del corte'
+              : mine.state === 'empty' ? 'Sin filas reportadas' : `${mine.reportedAvailable} op · ${mine.reportedUnavailable} det · ${mine.standby} espera`}</p>
+          </div>,
+          mine.reported == null || mine.matched == null ? '—' : `${mine.matched}/${mine.reported}`,
+          mine.identityPending ?? '—', mine.locationPending ?? '—', mine.missingBase ?? '—',
+        ])} />
+      {totals?.reported != null && totals.reported > 0 && totals.matched != null ? (
+        <p className="mt-2 text-base font-semibold tabular-nums">{totals.matched}/{totals.reported} identidades conciliadas ({number(totals.matched / totals.reported * 100, 1)}%) · {totals.reviewPending} registros en revisión{totals.rejected ? " · "+totals.rejected+" rechazados" : ""}</p>
+      ) : <p className="mt-2 text-sm text-[var(--tower-ink-muted)]">Cobertura total no disponible: faltan fuentes del mismo corte.</p>}
+      <p className="mt-1 text-sm text-[var(--tower-ink-muted)]">Cobertura de identidad, no disponibilidad. Sin reporte = equipo esperado sin observación en la base revisada.</p>
     </div>
   );
 }
@@ -875,10 +926,12 @@ function DataTable({
   headers,
   rows,
   columnTemplate,
+  essential = false,
 }: {
   headers: string[];
   rows: Array<Array<React.ReactNode>>;
   columnTemplate?: string;
+  essential?: boolean;
 }) {
   const template = columnTemplate || `repeat(${headers.length}, minmax(0, 1fr))`;
   return (
@@ -899,7 +952,7 @@ function DataTable({
         ) : rows.map((row, rowIndex) => (
           <div
             key={rowIndex}
-            className="tower-detail-row grid items-center"
+            className={cn("grid items-center", essential ? "tower-review-row" : "tower-detail-row")}
             style={{ gridTemplateColumns: template }}
           >
             {row.map((cell, cellIndex) => (
