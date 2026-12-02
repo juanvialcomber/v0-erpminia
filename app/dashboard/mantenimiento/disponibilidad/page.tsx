@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { Activity, ArrowRight } from 'lucide-react';
 import { AvailabilitySemaphore } from '@/components/maintenance/availability-semaphore';
+import { AvailabilityDailyReadiness } from '@/components/maintenance/availability-daily-readiness';
 import { AlertsBanner } from '@/components/maintenance/alerts-banner';
 import { Button } from '@/components/ui/button';
 import { getDictionaryForRequest } from '@/lib/i18n/server';
@@ -47,6 +48,7 @@ export default async function AvailabilityPage() {
       </div>
 
       <AlertsBanner />
+      <AvailabilityDailyReadiness />
       <AvailabilitySemaphore />
     </div>
   );

@@ -174,9 +174,9 @@ export function DecisionReceiptActions({ receipt }: { receipt: IdentityDecisionR
   );
 }
 
-export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: string }) {
+export function AvailabilityReviewWorklist({ initialCutoff, initialMine = '' }: { initialCutoff: string; initialMine?: string }) {
   const [cutoff, setCutoff] = useState(initialCutoff);
-  const [mine, setMine] = useState('');
+  const [mine, setMine] = useState(initialMine);
   const [reason, setReason] = useState('');
   const [search, setSearch] = useState('');
   const [decisionNotice, setDecisionNotice] = useState('');
@@ -192,6 +192,14 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
     const url = new URL(window.location.href);
     if (value) url.searchParams.set('corte', value);
     else url.searchParams.delete('corte');
+    window.history.replaceState(null, '', url);
+  }
+
+  function changeMine(value: string) {
+    setMine(value);
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set('faena', value);
+    else url.searchParams.delete('faena');
     window.history.replaceState(null, '', url);
   }
 
@@ -257,7 +265,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
             Faena
-            <select className={fieldClass} value={mine} onChange={event => setMine(event.target.value)}>
+            <select className={fieldClass} value={mine} onChange={event => changeMine(event.target.value)}>
               <option value="">Todas las faenas</option>
               {REVIEW_MINES.map(name => <option key={name}>{name}</option>)}
             </select>
@@ -366,7 +374,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
             </ul>
           ) : (
             <StatePanel title={review.exceptionCount ? 'Ninguna excepción coincide con los filtros' : 'Sin excepciones en este corte'}
-              actions={review.exceptionCount ? <Button type="button" variant="outline" onClick={() => { setMine(''); setReason(''); setSearch(''); }}>Limpiar filtros</Button> : undefined} />
+              actions={review.exceptionCount ? <Button type="button" variant="outline" onClick={() => { changeMine(''); setReason(''); setSearch(''); }}>Limpiar filtros</Button> : undefined} />
           )}
         </section>
       )}
