@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getOrganizationContext } from '@/lib/api/organization-context';
-import type { IdentityMatchField, ReviewEvidence } from '@/lib/maintenance/reported-availability-review.mjs';
+import { originalMessageUrl } from '@/lib/maintenance/reported-availability-review.mjs';
+import type { IdentityMatchField } from '@/lib/maintenance/reported-availability-review.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,15 +17,6 @@ type DecisionRecord = {
   id: string; actor_id: string; reported_asset_name: string; source_reference: SourceReference;
   reason: string; matched_fields: IdentityMatchField[]; decided_at: string;
 };
-
-function originalMessageUrl(value: string | null) {
-  try {
-    const url = new URL(value ?? '');
-    if (url.origin === 'https://mail.google.com' && !url.username && !url.password
-      && url.pathname.startsWith('/mail/') && url.hash) return url.href;
-  } catch { /* Historical source may not have an original message URL. */ }
-  return null;
-}
 
 export async function GET(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
@@ -73,12 +65,6 @@ export async function GET(request: NextRequest) {
     }
     const items = records.map(record => {
       const source = record.source_reference;
-      const evidence: ReviewEvidence[] = [{
-        file: source.file ?? 'Reporte sin nombre',
-        sheet: source.sheet,
-        row: source.row,
-        messageUrl: originalMessageUrl(source.sourceUrl),
-      }];
       return {
         receipt: {
           id: record.id,
@@ -87,11 +73,17 @@ export async function GET(request: NextRequest) {
           reason: record.reason,
           matchedFields: record.matched_fields,
           decidedAt: record.decided_at,
+          reportedAssetName: record.reported_asset_name,
+          sourceReference: {
+            mine: source.mine,
+            reportedDate: source.reportedDate,
+            file: source.file,
+            sheet: source.sheet,
+            row: source.row,
+            messageUrl: originalMessageUrl(source.sourceUrl),
+            manifestId: source.manifestId,
+          },
         },
-        mine: source.mine,
-        sourceDate: source.reportedDate,
-        assetName: record.reported_asset_name || 'Equipo sin nombre',
-        evidence,
       };
     });
     return NextResponse.json({ enabled: true, items, total: decisions.count, page, pageSize }, { headers });

@@ -2,12 +2,13 @@ import 'server-only';
 import type { OrganizationSuccessContext } from '@/lib/api/organization-context';
 import {
   eligibleReviewSources,
+  originalMessageUrl,
   REVIEW_MINES,
   summarizeAvailabilityReview,
   unavailableReview,
 } from './reported-availability-review.mjs';
 import type { ReviewRow, ReviewSource } from './reported-availability-review.mjs';
-import type { IdentityDecisionReceipt, IdentityMatchField } from './reported-availability-review.mjs';
+import type { IdentityDecisionReceipt, IdentityMatchField, IdentitySourceReference } from './reported-availability-review.mjs';
 
 type IdentityDecisionRecord = {
   id: string;
@@ -15,6 +16,8 @@ type IdentityDecisionRecord = {
   actor_id: string;
   reason: string;
   matched_fields: IdentityMatchField[];
+  reported_asset_name: string;
+  source_reference: Omit<IdentitySourceReference, 'messageUrl'> & { sourceUrl: string | null };
   decided_at: string;
 };
 
@@ -73,7 +76,7 @@ export async function loadAvailabilityReview(
   if (process.env.MOTIL_AVAILABILITY_RECONCILIATION_ENABLED === 'true') {
     const decisionResult = await supabase
       .from('maintenance_availability_identity_decisions')
-      .select('id,row_id,actor_id,reason,matched_fields,decided_at', { count: 'exact' })
+      .select('id,row_id,actor_id,reason,matched_fields,reported_asset_name,source_reference,decided_at', { count: 'exact' })
       .eq('organization_id', organizationId)
       .in('source_id', selected.map(source => source.id))
       .order('decided_at', { ascending: false })
@@ -105,6 +108,16 @@ export async function loadAvailabilityReview(
         reason: decision.reason,
         matchedFields: decision.matched_fields,
         decidedAt: decision.decided_at,
+        reportedAssetName: decision.reported_asset_name,
+        sourceReference: {
+          mine: decision.source_reference.mine,
+          reportedDate: decision.source_reference.reportedDate,
+          file: decision.source_reference.file,
+          sheet: decision.source_reference.sheet,
+          row: decision.source_reference.row,
+          messageUrl: originalMessageUrl(decision.source_reference.sourceUrl),
+          manifestId: decision.source_reference.manifestId,
+        },
       });
     }
   }

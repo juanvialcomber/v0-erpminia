@@ -14,7 +14,7 @@ import {
 import type { IdentityDecisionReceipt, ReviewEvidence, ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 
 type WorklistData = { review: ReviewSummary; availableCutoffs: string[]; canConfirmIdentity?: boolean };
-type HistoryEntry = { receipt: IdentityDecisionReceipt; mine: string; sourceDate: string; assetName: string; evidence: ReviewEvidence[] };
+type HistoryEntry = { receipt: IdentityDecisionReceipt };
 type HistoryData = { enabled: boolean; items: HistoryEntry[]; total: number; page: number; pageSize: number };
 
 const endpoint = '/api/maintenance/availability/review';
@@ -56,12 +56,25 @@ function EvidenceReferences({ evidence }: { evidence: ReviewEvidence[] }) {
   );
 }
 
-function formatDecisionReceipt(receipt: IdentityDecisionReceipt, mine: string, assetName: string, evidence: ReviewEvidence[]) {
+function receiptEvidence(receipt: IdentityDecisionReceipt): ReviewEvidence[] {
+  const source = receipt.sourceReference;
+  return [{
+    file: source.file ?? 'Reporte sin nombre',
+    sheet: source.sheet,
+    row: source.row,
+    messageUrl: source.messageUrl,
+  }];
+}
+
+function formatDecisionReceipt(receipt: IdentityDecisionReceipt) {
+  const source = receipt.sourceReference;
+  const evidence = receiptEvidence(receipt);
   return [
     'MOTIL — Comprobante de identidad',
     'ID de decisión: ' + receipt.id,
-    'Faena: ' + mine,
-    'Equipo reportado: ' + assetName,
+    'Faena: ' + source.mine,
+    'Fecha del reporte: ' + formatCutoff(source.reportedDate),
+    'Equipo reportado: ' + (receipt.reportedAssetName || 'Equipo sin nombre'),
     'Confirmó: ' + receipt.actorName,
     'Fecha: ' + dateTime.format(new Date(receipt.decidedAt)),
     'Motivo registrado:',
@@ -71,11 +84,12 @@ function formatDecisionReceipt(receipt: IdentityDecisionReceipt, mine: string, a
       '- ' + match.field + ': "' + match.value.replace(/\s+/gu, ' ').trim()
         + '" | términos: ' + match.terms.join(', ')),
     'Respaldo:',
-    ...(evidence.length ? evidence.flatMap(source => [
-      '- ' + [source.file, source.sheet, source.row === null ? null : 'fila ' + number.format(source.row)]
+    ...evidence.flatMap(item => [
+      '- ' + [item.file, item.sheet, item.row === null ? null : 'fila ' + number.format(item.row)]
         .filter(Boolean).join(' · '),
-      source.messageUrl ? '  ' + source.messageUrl : '  Enlace original no disponible',
-    ]) : ['- Sin respaldo registrado.']),
+      item.messageUrl ? '  ' + item.messageUrl : '  Enlace original no disponible',
+    ]),
+    ...(source.manifestId ? ['Manifiesto de origen: ' + source.manifestId] : []),
   ].join('\n');
 }
 
@@ -85,48 +99,42 @@ function csvCell(value: string) {
   return '"' + safe.replace(/"/gu, '""') + '"';
 }
 
-function formatReceiptsCsv(review: ReviewSummary, items: ReviewSummary['exceptions']) {
+function formatReceiptsCsv(items: ReviewSummary['exceptions']) {
   const headers = [
-    'ID de decisión', 'Corte', 'Faena', 'Equipo reportado', 'Confirmó',
+    'ID de decisión', 'Fecha del reporte', 'Faena', 'Equipo reportado', 'Confirmó',
     'Fecha de decisión (Chile)', 'Motivo registrado', 'Campos y valores coincidentes',
-    'Archivos y filas de origen', 'Enlaces a reportes originales',
+    'Archivo, hoja y fila de origen', 'Enlace al reporte original', 'Manifiesto de origen',
   ];
   const rows = items.flatMap(item => {
     const receipt = item.decisionReceipt;
     if (!receipt) return [];
-    const sources = item.evidence ?? [];
+    const source = receipt.sourceReference;
+    const evidence = receiptEvidence(receipt)[0];
     return [[
       receipt.id,
-      review.cutoff,
-      item.mine,
-      item.assetName,
+      source.reportedDate,
+      source.mine,
+      receipt.reportedAssetName || 'Equipo sin nombre',
       receipt.actorName,
       dateTime.format(new Date(receipt.decidedAt)),
       receipt.reason,
       receipt.matchedFields.map(match =>
         match.field + ': "' + match.value + '" | términos: ' + match.terms.join(', ')).join('\n'),
-      sources.map(source => [
-        source.file,
-        source.sheet,
-        source.row === null ? null : 'fila ' + number.format(source.row),
-      ].filter(Boolean).join(' · ')).join('\n'),
-      sources.map(source => source.messageUrl ?? '').filter(Boolean).join('\n'),
+      [evidence.file, evidence.sheet, evidence.row === null ? null : 'fila ' + number.format(evidence.row)]
+        .filter(Boolean).join(' · '),
+      evidence.messageUrl ?? '',
+      source.manifestId ?? '',
     ]];
   });
   return '\uFEFF' + [headers, ...rows].map(row => row.map(csvCell).join(';')).join('\r\n');
 }
 
-export function DecisionReceiptActions({ receipt, mine, assetName, evidence }: {
-  receipt: IdentityDecisionReceipt;
-  mine: string;
-  assetName: string;
-  evidence: ReviewEvidence[];
-}) {
+export function DecisionReceiptActions({ receipt }: { receipt: IdentityDecisionReceipt }) {
   const [status, setStatus] = useState('');
 
   async function copyReceipt() {
     try {
-      await navigator.clipboard.writeText(formatDecisionReceipt(receipt, mine, assetName, evidence));
+      await navigator.clipboard.writeText(formatDecisionReceipt(receipt));
       setStatus('Comprobante copiado.');
     } catch {
       setStatus('No se pudo copiar el comprobante.');
@@ -135,7 +143,7 @@ export function DecisionReceiptActions({ receipt, mine, assetName, evidence }: {
 
   function downloadReceipt() {
     try {
-      const content = formatDecisionReceipt(receipt, mine, assetName, evidence);
+      const content = formatDecisionReceipt(receipt);
       const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
@@ -202,7 +210,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
   function downloadReceiptsCsv() {
     if (!review || !receiptCount) return;
     try {
-      const url = URL.createObjectURL(new Blob([formatReceiptsCsv(review, visibleReceipts)], { type: 'text/csv;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob([formatReceiptsCsv(visibleReceipts)], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
       link.download = 'motil-comprobantes-' + review.cutoff.replace(/[^0-9-]/gu, '_') + '.csv';
@@ -326,6 +334,8 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                       <details className="min-w-0 pt-1">
                         <summary className="cursor-pointer py-2 text-sm font-medium text-primary">Ver comprobante de identidad</summary>
                         <div className="space-y-1 pb-2 text-sm text-muted-foreground">
+                          <p>Equipo reportado al confirmar: {receipt.reportedAssetName || 'Equipo sin nombre'}</p>
+                          <p>Reporte: {formatCutoff(receipt.sourceReference.reportedDate)} · {receipt.sourceReference.mine}</p>
                           <p>Confirmó: {receipt.actorName}</p>
                           <p>Motivo registrado: {receipt.reason}</p>
                           <p>Fecha: {dateTime.format(new Date(receipt.decidedAt))}</p>
@@ -334,8 +344,8 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                               <li key={match.field + index}>{match.field}: “{match.value}” · términos: {match.terms.join(', ')}</li>
                             ))}
                           </ul>
-                          <DecisionReceiptActions receipt={receipt} mine={item.mine}
-                            assetName={item.assetName} evidence={evidence} />
+                          <EvidenceReferences evidence={receiptEvidence(receipt)} />
+                          <DecisionReceiptActions receipt={receipt} />
                         </div>
                       </details>
                     )}
@@ -403,11 +413,11 @@ export function AvailabilityDecisionHistory() {
               {number.format(data.total)} comprobantes registrados
             </p>
             <ul className="divide-y border-y">
-              {data.items.map(({ receipt, mine, sourceDate, assetName, evidence }) => (
+              {data.items.map(({ receipt }) => (
                 <li key={receipt.id} className="min-w-0 space-y-2 py-4 text-sm [overflow-wrap:anywhere]">
-                  <p className="font-medium">{assetName} · {mine}</p>
+                  <p className="font-medium">{receipt.reportedAssetName || 'Equipo sin nombre'} · {receipt.sourceReference.mine}</p>
                   <p className="text-muted-foreground">
-                    Reporte {sourceDate ? formatCutoff(sourceDate) : 'sin fecha'} · Confirmó {receipt.actorName}
+                    Reporte {formatCutoff(receipt.sourceReference.reportedDate)} · Confirmó {receipt.actorName}
                     {' · '}{dateTime.format(new Date(receipt.decidedAt))}
                   </p>
                   <details>
@@ -420,8 +430,8 @@ export function AvailabilityDecisionHistory() {
                           <li key={match.field + index}>{match.field}: “{match.value}” · términos: {match.terms.join(', ')}</li>
                         ))}
                       </ul>
-                      <EvidenceReferences evidence={evidence} />
-                      <DecisionReceiptActions receipt={receipt} mine={mine} assetName={assetName} evidence={evidence} />
+                      <EvidenceReferences evidence={receiptEvidence(receipt)} />
+                      <DecisionReceiptActions receipt={receipt} />
                     </div>
                   </details>
                 </li>

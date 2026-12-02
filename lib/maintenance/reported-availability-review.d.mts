@@ -7,7 +7,15 @@ export type ReviewSource = {
   source_file?: string; source_sheet?: string; source_url?: string | null;
 };
 export type IdentityMatchField = { field: 'Código' | 'Nombre' | 'Patente'; value: string; terms: string[] };
-export type IdentityDecisionReceipt = { id: string; actorId: string; actorName: string; reason: string; matchedFields: IdentityMatchField[]; decidedAt: string };
+export type IdentitySourceReference = {
+  mine: string; reportedDate: string; file: string | null; sheet: string | null;
+  row: number | null; messageUrl: string | null; manifestId: string | null;
+};
+export type IdentityDecisionReceipt = {
+  id: string; actorId: string; actorName: string; reason: string;
+  matchedFields: IdentityMatchField[]; decidedAt: string;
+  reportedAssetName: string; sourceReference: IdentitySourceReference;
+};
 export type ReviewRow = {
   id: string; source_id: string; evidence_role: string; canonical_asset_id: string | null;
   raw_asset_name: string; normalized_state: string; reconciliation_status: string;
@@ -36,3 +44,4 @@ export function selectReviewCutoff(sources: ReviewSource[], today: string): {cut
 export function eligibleReviewSources(sources: ReviewSource[], today: string): ReviewSource[];
 export function unavailableReview(): ReviewSummary;
 export function summarizeAvailabilityReview(sources: ReviewSource[], rows: ReviewRow[], today: string): ReviewSummary;
+export function originalMessageUrl(value: string | null | undefined): string | null;
