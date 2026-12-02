@@ -12,6 +12,7 @@ create table public.maintenance_availability_identity_decisions (
   asset_id uuid not null,
   actor_id uuid not null,
   reason text not null check (char_length(btrim(reason)) between 10 and 500),
+  matched_fields jsonb not null check (jsonb_typeof(matched_fields) = 'array'),
   previous_values jsonb not null,
   decided_at timestamptz not null default clock_timestamp(),
   unique (organization_id, request_id),
@@ -23,7 +24,8 @@ grant select, insert on table public.maintenance_availability_identity_decisions
 
 create function public.reconcile_reported_availability_identity_v1(
   p_organization_id uuid, p_actor_id uuid, p_request_id uuid, p_row_id uuid,
-  p_source_id uuid, p_row_hash text, p_revision timestamptz, p_asset_id uuid, p_reason text
+  p_source_id uuid, p_row_hash text, p_revision timestamptz, p_asset_id uuid, p_reason text,
+  p_matched_fields jsonb
 ) returns jsonb
 language plpgsql security invoker
 set search_path = ''
@@ -33,12 +35,39 @@ declare
   obs public.maintenance_reported_availability_rows%rowtype;
   receipt public.maintenance_availability_identity_decisions%rowtype;
   today date := (now() at time zone 'America/Santiago')::date;
+  match_item jsonb;
+  match_term jsonb;
 begin
   if p_organization_id is null or p_actor_id is null or p_request_id is null or p_row_id is null
     or p_source_id is null or p_row_hash is null or p_revision is null or p_asset_id is null
+    or p_matched_fields is null
     or char_length(btrim(coalesce(p_reason,''))) not between 10 and 500 then
     raise exception 'invalid_reconciliation' using errcode = '22023';
   end if;
+  if pg_catalog.jsonb_typeof(p_matched_fields) is distinct from 'array'
+    or pg_catalog.jsonb_array_length(p_matched_fields) = 0 then
+    raise exception 'invalid_reconciliation' using errcode = '22023';
+  end if;
+  for match_item in select element from pg_catalog.jsonb_array_elements(p_matched_fields) as entries(element) loop
+    if pg_catalog.jsonb_typeof(match_item) is distinct from 'object' then
+      raise exception 'invalid_reconciliation' using errcode = '22023';
+    end if;
+    if pg_catalog.jsonb_object_length(match_item) <> 2
+      or pg_catalog.jsonb_typeof(match_item->'field') is distinct from 'string'
+      or match_item->>'field' not in ('Código', 'Nombre', 'Patente') then
+      raise exception 'invalid_reconciliation' using errcode = '22023';
+    end if;
+    if pg_catalog.jsonb_typeof(match_item->'terms') is distinct from 'array'
+      or pg_catalog.jsonb_array_length(match_item->'terms') = 0 then
+      raise exception 'invalid_reconciliation' using errcode = '22023';
+    end if;
+    for match_term in select element from pg_catalog.jsonb_array_elements(match_item->'terms') as entries(element) loop
+      if pg_catalog.jsonb_typeof(match_term) is distinct from 'string'
+        or char_length(btrim(match_term #>> '{}')) = 0 then
+        raise exception 'invalid_reconciliation' using errcode = '22023';
+      end if;
+    end loop;
+  end loop;
   -- Same organization-wide transaction lock as the daily importer. Acquire before touching source/rows.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('motil:reported-availability:' || p_organization_id::text, 0));
 
@@ -48,11 +77,13 @@ begin
     if receipt.actor_id is distinct from p_actor_id or receipt.row_id is distinct from p_row_id
       or receipt.source_id is distinct from p_source_id or receipt.row_hash is distinct from p_row_hash
       or receipt.previous_revision is distinct from p_revision or receipt.asset_id is distinct from p_asset_id
-      or receipt.reason is distinct from btrim(p_reason) then
+      or receipt.reason is distinct from btrim(p_reason)
+      or receipt.matched_fields is distinct from p_matched_fields then
       raise exception 'idempotency_conflict' using errcode = '40001';
     end if;
     return jsonb_build_object('decisionId', receipt.id, 'rowId', receipt.row_id, 'sourceId', receipt.source_id,
-      'assetId', receipt.asset_id, 'decidedAt', receipt.decided_at, 'replayed', true);
+      'assetId', receipt.asset_id, 'matchedFields', receipt.matched_fields,
+      'decidedAt', receipt.decided_at, 'replayed', true);
   end if;
 
   select * into src from public.maintenance_reported_availability_sources
@@ -107,8 +138,8 @@ begin
   ) then raise exception 'duplicate_asset_for_cutoff' using errcode = '40001'; end if;
 
   insert into public.maintenance_availability_identity_decisions
-    (organization_id, request_id, row_id, source_id, row_hash, previous_revision, asset_id, actor_id, reason, previous_values)
-    values (p_organization_id, p_request_id, obs.id, src.id, obs.row_hash, obs.updated_at, p_asset_id, p_actor_id, btrim(p_reason),
+    (organization_id, request_id, row_id, source_id, row_hash, previous_revision, asset_id, actor_id, reason, matched_fields, previous_values)
+    values (p_organization_id, p_request_id, obs.id, src.id, obs.row_hash, obs.updated_at, p_asset_id, p_actor_id, btrim(p_reason), p_matched_fields,
       jsonb_build_object('assetId', obs.canonical_asset_id, 'status', obs.reconciliation_status,
         'method', obs.reconciliation_method, 'classification', obs.availability_classification,
         'reason', obs.review_reason, 'reviewedBy', obs.reviewed_by, 'reviewedAt', obs.reviewed_at))
@@ -123,9 +154,10 @@ begin
   -- Preserve raw evidence, normalized state, source status and validation status.
   -- No percentage is promoted by confirming identity alone.
   return jsonb_build_object('decisionId', receipt.id, 'rowId', receipt.row_id, 'sourceId', receipt.source_id,
-    'assetId', receipt.asset_id, 'decidedAt', receipt.decided_at, 'replayed', false);
+    'assetId', receipt.asset_id, 'matchedFields', receipt.matched_fields,
+    'decidedAt', receipt.decided_at, 'replayed', false);
 end;
 $$;
-revoke all on function public.reconcile_reported_availability_identity_v1(uuid,uuid,uuid,uuid,uuid,text,timestamptz,uuid,text) from public, anon, authenticated, service_role;
-grant execute on function public.reconcile_reported_availability_identity_v1(uuid,uuid,uuid,uuid,uuid,text,timestamptz,uuid,text) to service_role;
+revoke all on function public.reconcile_reported_availability_identity_v1(uuid,uuid,uuid,uuid,uuid,text,timestamptz,uuid,text,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.reconcile_reported_availability_identity_v1(uuid,uuid,uuid,uuid,uuid,text,timestamptz,uuid,text,jsonb) to service_role;
 commit;
