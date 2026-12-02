@@ -70,6 +70,7 @@ export async function POST(request: NextRequest) {
     sourceId: z.string().uuid(), assetId: z.string().uuid(), decidedAt: z.string(), replayed: z.boolean(),
     matchedFields: z.array(z.object({
       field: z.enum(['Código', 'Nombre', 'Patente']),
+      value: z.string().min(1),
       terms: z.array(z.string().min(1)).min(1),
     })).min(1),
   }).safeParse(data);
