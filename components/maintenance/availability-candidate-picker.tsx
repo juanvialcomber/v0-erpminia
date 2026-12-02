@@ -89,7 +89,14 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
     setSaving(true);
     setError('');
     try {
-      const decision = { ...target, assetId: selected, reason: reason.trim() };
+      const searchQuery = parseAvailabilityCandidateQuery(query);
+    if (!searchQuery) {
+      setError('Búsqueda de candidato inválida. Vuelve a buscar antes de confirmar.');
+      busy.current = false;
+      setSaving(false);
+      return;
+    }
+    const decision = { ...target, assetId: selected, searchQuery, reason: reason.trim() };
       const key = JSON.stringify(decision);
       const requestId = pending.current?.key === key ? pending.current.requestId : crypto.randomUUID();
       pending.current = { key, requestId };
@@ -105,11 +112,18 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
         onDecision?.(message);
         return;
       }
-      if (!response.ok || typeof data?.receipt?.decisionId !== 'string') {
-        throw new Error(typeof data?.error === 'string' ? data.error : 'No se pudo comprobar la decisión. Reintenta sin cambiar la selección.');
+      const matchedFields = data?.receipt?.matchedFields;
+      const validMatches = Array.isArray(matchedFields) && matchedFields.length > 0
+        && matchedFields.every(match => ['Código', 'Nombre', 'Patente'].includes(match?.field)
+          && Array.isArray(match?.terms) && match.terms.length > 0
+          && match.terms.every((term: unknown) => typeof term === 'string' && term.length > 0));
+      if (!response.ok || typeof data?.receipt?.decisionId !== 'string' || !validMatches) {
+        throw new Error(typeof data?.error === 'string' ? data.error : 'No se pudo comprobar el comprobante. Reintenta sin cambiar la selección.');
       }
       setFinished(true);
-      onDecision?.('Identidad confirmada. El estado y la ubicación siguen sujetos a revisión.');
+      const matchSummary = matchedFields.map((match: { field: string; terms: string[] }) =>
+        `${match.field}: ${match.terms.join(', ')}`).join(' · ');
+      onDecision?.(`Identidad confirmada. Comprobante: coincidió en ${matchSummary}. El estado y la ubicación siguen sujetos a revisión.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo comprobar la decisión. Reintenta la misma solicitud.');
     } finally {
