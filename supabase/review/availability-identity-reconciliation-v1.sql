@@ -44,8 +44,10 @@ begin
     or char_length(btrim(coalesce(p_reason,''))) not between 10 and 500 then
     raise exception 'invalid_reconciliation' using errcode = '22023';
   end if;
-  if pg_catalog.jsonb_typeof(p_matched_fields) is distinct from 'array'
-    or pg_catalog.jsonb_array_length(p_matched_fields) = 0 then
+  if pg_catalog.jsonb_typeof(p_matched_fields) is distinct from 'array' then
+    raise exception 'invalid_reconciliation' using errcode = '22023';
+  end if;
+  if pg_catalog.jsonb_array_length(p_matched_fields) = 0 then
     raise exception 'invalid_reconciliation' using errcode = '22023';
   end if;
   for match_item in select element from pg_catalog.jsonb_array_elements(p_matched_fields) as entries(element) loop
@@ -57,8 +59,10 @@ begin
       or match_item->>'field' not in ('Código', 'Nombre', 'Patente') then
       raise exception 'invalid_reconciliation' using errcode = '22023';
     end if;
-    if pg_catalog.jsonb_typeof(match_item->'terms') is distinct from 'array'
-      or pg_catalog.jsonb_array_length(match_item->'terms') = 0 then
+    if pg_catalog.jsonb_typeof(match_item->'terms') is distinct from 'array' then
+      raise exception 'invalid_reconciliation' using errcode = '22023';
+    end if;
+    if pg_catalog.jsonb_array_length(match_item->'terms') = 0 then
       raise exception 'invalid_reconciliation' using errcode = '22023';
     end if;
     for match_term in select element from pg_catalog.jsonb_array_elements(match_item->'terms') as entries(element) loop
