@@ -101,6 +101,7 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
             onChange={event => { setQuery(event.target.value); setResult(null); setSelected(''); setError(''); }}
             className="min-w-0 w-full rounded-md border bg-background px-2 py-2" />
         </label>
+        <p className="text-xs text-muted-foreground">Combina palabras del nombre, código o patente en cualquier orden. La búsqueda exige todos los términos y solo propone candidatos para revisión.</p>
         {!validQuery && <p className="text-xs text-muted-foreground">Usa entre 2 y 80 caracteres: letras, números, espacios o guiones.</p>}
         <Button type="submit" size="sm" variant={selected ? 'outline' : 'default'} disabled={!validQuery || loading || saving || finished}>
           {loading ? 'Buscando…' : 'Buscar equipo'}
