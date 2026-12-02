@@ -6,12 +6,15 @@ export type ReviewSource = {
   id: string; mine: string; reported_date: string; status: string; is_current: boolean; source_manifest_id: string | null;
   source_file?: string; source_sheet?: string; source_url?: string | null;
 };
+export type IdentityMatchField = { field: 'Código' | 'Nombre' | 'Patente'; terms: string[] };
+export type IdentityDecisionReceipt = { id: string; matchedFields: IdentityMatchField[]; decidedAt: string };
 export type ReviewRow = {
   id: string; source_id: string; evidence_role: string; canonical_asset_id: string | null;
   raw_asset_name: string; normalized_state: string; reconciliation_status: string;
   availability_classification: string; validation_status: string;
   source_payload: { location_review_required?: boolean | string } | null;
   source_sheet?: string; source_row?: number; row_hash?: string; updated_at?: string; reconciliation_method?: string | null;
+  decisionReceipt?: IdentityDecisionReceipt | null;
 };
 export type ReviewMine = {
   mine: string; sourceDate: string | null; latestReportDate: string | null; sourceCount: number;
@@ -26,7 +29,7 @@ export type ReviewSummary = {
   publicationAllowed: boolean;
   totals: Pick<ReviewMine,'reported'|'matched'|'identityPending'|'locationPending'|'missingBase'|'reviewPending'|'rejected'> | null;
   mines: ReviewMine[];
-  exceptions: { mine: string; assetName: string; reason: ReviewReason; evidence?: ReviewEvidence[]; target?: { rowId: string; sourceId: string; rowHash: string; revision: string } }[];
+  exceptions: { mine: string; assetName: string; reason: ReviewReason; evidence?: ReviewEvidence[]; target?: { rowId: string; sourceId: string; rowHash: string; revision: string }; decisionReceipt?: IdentityDecisionReceipt }[];
   exceptionCount: number | null;
 };
 export function selectReviewCutoff(sources: ReviewSource[], today: string): {cutoff: string|null; sources: ReviewSource[]};
