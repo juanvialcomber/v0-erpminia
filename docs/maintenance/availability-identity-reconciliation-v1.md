@@ -2,6 +2,7 @@
 
 The daily evidence tables and canonical master remain the only sources. This candidate adds an append-only decision receipt and an invoker RPC restricted to the server service role. The API checks both existing maintenance write guards; organization and actor are derived from the authenticated server context.
 
+- Each append-only decision receipt stores the server-recomputed matched fields and terms used to identify the selected active asset. An idempotent replay must carry the same match evidence.
 - Lock order: organization advisory transaction lock, source, observation, canonical asset. The Don Jaime importer acquires the same organization lock. Exact bytes containing reviewed identities become an explicit no-op on replay; a different report may supersede the source without transferring a decision.
 - Request UUID + exact source ID + row hash + full timestamp. Replays with identical actor/payload return the original receipt; stale rows, newer/conflicting source, inactive or foreign assets, repeated canonical assets and second decisions are denied.
 - Identity confirmation changes identity coverage, not the raw report, location or approved operating state. The classification stays review_required and the shared summary emits a status_review exception. The publication gate is not relaxed.
