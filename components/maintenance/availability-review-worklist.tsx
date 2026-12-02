@@ -186,7 +186,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                           <p>Registrado {dateTime.format(new Date(receipt.decidedAt))}</p>
                           <ul className="list-inside list-disc">
                             {receipt.matchedFields.map((match, index) => (
-                              <li key={match.field + index}>{match.field}: {match.terms.join(', ')}</li>
+                              <li key={match.field + index}>{match.field}: “{match.value}” · términos: {match.terms.join(', ')}</li>
                             ))}
                           </ul>
                         </div>
