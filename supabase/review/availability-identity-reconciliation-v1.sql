@@ -54,9 +54,15 @@ begin
     if pg_catalog.jsonb_typeof(match_item) is distinct from 'object' then
       raise exception 'invalid_reconciliation' using errcode = '22023';
     end if;
-    if pg_catalog.jsonb_object_length(match_item) <> 2
+    if pg_catalog.jsonb_object_length(match_item) <> 3
       or pg_catalog.jsonb_typeof(match_item->'field') is distinct from 'string'
       or match_item->>'field' not in ('Código', 'Nombre', 'Patente') then
+      raise exception 'invalid_reconciliation' using errcode = '22023';
+    end if;
+    if pg_catalog.jsonb_typeof(match_item->'value') is distinct from 'string' then
+      raise exception 'invalid_reconciliation' using errcode = '22023';
+    end if;
+    if char_length(btrim(match_item->>'value')) = 0 then
       raise exception 'invalid_reconciliation' using errcode = '22023';
     end if;
     if pg_catalog.jsonb_typeof(match_item->'terms') is distinct from 'array' then
