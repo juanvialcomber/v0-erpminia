@@ -242,6 +242,7 @@ export default function MaintenanceControlTowerPage() {
 
   const slide = slides[slideIndex];
   const SlideIcon = slide.icon;
+  const refreshDelayed = now.getTime() - Date.parse(data?.generatedAt) > 120_000;
 
   return createPortal(
     <div className="motil-control-tower fixed inset-0 z-[9999] flex h-[100dvh] min-h-0 w-screen flex-col gap-2 overflow-hidden bg-[var(--tower-canvas)] p-3 text-[var(--tower-ink)] 2xl:p-4">
@@ -278,7 +279,12 @@ export default function MaintenanceControlTowerPage() {
         </div>
       </header>
 
-      {error && <div role="status" className="shrink-0 rounded-md border border-[var(--tower-copper)] px-3 py-1 text-sm text-[var(--tower-copper)]">Actualización interrumpida. Datos de {dateTime(data.generatedAt)}.</div>}
+      {(error || refreshDelayed) && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-[var(--tower-copper)] px-3 py-1 text-sm text-[var(--tower-copper)]">
+          <span>{error ? 'Actualización interrumpida' : 'Actualización atrasada'}. Última lectura {dateTime(data?.generatedAt)}.</span>
+          <button type="button" onClick={() => void mutate().catch(() => undefined)} className="font-semibold underline">Actualizar datos</button>
+        </div>
+      )}
       <section className="grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-lg border border-[var(--tower-border)] bg-[var(--tower-border)] md:grid-cols-5">
         <TopMetric tone="copper" icon={AlertTriangle} label="Atención" value={data?.summary?.attentionAssets} />
         <TopMetric tone="ink" icon={ShieldAlert} label="Detenciones con señal vigente" value={data?.summary?.stoppedAssets} />

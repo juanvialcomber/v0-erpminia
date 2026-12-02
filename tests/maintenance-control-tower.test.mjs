@@ -53,6 +53,8 @@ test('wallboard rotates six operational views every thirty seconds and refreshes
   assert.match(page, /Indicadores de gestión/);
   assert.match(page, /const rotationMs = 30_000/);
   assert.match(page, /refreshInterval: 60_000/);
+  assert.match(page, /Actualización atrasada/);
+  assert.match(page, /Última lectura/);
   assert.match(api, /rotationSeconds: 30/);
 });
 
