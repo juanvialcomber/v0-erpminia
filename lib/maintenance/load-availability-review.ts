@@ -7,6 +7,14 @@ import {
   unavailableReview,
 } from './reported-availability-review.mjs';
 import type { ReviewRow, ReviewSource } from './reported-availability-review.mjs';
+import type { IdentityDecisionReceipt, IdentityMatchField } from './reported-availability-review.mjs';
+
+type IdentityDecisionRecord = {
+  id: string;
+  row_id: string;
+  matched_fields: IdentityMatchField[];
+  decided_at: string;
+};
 
 export async function loadAvailabilityReview(
   { supabase, organizationId }: OrganizationSuccessContext,
@@ -59,9 +67,36 @@ export async function loadAvailabilityReview(
     return { review: unavailableReview(), availableCutoffs };
   }
 
+  const decisionReceipts = new Map<string, IdentityDecisionReceipt>();
+  if (process.env.MOTIL_AVAILABILITY_RECONCILIATION_ENABLED === 'true') {
+    const decisionResult = await supabase
+      .from('maintenance_availability_identity_decisions')
+      .select('id,row_id,matched_fields,decided_at', { count: 'exact' })
+      .eq('organization_id', organizationId)
+      .in('source_id', selected.map(source => source.id))
+      .order('decided_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(750)
+      .overrideTypes<IdentityDecisionRecord[], { merge: false }>();
+    if (decisionResult.error || decisionResult.count !== decisionResult.data?.length) {
+      return { review: unavailableReview(), availableCutoffs };
+    }
+    for (const decision of decisionResult.data ?? []) {
+      decisionReceipts.set(decision.row_id, {
+        id: decision.id,
+        matchedFields: decision.matched_fields,
+        decidedAt: decision.decided_at,
+      });
+    }
+  }
+
   const visibleSources = sources.filter(source => source.reported_date <= selectedDate);
+  const rows = (rowResult.data ?? []).map(row => ({
+    ...row,
+    decisionReceipt: decisionReceipts.get(row.id) ?? null,
+  }));
   return {
-    review: summarizeAvailabilityReview(visibleSources, rowResult.data ?? [], today),
+    review: summarizeAvailabilityReview(visibleSources, rows, today),
     availableCutoffs,
   };
 }
