@@ -7,7 +7,7 @@ export type ReviewSource = {
   source_file?: string; source_sheet?: string; source_url?: string | null;
 };
 export type IdentityMatchField = { field: 'Código' | 'Nombre' | 'Patente'; value: string; terms: string[] };
-export type IdentityDecisionReceipt = { id: string; matchedFields: IdentityMatchField[]; decidedAt: string };
+export type IdentityDecisionReceipt = { id: string; actorId: string; actorName: string; reason: string; matchedFields: IdentityMatchField[]; decidedAt: string };
 export type ReviewRow = {
   id: string; source_id: string; evidence_role: string; canonical_asset_id: string | null;
   raw_asset_name: string; normalized_state: string; reconciliation_status: string;
