@@ -83,13 +83,13 @@ function csvCell(value: string) {
   return '"' + safe.replace(/"/gu, '""') + '"';
 }
 
-function formatReceiptsCsv(review: ReviewSummary) {
+function formatReceiptsCsv(review: ReviewSummary, items: ReviewSummary['exceptions']) {
   const headers = [
     'ID de decisión', 'Corte', 'Faena', 'Equipo reportado', 'Confirmó',
     'Fecha de decisión (Chile)', 'Motivo registrado', 'Campos y valores coincidentes',
     'Archivos y filas de origen', 'Enlaces a reportes originales',
   ];
-  const rows = review.exceptions.flatMap(item => {
+  const rows = items.flatMap(item => {
     const receipt = item.decisionReceipt;
     if (!receipt) return [];
     const sources = item.evidence ?? [];
@@ -194,12 +194,13 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
     && (!query || [item.assetName, ...(item.evidence ?? []).map(source => source.file)]
       .some(value => value.toLocaleLowerCase('es-CL').includes(query))),
   );
-  const receiptCount = review?.exceptions.filter(item => item.decisionReceipt).length ?? 0;
+  const visibleReceipts = matches.map(({ item }) => item).filter(item => item.decisionReceipt);
+  const receiptCount = visibleReceipts.length;
 
   function downloadReceiptsCsv() {
     if (!review || !receiptCount) return;
     try {
-      const url = URL.createObjectURL(new Blob([formatReceiptsCsv(review)], { type: 'text/csv;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob([formatReceiptsCsv(review, visibleReceipts)], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
       link.download = 'motil-comprobantes-' + review.cutoff.replace(/[^0-9-]/gu, '_') + '.csv';
@@ -292,7 +293,7 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                 {number.format(matches.length)} de {number.format(review.exceptionCount ?? 0)} excepciones
               </p>
               <Button type="button" size="sm" variant="outline" disabled={!receiptCount} onClick={downloadReceiptsCsv}>
-                Descargar comprobantes CSV ({number.format(receiptCount)})
+                Descargar comprobantes visibles CSV ({number.format(receiptCount)})
               </Button>
             </div>
           </div>
