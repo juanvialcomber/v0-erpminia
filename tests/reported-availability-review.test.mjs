@@ -22,12 +22,24 @@ test('location conflicts preserve identity but hold publication',()=>{
  assert.equal(result.totals.matched,4); assert.equal(result.totals.locationPending,1); assert.equal(result.publicationAllowed,false);
  assert.ok(result.exceptions.some(x=>x.reason==='location'));
 });
-test('never combines different report dates, archived or future sources',()=>{
- const data=[source(REVIEW_MINES[0],0),source(REVIEW_MINES[1],1,{reported_date:'2026-01-11'}),source(REVIEW_MINES[2],2,{reported_date:'2026-01-13'}),source(REVIEW_MINES[3],3,{status:'archived'})];
+test('shows the last eligible date per mine without combining report dates',()=>{
+ const data=[
+  source(REVIEW_MINES[0],0),
+  source(REVIEW_MINES[1],1,{reported_date:'2026-01-10'}),
+  source(REVIEW_MINES[1],4,{reported_date:'2026-01-11'}),
+  source(REVIEW_MINES[2],2,{reported_date:'2026-01-13'}),
+  source(REVIEW_MINES[3],3,{status:'archived'}),
+  source(REVIEW_MINES[3],5,{status:'official_source',is_current:false}),
+ ];
  const cut=selectReviewCutoff(data,today);
  assert.equal(cut.cutoff,today); assert.equal(cut.sources.length,1);
- const result=summarizeAvailabilityReview(data,complete,today);
- assert.equal(result.mines[1].state,'no_source'); assert.equal(result.totals,null); assert.equal(result.publicationAllowed,false);
+ const result=summarizeAvailabilityReview(data,[...complete,row('historical','s4')],today);
+ assert.equal(result.mines[1].state,'no_source');
+ assert.equal(result.mines[1].sourceDate,null);
+ assert.equal(result.mines[1].reported,null);
+ assert.deepEqual(result.mines.map(mine=>mine.latestReportDate),[today,'2026-01-11',null,null]);
+ assert.equal(result.totals,null);
+ assert.equal(result.publicationAllowed,false);
 });
 test('multiple active versions on the same day are not silently selected',()=>{
  const result=summarizeAvailabilityReview([...sources,source(REVIEW_MINES[0],9)],complete,today);
@@ -42,7 +54,10 @@ test('missing source manifest or rejected evidence cannot authorize publication'
  const valid=complete.map(r=>({...r,validation_status:'valid',availability_classification:'available'}));
  assert.equal(summarizeAvailabilityReview(approved,valid,today).publicationAllowed,true);
  assert.equal(summarizeAvailabilityReview([{...approved[0],source_manifest_id:null},...approved.slice(1)],valid,today).publicationAllowed,false);
- assert.equal(summarizeAvailabilityReview(approved,[{...valid[0],validation_status:'rejected'},...valid.slice(1)],today).publicationAllowed,false);
+ const rejected=summarizeAvailabilityReview(approved,[{...valid[0],validation_status:'rejected'},...valid.slice(1)],today);
+ assert.equal(rejected.publicationAllowed,false);
+ assert.equal(rejected.totals.rejected,1);
+ assert.equal(rejected.totals.reviewPending,0);
 });
 test('stale source or duplicate rows fail closed, not zero coverage',()=>{
  const past=sources.map(s=>({...s,reported_date:'2026-01-11'}));
@@ -59,13 +74,20 @@ test('API reads both review tables only after module authorization, always tenan
  }
  assert.match(api,/availabilityReview\.publicationAllowed && availabilityReview\.cutoff/);
  assert.match(api,/reviewRowsResult\.count === reviewRowsResult\.data\?\.length/);
+ assert.match(api,/\.in\('source_id', cutoffSources\.map/);
+ assert.match(api,/summarizeAvailabilityReview\(reviewSources, \(reviewRowsResult\.data/);
  assert.match(api,/availabilityReview,/);
 });
 
-test('all review mine rows stay visible when ordinary TV detail rows are capped', async () => {
+test('all faena rows and exceptions are reachable without a TV height cap', async () => {
+ const unresolved=Array.from({length:14},(_,index)=>row(`unresolved-${index}`,'s0',{canonical_asset_id:null}));
+ const result=summarizeAvailabilityReview(sources,[...complete,...unresolved],today);
+ assert.equal(result.exceptions.length,14);
+ assert.equal(result.exceptionCount,14);
  const ui=await readFile(new URL('../components/maintenance/control-tower-screen.tsx',import.meta.url),'utf8');
  assert.match(ui, /<DataTable essential headers=/);
- assert.match(ui, /essential \? "tower-review-row" : "tower-detail-row"/);
- assert.match(ui, /tower-fleet-context \{ display: none; \}/);
+ assert.match(ui, /review\.exceptions\.map/);
+ assert.match(ui, /overflow-y-auto/);
+ assert.doesNotMatch(ui, /tower-detail-row:nth-child/);
  assert.match(ui, /sites\.slice\(0, 8\)/);
 });

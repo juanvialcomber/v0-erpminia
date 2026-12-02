@@ -9,7 +9,7 @@ export type ReviewRow = {
   source_payload: { location_review_required?: boolean | string } | null;
 };
 export type ReviewMine = {
-  mine: string; sourceDate: string | null; sourceCount: number;
+  mine: string; sourceDate: string | null; latestReportDate: string | null; sourceCount: number;
   state: 'no_source' | 'source_conflict' | 'empty' | 'approved' | 'review_required';
   reported: number | null; matched: number | null; identityPending: number | null; locationPending: number | null;
   missingBase: number | null; reviewPending: number | null; reportedAvailable: number | null; reportedUnavailable: number | null;

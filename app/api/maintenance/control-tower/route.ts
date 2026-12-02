@@ -242,18 +242,21 @@ export async function GET(request: NextRequest) {
         .or('status.eq.review_required,and(status.eq.official_source,is_current.eq.true)')
         .limit(500);
       if (!reviewSourcesResult.error && reviewSourcesResult.count === reviewSourcesResult.data?.length) {
-        const { sources } = selectReviewCutoff((reviewSourcesResult.data || []) as ReviewSource[], reviewToday);
-        if (!sources.length) {
-          availabilityReview = summarizeAvailabilityReview([], [], reviewToday);
+        const reviewSources = (reviewSourcesResult.data || []) as ReviewSource[];
+        const { sources: cutoffSources } = selectReviewCutoff(reviewSources, reviewToday);
+        if (!cutoffSources.length) {
+          availabilityReview = summarizeAvailabilityReview(reviewSources, [], reviewToday);
         } else {
           const reviewRowsResult = await context.supabase
             .from('maintenance_reported_availability_rows')
             .select('id,source_id,evidence_role,canonical_asset_id,raw_asset_name,normalized_state,reconciliation_status,availability_classification,validation_status,source_payload', { count: 'exact' })
             .eq('organization_id', context.organizationId)
-            .in('source_id', sources.map(source => source.id))
+            .in('source_id', cutoffSources.map(source => source.id))
+            .order('source_sheet')
+            .order('source_row')
             .limit(750);
           if (!reviewRowsResult.error && reviewRowsResult.count === reviewRowsResult.data?.length) {
-            availabilityReview = summarizeAvailabilityReview(sources, (reviewRowsResult.data || []) as ReviewRow[], reviewToday);
+            availabilityReview = summarizeAvailabilityReview(reviewSources, (reviewRowsResult.data || []) as ReviewRow[], reviewToday);
           }
         }
       }

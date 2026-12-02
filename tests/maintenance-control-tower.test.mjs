@@ -202,7 +202,7 @@ test('preventive slide separates hour and kilometer bases and reports active sch
 
 test('fleet slide separates current state from reported availability by mine', () => {
   assert.match(page, /Control general de flota/);
-  assert.match(page, /Estado actual por mina \+ disponibilidad reportada sólo donde existe denominador trazable/);
+  assert.match(page, /Reportes por faena y estado actual de los equipos/);
   assert.match(page, /site\.unknown/);
   assert.match(page, /Sin % derivado de este snapshot/);
   assert.doesNotMatch(page, /site\.operational \+ site\.stopped/);
