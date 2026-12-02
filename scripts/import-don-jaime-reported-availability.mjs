@@ -288,6 +288,24 @@ async function main() {
   await client.connect();
   try {
     await client.query('begin');
+    // The reviewer uses the same tenant lock before locking the source and observation.
+    await client.query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('motil:reported-availability:' || $1::uuid::text, 0))", [args.organizationId]);
+    // Replaying the same bytes must never reset an approved identity or re-promote an archived report.
+    // Leave metadata corrections to explicit review rather than silently rewriting this evidence.
+    const preserved = await client.query(
+      `select s.id from public.maintenance_reported_availability_sources s
+         where s.organization_id=$1 and s.source_sha256=$2 and s.source_sheet=$3
+           and exists (select 1 from public.maintenance_reported_availability_rows r
+             where r.source_id=s.id and r.organization_id=s.organization_id
+               and r.reconciliation_method='manual_identity_v1')`,
+      [args.organizationId, sourceSha, parsed.sheetName],
+    );
+    if (preserved.rowCount > 0) {
+      await client.query('commit');
+      console.log(JSON.stringify({ ...dryRun, committed: false, preservedManualDecision: true,
+        sourceId: preserved.rows[0].id, reviewRequired: 'El reporte ya contiene una identidad confirmada.' }, null, 2));
+      return;
+    }
     const maps = await crosswalk(client, args.organizationId, args.mine);
     const manifestResult = await client.query(
       `select id,gmail_message_id,email_sent_at,email_sender,filename,source_cutoff_date,source_profile

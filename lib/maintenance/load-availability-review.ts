@@ -44,10 +44,10 @@ export async function loadAvailabilityReview(
     return { review: summarizeAvailabilityReview([], [], today), availableCutoffs };
   }
 
-  const rowColumns = 'id,source_id,evidence_role,canonical_asset_id,raw_asset_name,normalized_state,reconciliation_status,availability_classification,validation_status,source_payload';
+  const rowColumns = 'id,source_id,evidence_role,canonical_asset_id,raw_asset_name,normalized_state,reconciliation_status,availability_classification,validation_status,source_payload,reconciliation_method';
   const rowResult = await supabase
     .from('maintenance_reported_availability_rows')
-    .select(includeEvidence ? `${rowColumns},source_sheet,source_row` : rowColumns, { count: 'exact' })
+    .select(includeEvidence ? `${rowColumns},source_sheet,source_row,row_hash,updated_at` : rowColumns, { count: 'exact' })
     .eq('organization_id', organizationId)
     .in('source_id', selected.map(source => source.id))
     .order('source_sheet')
