@@ -90,13 +90,11 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
     setError('');
     try {
       const searchQuery = parseAvailabilityCandidateQuery(query);
-    if (!searchQuery) {
-      setError('Búsqueda de candidato inválida. Vuelve a buscar antes de confirmar.');
-      busy.current = false;
-      setSaving(false);
-      return;
-    }
-    const decision = { ...target, assetId: selected, searchQuery, reason: reason.trim() };
+      if (!searchQuery) {
+        setError('Búsqueda de candidato inválida. Vuelve a buscar antes de confirmar.');
+        return;
+      }
+      const decision = { ...target, assetId: selected, searchQuery, reason: reason.trim() };
       const key = JSON.stringify(decision);
       const requestId = pending.current?.key === key ? pending.current.requestId : crypto.randomUUID();
       pending.current = { key, requestId };
