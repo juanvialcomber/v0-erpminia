@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getOrganizationContext } from '@/lib/api/organization-context';
-import { AVAILABILITY_CANDIDATE_LIMIT, availabilityCandidateFilter } from '@/lib/maintenance/availability-candidate-search.mjs';
+import { AVAILABILITY_CANDIDATE_LIMIT, availabilityCandidateFilter, availabilityCandidateMatchFields, parseAvailabilityCandidateQuery } from '@/lib/maintenance/availability-candidate-search.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +13,8 @@ export async function GET(request: NextRequest) {
   if (access.organizationId !== context.organizationId) {
     return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
   }
-  const filter = availabilityCandidateFilter(request.nextUrl.searchParams.get('q'));
+  const query = request.nextUrl.searchParams.get('q');
+  const filter = availabilityCandidateFilter(query);
   if (!filter) {
     return NextResponse.json({ error: 'Ingresa entre 2 y 80 caracteres: letras, números, espacios o guiones.' }, { status: 400 });
   }
@@ -29,7 +30,10 @@ export async function GET(request: NextRequest) {
       .limit(AVAILABILITY_CANDIDATE_LIMIT + 1);
     if (error || !Array.isArray(data)) throw new Error('candidate lookup unavailable');
     return NextResponse.json({
-      candidates: data.slice(0, AVAILABILITY_CANDIDATE_LIMIT),
+      candidates: data.slice(0, AVAILABILITY_CANDIDATE_LIMIT).map(candidate => ({
+        ...candidate,
+        matches: availabilityCandidateMatchFields(query, candidate),
+      })),
       truncated: data.length > AVAILABILITY_CANDIDATE_LIMIT,
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
