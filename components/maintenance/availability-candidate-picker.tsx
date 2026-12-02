@@ -12,6 +12,7 @@ type Candidate = {
   location: string | null;
   asset_type: string | null;
   validation_status: string | null;
+  matches: Array<{ field: string; terms: string[] }>;
 };
 type SearchResult = { candidates: Candidate[]; truncated: boolean };
 type Target = { rowId: string; sourceId: string; rowHash: string; revision: string };
@@ -119,6 +120,9 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
                 <span className="min-w-0 break-words">
                   <span className="block font-medium">{candidate.name || 'Equipo sin nombre'} · {candidate.asset_code || 'Sin código'}</span>
                   <span className="block text-xs text-muted-foreground">{[candidate.license_plate, candidate.location || 'Sin ubicación', candidate.asset_type, candidate.validation_status].filter(Boolean).join(' · ')}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Coincidió en: {candidate.matches.map(match => `${match.field}: ${match.terms.join(', ')}`).join(' · ')}
+                  </span>
                 </span>
               </label>
             ))}
