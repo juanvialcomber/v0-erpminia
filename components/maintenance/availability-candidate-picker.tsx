@@ -18,6 +18,35 @@ type SearchResult = { candidates: Candidate[]; truncated: boolean };
 type Target = { rowId: string; sourceId: string; rowHash: string; revision: string };
 type Props = { reportedName: string; mine: string; target?: Target; canConfirmIdentity?: boolean; evidence?: ReactNode; onDecision?: (message: string) => void };
 
+function HighlightedText({ value, field, matches }: { value: string; field: string; matches: Candidate['matches'] }) {
+  const terms = [...new Set(matches.filter(match => match.field === field).flatMap(match => match.terms))]
+    .sort((left, right) => right.length - left.length);
+  if (terms.length === 0) return value;
+
+  const matcher = new RegExp(terms.join('|'), 'giu');
+  const nodes: ReactNode[] = [];
+  let cursor = 0;
+  let index = 0;
+
+  for (const result of value.matchAll(matcher)) {
+    const text = result[0];
+    const start = result.index ?? cursor;
+    nodes.push(value.slice(cursor, start));
+    nodes.push(
+      <mark key={field + index} className="rounded bg-amber-200 px-0.5 text-foreground dark:bg-amber-900">
+        {text}
+      </mark>,
+    );
+    cursor = start + text.length;
+    index += 1;
+  }
+
+  if (index === 0) return value;
+  nodes.push(value.slice(cursor));
+  return <>{nodes}</>;
+}
+
+
 export function AvailabilityCandidatePicker({ reportedName, mine, target, canConfirmIdentity = false, evidence, onDecision }: Props) {
   const group = useId();
   const [query, setQuery] = useState(reportedName);
@@ -118,8 +147,17 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
               <label key={candidate.id} className="flex min-h-11 cursor-pointer items-start gap-3 py-3">
                 <input type="radio" name={group} checked={selected === candidate.id} onChange={() => setSelected(candidate.id)} className="mt-1" />
                 <span className="min-w-0 break-words">
-                  <span className="block font-medium">{candidate.name || 'Equipo sin nombre'} · {candidate.asset_code || 'Sin código'}</span>
-                  <span className="block text-xs text-muted-foreground">{[candidate.license_plate, candidate.location || 'Sin ubicación', candidate.asset_type, candidate.validation_status].filter(Boolean).join(' · ')}</span>
+                  <span className="block font-medium">
+                    <HighlightedText value={candidate.name || 'Equipo sin nombre'} field="Nombre" matches={candidate.matches} />
+                    {' · '}
+                    <HighlightedText value={candidate.asset_code || 'Sin código'} field="Código" matches={candidate.matches} />
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {candidate.license_plate && <><HighlightedText value={candidate.license_plate} field="Patente" matches={candidate.matches} /> · </>}
+                    {candidate.location || 'Sin ubicación'}
+                    {candidate.asset_type && <> · {candidate.asset_type}</>}
+                    {candidate.validation_status && <> · {candidate.validation_status}</>}
+                  </span>
                   <span className="block text-xs text-muted-foreground">
                     Coincidió en: {candidate.matches.map(match => `${match.field}: ${match.terms.join(', ')}`).join(' · ')}
                   </span>
