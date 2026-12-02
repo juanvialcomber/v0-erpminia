@@ -26,7 +26,8 @@ export function authorize({ event, repo, ref, sha, currentMain, runAttempt, stag
   check(event === 'workflow_dispatch' && repo === REPO && ref === 'refs/heads/main', 'Only manual runs from canonical main');
   check(shaPattern.test(sha) && sha === currentMain && sha === authorizedSha, 'Missing or stale administrator authorization for exact SHA');
   check(runAttempt === '1' && ['preflight','postcheck'].includes(stage), 'New dispatch required for each live stage');
-  check(environment?.name === ENVIRONMENT, 'Protected environment not verified');
+  check(environment?.name === ENVIRONMENT && environment.can_admins_bypass === false,
+    'Protected environment and disabled administrative bypass required');
   const rule = environment.protection_rules?.find(x => x.type === 'required_reviewers');
   const reviewers = rule?.reviewers?.filter(x => x.type === 'User').map(x => x.reviewer?.login?.toLowerCase()).filter(Boolean) ?? [];
   check(rule?.prevent_self_review === true && reviewers.length > 0, 'Independent named reviewers required');
@@ -73,7 +74,7 @@ export function catalogSql(stage, version) {
   if (stage === 'postcheck') check(versionPattern.test(version), 'Invalid migration version');
   const history = stage === 'postcheck' ? "(select exists(select 1 from supabase_migrations.schema_migrations where version='" + version + "'))" : 'null';
   return "begin read only;\n" +
-    "with ids as (select to_regclass('public.maintenance_reported_availability_sources') s,to_regclass('public.maintenance_reported_availability_rows') r,to_regclass('public.maintenance_availability_identity_decisions') a,to_regclass('canonical.assets') c,to_regclass('public.canonical_assets_current') v,to_regprocedure('public.reconcile_reported_availability_identity_v1(uuid,uuid,uuid,uuid,uuid,text,timestamptz,uuid,text)') f),\n" +
+    "with ids as (select to_regclass('public.maintenance_reported_availability_sources') s,to_regclass('public.maintenance_reported_availability_rows') r,to_regclass('public.maintenance_availability_identity_decisions') a,to_regclass('canonical.assets') c,to_regclass('public.canonical_assets_current') v,to_regprocedure('public.reconcile_reported_availability_identity_v1(uuid,uuid,uuid,uuid,uuid,text,timestamptz,uuid,text,jsonb)') f),\n" +
     "checks as (select *, (select not rolsuper and not rolbypassrls and not rolcreaterole and not rolcreatedb and not rolreplication from pg_roles where rolname=current_user) and not pg_has_role(current_user,'service_role','MEMBER') and not pg_has_role(current_user,'postgres','MEMBER') audit_role_limited,\n" +
     "coalesce((select bool_and(relrowsecurity) from pg_class where oid in (s,r) having count(*)=2),false) source_rls,\n" +
     "case when s is not null and r is not null and c is not null and v is not null then has_schema_privilege('service_role','canonical','USAGE') and has_table_privilege('service_role',s,'SELECT') and has_table_privilege('service_role',s,'UPDATE') and has_table_privilege('service_role',r,'SELECT') and has_table_privilege('service_role',r,'UPDATE') and has_table_privilege('service_role',c,'SELECT') and has_table_privilege('service_role',c,'UPDATE') and has_table_privilege('service_role',v,'SELECT') else false end service_prerequisites,\n" +
