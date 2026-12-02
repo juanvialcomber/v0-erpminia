@@ -11,7 +11,7 @@ import {
   AVAILABILITY_EXCEPTION_LABELS,
   REVIEW_MINES,
 } from '@/lib/maintenance/reported-availability-review.mjs';
-import type { ReviewEvidence, ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
+import type { IdentityDecisionReceipt, ReviewEvidence, ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 
 type WorklistData = { review: ReviewSummary; availableCutoffs: string[]; canConfirmIdentity?: boolean };
 
@@ -50,6 +50,54 @@ function EvidenceReferences({ evidence }: { evidence: ReviewEvidence[] }) {
           </p>
         </div>
       )) : <p className="text-muted-foreground">Sin respaldo registrado.</p>}
+    </div>
+  );
+}
+
+function CopyDecisionReceiptButton({ receipt, mine, assetName, evidence }: {
+  receipt: IdentityDecisionReceipt;
+  mine: string;
+  assetName: string;
+  evidence: ReviewEvidence[];
+}) {
+  const [status, setStatus] = useState('');
+
+  async function copyReceipt() {
+    const lines = [
+      'MOTIL — Comprobante de identidad',
+      'ID de decisión: ' + receipt.id,
+      'Faena: ' + mine,
+      'Equipo reportado: ' + assetName,
+      'Confirmó: ' + receipt.actorName,
+      'Fecha: ' + dateTime.format(new Date(receipt.decidedAt)),
+      'Motivo registrado:',
+      receipt.reason,
+      'Coincidencias:',
+      ...receipt.matchedFields.map(match =>
+        '- ' + match.field + ': "' + match.value.replace(/\\s+/gu, ' ').trim()
+          + '" | términos: ' + match.terms.join(', ')),
+      'Respaldo:',
+      ...(evidence.length ? evidence.flatMap(source => [
+        '- ' + [source.file, source.sheet, source.row === null ? null : 'fila ' + number.format(source.row)]
+          .filter(Boolean).join(' · '),
+        source.messageUrl ? '  ' + source.messageUrl : '  Enlace original no disponible',
+      ]) : ['- Sin respaldo registrado.']),
+    ];
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\\n'));
+      setStatus('Comprobante copiado.');
+    } catch {
+      setStatus('No se pudo copiar el comprobante.');
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-2">
+      <Button type="button" size="sm" variant="outline" onClick={() => void copyReceipt()}>
+        Copiar comprobante
+      </Button>
+      {status && <span role="status" className="text-xs text-muted-foreground">{status}</span>}
     </div>
   );
 }
@@ -191,6 +239,8 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                               <li key={match.field + index}>{match.field}: “{match.value}” · términos: {match.terms.join(', ')}</li>
                             ))}
                           </ul>
+                          <CopyDecisionReceiptButton receipt={receipt} mine={item.mine}
+                            assetName={item.assetName} evidence={evidence} />
                         </div>
                       </details>
                     )}
