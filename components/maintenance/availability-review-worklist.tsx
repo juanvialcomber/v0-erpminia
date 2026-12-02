@@ -6,6 +6,7 @@ import useSWR from 'swr';
 import { ArrowLeft, Monitor } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatePanel } from '@/components/ui/state-panel';
+import { AvailabilityCandidatePicker } from '@/components/maintenance/availability-candidate-picker';
 import {
   AVAILABILITY_EXCEPTION_LABELS,
   REVIEW_MINES,
@@ -141,10 +142,15 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                 </thead>
                 <tbody className="divide-y">
                   {matches.map((item, index) => (
-                    <tr key={index} className="bg-card align-top">
+                    <tr key={JSON.stringify([review.cutoff, item.mine, item.assetName, item.reason, item.evidence, index])} className="bg-card align-top">
                       <td className="px-4 py-3">{item.mine}</td>
                       <th scope="row" className="px-4 py-3 font-medium [overflow-wrap:anywhere]">{item.assetName}</th>
-                      <td className="px-4 py-3">{AVAILABILITY_EXCEPTION_LABELS[item.reason]}</td>
+                      <td className="px-4 py-3">
+                        {AVAILABILITY_EXCEPTION_LABELS[item.reason]}
+                        {['identity', 'duplicate_identity', 'location'].includes(item.reason) && (
+                          <AvailabilityCandidatePicker reportedName={item.assetName} mine={item.mine} />
+                        )}
+                      </td>
                       <td className="max-w-md space-y-2 px-4 py-3 [overflow-wrap:anywhere]">
                         {item.evidence?.length ? item.evidence.map((source, sourceIndex) => (
                           <div key={sourceIndex}>
