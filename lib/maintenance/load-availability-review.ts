@@ -12,6 +12,8 @@ import type { IdentityDecisionReceipt, IdentityMatchField } from './reported-ava
 type IdentityDecisionRecord = {
   id: string;
   row_id: string;
+  actor_id: string;
+  reason: string;
   matched_fields: IdentityMatchField[];
   decided_at: string;
 };
@@ -71,7 +73,7 @@ export async function loadAvailabilityReview(
   if (process.env.MOTIL_AVAILABILITY_RECONCILIATION_ENABLED === 'true') {
     const decisionResult = await supabase
       .from('maintenance_availability_identity_decisions')
-      .select('id,row_id,matched_fields,decided_at', { count: 'exact' })
+      .select('id,row_id,actor_id,reason,matched_fields,decided_at', { count: 'exact' })
       .eq('organization_id', organizationId)
       .in('source_id', selected.map(source => source.id))
       .order('decided_at', { ascending: false })
@@ -81,9 +83,26 @@ export async function loadAvailabilityReview(
     if (decisionResult.error || decisionResult.count !== decisionResult.data?.length) {
       return { review: unavailableReview(), availableCutoffs };
     }
+    const actorIds = [...new Set((decisionResult.data ?? []).map(decision => decision.actor_id))];
+    const actorNames = new Map<string, string>();
+    if (actorIds.length) {
+      const profileResult = await supabase
+        .from('profiles')
+        .select('id,full_name,first_name,last_name')
+        .in('id', actorIds);
+      if (!profileResult.error) {
+        for (const profile of profileResult.data ?? []) {
+          const name = [profile.full_name, profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
+          actorNames.set(profile.id, name || profile.id);
+        }
+      }
+    }
     for (const decision of decisionResult.data ?? []) {
       decisionReceipts.set(decision.row_id, {
         id: decision.id,
+        actorId: decision.actor_id,
+        actorName: actorNames.get(decision.actor_id) ?? decision.actor_id,
+        reason: decision.reason,
         matchedFields: decision.matched_fields,
         decidedAt: decision.decided_at,
       });
