@@ -77,6 +77,43 @@ function formatDecisionReceipt(receipt: IdentityDecisionReceipt, mine: string, a
   ].join('\n');
 }
 
+function csvCell(value: string) {
+  // Spreadsheet apps interpret cells starting with these characters as formulas.
+  const safe = /^[\s]*[=+\-@]/u.test(value) ? "'" + value : value;
+  return '"' + safe.replace(/"/gu, '""') + '"';
+}
+
+function formatReceiptsCsv(review: ReviewSummary) {
+  const headers = [
+    'ID de decisión', 'Corte', 'Faena', 'Equipo reportado', 'Confirmó',
+    'Fecha de decisión (Chile)', 'Motivo registrado', 'Campos y valores coincidentes',
+    'Archivos y filas de origen', 'Enlaces a reportes originales',
+  ];
+  const rows = review.exceptions.flatMap(item => {
+    const receipt = item.decisionReceipt;
+    if (!receipt) return [];
+    const sources = item.evidence ?? [];
+    return [[
+      receipt.id,
+      review.cutoff,
+      item.mine,
+      item.assetName,
+      receipt.actorName,
+      dateTime.format(new Date(receipt.decidedAt)),
+      receipt.reason,
+      receipt.matchedFields.map(match =>
+        match.field + ': "' + match.value + '" | términos: ' + match.terms.join(', ')).join('\n'),
+      sources.map(source => [
+        source.file,
+        source.sheet,
+        source.row === null ? null : 'fila ' + number.format(source.row),
+      ].filter(Boolean).join(' · ')).join('\n'),
+      sources.map(source => source.messageUrl ?? '').filter(Boolean).join('\n'),
+    ]];
+  });
+  return '\uFEFF' + [headers, ...rows].map(row => row.map(csvCell).join(';')).join('\r\n');
+}
+
 function DecisionReceiptActions({ receipt, mine, assetName, evidence }: {
   receipt: IdentityDecisionReceipt;
   mine: string;
@@ -157,6 +194,28 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
     && (!query || [item.assetName, ...(item.evidence ?? []).map(source => source.file)]
       .some(value => value.toLocaleLowerCase('es-CL').includes(query))),
   );
+  const receiptCount = review?.exceptions.filter(item => item.decisionReceipt).length ?? 0;
+
+  function downloadReceiptsCsv() {
+    if (!review || !receiptCount) return;
+    try {
+      const url = URL.createObjectURL(new Blob([formatReceiptsCsv(review)], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'motil-comprobantes-' + review.cutoff.replace(/[^0-9-]/gu, '_') + '.csv';
+      document.body.appendChild(link);
+      try {
+        link.click();
+        setDecisionNotice(number.format(receiptCount) + ' comprobantes descargados del corte ' + formatCutoff(review.cutoff) + '.');
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      }
+    } catch {
+      setDecisionNotice('No se pudo descargar el CSV de comprobantes.');
+    }
+  }
+
   const dates = data?.availableCutoffs ?? [];
   const missingMines = review?.mines.filter(item => item.state === 'no_source') ?? [];
 
@@ -228,9 +287,14 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
         <section className="space-y-3" aria-label="Resultados de la revisión">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-lg font-semibold">Corte del {formatCutoff(review.cutoff)}</h2>
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {number.format(matches.length)} de {number.format(review.exceptionCount ?? 0)} excepciones
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {number.format(matches.length)} de {number.format(review.exceptionCount ?? 0)} excepciones
+              </p>
+              <Button type="button" size="sm" variant="outline" disabled={!receiptCount} onClick={downloadReceiptsCsv}>
+                Descargar comprobantes CSV ({number.format(receiptCount)})
+              </Button>
+            </div>
           </div>
           {missingMines.length > 0 && (
             <p className="rounded-md border bg-muted/40 px-4 py-3 text-sm">
