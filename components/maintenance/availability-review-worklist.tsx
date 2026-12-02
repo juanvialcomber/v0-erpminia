@@ -183,7 +183,9 @@ export function AvailabilityReviewWorklist({ initialCutoff }: { initialCutoff: s
                       <details className="min-w-0 pt-1">
                         <summary className="cursor-pointer py-2 text-sm font-medium text-primary">Ver comprobante de identidad</summary>
                         <div className="space-y-1 pb-2 text-sm text-muted-foreground">
-                          <p>Registrado {dateTime.format(new Date(receipt.decidedAt))}</p>
+                          <p>Confirmó: {receipt.actorName}</p>
+                          <p>Motivo registrado: {receipt.reason}</p>
+                          <p>Fecha: {dateTime.format(new Date(receipt.decidedAt))}</p>
                           <ul className="list-inside list-disc">
                             {receipt.matchedFields.map((match, index) => (
                               <li key={match.field + index}>{match.field}: “{match.value}” · términos: {match.terms.join(', ')}</li>
