@@ -12,7 +12,7 @@ type Candidate = {
   location: string | null;
   asset_type: string | null;
   validation_status: string | null;
-  matches: Array<{ field: string; terms: string[] }>;
+  matches: Array<{ field: string; value: string; terms: string[] }>;
 };
 type SearchResult = { candidates: Candidate[]; truncated: boolean };
 type Target = { rowId: string; sourceId: string; rowHash: string; revision: string };
@@ -113,14 +113,15 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
       const matchedFields = data?.receipt?.matchedFields;
       const validMatches = Array.isArray(matchedFields) && matchedFields.length > 0
         && matchedFields.every(match => ['Código', 'Nombre', 'Patente'].includes(match?.field)
+          && typeof match?.value === 'string' && match.value.length > 0
           && Array.isArray(match?.terms) && match.terms.length > 0
           && match.terms.every((term: unknown) => typeof term === 'string' && term.length > 0));
       if (!response.ok || typeof data?.receipt?.decisionId !== 'string' || !validMatches) {
         throw new Error(typeof data?.error === 'string' ? data.error : 'No se pudo comprobar el comprobante. Reintenta sin cambiar la selección.');
       }
       setFinished(true);
-      const matchSummary = matchedFields.map((match: { field: string; terms: string[] }) =>
-        `${match.field}: ${match.terms.join(', ')}`).join(' · ');
+      const matchSummary = matchedFields.map((match: { field: string; value: string; terms: string[] }) =>
+        `${match.field}: “${match.value}” (términos: ${match.terms.join(', ')})`).join(' · ');
       onDecision?.(`Identidad confirmada. Comprobante: coincidió en ${matchSummary}. El estado y la ubicación siguen sujetos a revisión.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo comprobar la decisión. Reintenta la misma solicitud.');
@@ -171,7 +172,7 @@ export function AvailabilityCandidatePicker({ reportedName, mine, target, canCon
                     {candidate.validation_status && <> · {candidate.validation_status}</>}
                   </span>
                   <span className="block text-xs text-muted-foreground">
-                    Coincidió en: {candidate.matches.map(match => `${match.field}: ${match.terms.join(', ')}`).join(' · ')}
+                    Coincidió en: {candidate.matches.map(match => `${match.field}: “${match.value}” · ${match.terms.join(', ')}`).join(' · ')}
                   </span>
                 </span>
               </label>
