@@ -22,10 +22,11 @@ type ProductionItem = {
 
 const items: ProductionItem[] = [
   { href: '/dashboard/produccion', label: 'Resumen', lane: 'flow', step: 1, moduleKey: 'prod_operaciones' },
-  { href: '/dashboard/produccion/inteligencia', label: 'Mina / Sector', lane: 'flow', step: 2, moduleKey: 'prod_operaciones' },
-  { href: '/dashboard/produccion/sondaje', label: 'Perforación', lane: 'flow', step: 3, anyModuleKeys: ['prod_sondaje_exploracion', 'prod_sondaje_produccion'] },
-  { href: '/dashboard/produccion/transporte-mineral', label: 'Transporte', lane: 'flow', step: 4, moduleKey: 'prod_operaciones' },
-  { href: '/dashboard/produccion/planta-metalurgia', label: 'Planta / Metalurgia', lane: 'flow', step: 5, moduleKey: 'prod_operaciones' },
+  { href: '/dashboard/produccion/minas', label: 'Producción diaria', lane: 'flow', step: 2, moduleKey: 'prod_operaciones' },
+  { href: '/dashboard/produccion/inteligencia', label: 'Mina / Sector', lane: 'flow', step: 3, moduleKey: 'prod_operaciones' },
+  { href: '/dashboard/produccion/sondaje', label: 'Perforación', lane: 'flow', step: 4, anyModuleKeys: ['prod_sondaje_exploracion', 'prod_sondaje_produccion'] },
+  { href: '/dashboard/produccion/transporte-mineral', label: 'Transporte', lane: 'flow', step: 5, moduleKey: 'prod_operaciones' },
+  { href: '/dashboard/produccion/planta-metalurgia', label: 'Planta / Metalurgia', lane: 'flow', step: 6, moduleKey: 'prod_operaciones' },
   { href: '/dashboard/produccion/geologia', label: 'Geología', lane: 'technical', moduleKey: 'prod_geologia' },
   { href: '/dashboard/produccion/topografia', label: 'Topografía', lane: 'technical', moduleKey: 'prod_topografia' },
   { href: '/dashboard/produccion/quimica', label: 'Química', lane: 'technical', moduleKey: 'prod_quimica' },
