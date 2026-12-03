@@ -8,7 +8,7 @@ const ts = require('typescript');
 const uid = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
 import { parseAvailabilityCandidateQuery, availabilityCandidateMatchFields } from '../lib/maintenance/availability-candidate-search.mjs';
 const payload = {requestId:uid(1),rowId:uid(2),sourceId:uid(3),rowHash:'hash',revision:'2026-12-02T00:00:00.123456+00:00',assetId:uid(4),searchQuery:'Equipo A',reason:'Identidad respaldada por patente.'};
-const receipt = {decisionId:uid(5),rowId:uid(2),sourceId:uid(3),assetId:uid(4),decidedAt:'2026-12-02T00:00:00Z',replayed:false};
+const receipt = {decisionId:uid(5),rowId:uid(2),sourceId:uid(3),assetId:uid(4),decidedAt:'2026-12-02T00:00:00Z',replayed:false,matchedFields:[{field:'Nombre',value:'Equipo A',terms:['Equipo','A']}]};
 async function harness({level='ED',contextOk=true,accessOrg=uid(10),contextOrg=uid(10),user=uid(11),contextUser=uid(11),enabled=true,rpcError=null,refreshFails=false}={}) {
   const path = new URL('../app/api/maintenance/availability/review/reconcile/route.ts',import.meta.url);
   const code = ts.transpileModule(await readFile(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
