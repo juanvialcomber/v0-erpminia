@@ -88,6 +88,6 @@ begin
  insert into public.production_mineral_closure_review_events(organization_id,source_document_id,source_revision,closure_date,case_kind,previous_event_id,state,actor_id,actor_name,note,evidence_reference)
  values(p_org,p_document,p_revision,p_date,p_kind,p_previous,next_state,p_actor,actor_name_value,btrim(p_note),btrim(p_reference)) returning * into receipt;
  return to_jsonb(receipt);
-end; $;
+end; $$;
 revoke all on function public.record_minas_closure_review(uuid,uuid,uuid,text,date,text,text,uuid,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.record_minas_closure_review(uuid,uuid,uuid,text,date,text,text,uuid,text,text) to service_role;
