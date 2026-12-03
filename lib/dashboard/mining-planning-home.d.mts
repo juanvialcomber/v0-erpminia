@@ -4,7 +4,7 @@ type BalanceStatus = 'source_balanced'|'difference'|'pending_evidence';
 type ProgramState = 'received'|'approved'|'missing'|'conflict'|'unavailable';
 export type DailyClosureData = {
   selectedDate:string|null; sourceCutoff:string|null; planDate:string;
-  history?:Array<{date:string;status:BalanceStatus;adjustment:number|null;needsReview:boolean}>;
+  history?:Array<{date:string;status:BalanceStatus;adjustment:number|null;needsReview:boolean;workflowPending?:boolean;workflowState?:'pending'|'submitted'|'returned'|'acknowledged'|null}>;
   balance?:{status:BalanceStatus;closingReported:number|null;independentReceiptVerified?:boolean};
   monthlySummary?:{status:'reported'|'missing'|'conflict'|'unavailable';cutoff:string|null;
     rows?:Array<{key:string;actual:Metric|null;expected:Metric|null;gap:number|null;compliance:number|null}>};

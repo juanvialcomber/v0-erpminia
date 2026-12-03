@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { MinasClosureReview } from '@/components/production/minas-closure-review';
+import type { ClosureReview, ClosureReviewState } from '@/lib/production/minas-closure-review.mjs';
 import { DocumentedProgramSummary } from '@/components/production/documented-program';
 import type { DocumentedProgram } from '@/lib/production/documented-program';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -14,11 +16,12 @@ type Source = { file: string; sha256: string; sheet: string | null; row: number 
 type Program = { code: string; periodStart: string; periodEnd: string; monthlyMineTons: number | null; approvedBy: string | null; sourceReference: string | null; source: { file: string } | null };
 type Mine = { key: string; name: string; extraction: { dailyTons: number | null; source: Source | null }; program: Program | null };
 type BalanceStatus = 'source_balanced' | 'difference' | 'pending_evidence';
-type Day = { date: string; peumoTons: number | null; donJaimeTons: number | null; closingTons: number | null; status: BalanceStatus; adjustment: number | null; needsReview: boolean };
+type Day = { date: string; peumoTons: number | null; donJaimeTons: number | null; closingTons: number | null; status: BalanceStatus; adjustment: number | null; needsReview: boolean; workflowPending?:boolean; workflowState?:ClosureReviewState|null };
 type Metric = { amount: number; unit:string; sheet: string | null; row: number | null };
 type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: Metric | null; target: Metric | null; gap: number | null; compliance: number | null };
 type DailyResponse = {
   receivedProgram?:DocumentedProgram;
+  review?:ClosureReview|null;
   selectedDate: string | null; availableDates: string[]; sourceCutoff: string | null; planDate: string;
   mines: Mine[]; planConflict: boolean; history: Day[];
   monthlySummary: { status: 'reported' | 'missing' | 'conflict' | 'unavailable'; cutoff: string | null; sourceFile: string | null; rows: MonthlyRow[] };
@@ -87,7 +90,7 @@ export default function ProduccionDiariaMinasPage() {
   const dates = data?.availableDates ?? [];
   const index = data?.selectedDate ? dates.indexOf(data.selectedDate) : -1;
   const selected = history.find(day => day.date === data?.selectedDate);
-  const pending = history.filter(day => day.needsReview);
+  const pending = history.filter(day => day.workflowPending ?? day.needsReview);
   const nextPending = pending.find(day => day.date !== data?.selectedDate) ?? pending[0];
   const balance = data?.balance;
   const changingDay = Boolean(data && selectedDate && data.selectedDate !== selectedDate && isValidating);
@@ -131,11 +134,11 @@ export default function ProduccionDiariaMinasPage() {
                 {selected?.needsReview || balance.status!=='source_balanced' || balance.continuity?.requiresReview?<AlertTriangle className="size-4 shrink-0" aria-hidden="true"/>:<CheckCircle2 className="size-4 shrink-0" aria-hidden="true"/>}
                 {status?.label}
               </div>
-              <p className="mt-2 text-sm text-muted-foreground">{pending.length ? pending.length+' de '+history.length+' días requieren revisión de diferencias o información.' : 'No se detectaron diferencias aritméticas en los días con información.'}</p>
+              <p className="mt-2 text-sm text-muted-foreground">{pending.length ? pending.length+' de '+history.length+' días requieren revisión de diferencias o información.' : 'No hay revisiones pendientes; las cifras y salvedades de origen se conservan.'}</p>
               <p className="mt-1 text-xs text-muted-foreground">La recepción física requiere respaldo independiente del transporte informado.</p>
             </div>
-            <Button className="min-h-11 w-full shrink-0 sm:w-auto" onClick={selected?.needsReview?showEvidence:nextPending?()=>chooseDate(nextPending.date):showEvidence}>
-              {selected?.needsReview?'Revisar respaldo del día':nextPending?'Revisar día pendiente':'Ver respaldo del cierre'}<ArrowRight className="ml-2 size-4" aria-hidden="true"/>
+            <Button className="min-h-11 w-full shrink-0 sm:w-auto" onClick={(selected?.workflowPending ?? selected?.needsReview)?showEvidence:nextPending?()=>chooseDate(nextPending.date):showEvidence}>
+              {(selected?.workflowPending ?? selected?.needsReview)?'Revisar respaldo del día':nextPending?'Revisar día pendiente':'Ver respaldo del cierre'}<ArrowRight className="ml-2 size-4" aria-hidden="true"/>
             </Button>
           </div>
           <section aria-label="Flujo de mineral" className="overflow-hidden border-y">
@@ -175,10 +178,11 @@ export default function ProduccionDiariaMinasPage() {
             </section>
             <section aria-labelledby="pending-heading" className="min-w-0">
               <h2 id="pending-heading" className="text-base font-semibold">Días por revisar</h2>
-              {pending.length ? <ul className="mt-2 divide-y">{pending.slice(-3).reverse().map(day=><li key={day.date}><button type="button" onClick={()=>chooseDate(day.date)} className="flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="min-w-0"><span className="block font-medium">{dayLabel(day.date,true)}</span><span className={cn('block text-xs',dayStatus(day).tone)}>{dayStatus(day).label}</span></span><ChevronRight className="size-4 shrink-0" aria-hidden="true"/></button></li>)}</ul>:<p className="mt-3 text-sm text-muted-foreground">No hay diferencias de planilla pendientes en los días disponibles. Esto no constituye aprobación operacional.</p>}
+              {pending.length ? <ul className="mt-2 divide-y">{pending.slice(-3).reverse().map(day=><li key={day.date}><button type="button" onClick={()=>chooseDate(day.date)} className="flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="min-w-0"><span className="block font-medium">{dayLabel(day.date,true)}</span><span className={cn('block text-xs',dayStatus(day).tone)}>{dayStatus(day).label}</span></span><ChevronRight className="size-4 shrink-0" aria-hidden="true"/></button></li>)}</ul>:<p className="mt-3 text-sm text-muted-foreground">No hay revisiones pendientes en los días disponibles. Esto no constituye aprobación operacional.</p>}
               {pending.length>3?<p className="mt-2 text-xs text-muted-foreground">Los demás días se encuentran en el historial.</p>:null}
             </section>
           </div>
+          {data.review&&data.selectedDate?<MinasClosureReview key={data.selectedDate+'-'+(data.review.revision??'pending')+'-'+(data.review.latest?.id??'new')} review={data.review} date={data.selectedDate} onRecorded={()=>mutate()}/>:null}
         </>}
       </section>
       {!changingDay ? <>
@@ -202,7 +206,7 @@ export default function ProduccionDiariaMinasPage() {
       {history.length?<Disclosure title="Historial de cierres" subtitle={history.length+' días disponibles · '+pending.length+' por revisar'}>
         <div className="hidden grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] gap-3 border-b pb-2 text-xs font-medium text-muted-foreground lg:grid"><span>Fecha</span><span>Peumo</span><span>Don Jaime</span><span>Stock final</span><span>Estado</span></div>
         <ul className="divide-y">{[...history].reverse().map(day=><li key={day.date}><button type="button" aria-current={day.date===data.selectedDate?'date':undefined} onClick={()=>chooseDate(day.date)} className={cn('grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] lg:gap-3',day.date===data.selectedDate&&'bg-muted/50')}>
-          <span className="font-medium">{dayLabel(day.date,true)}</span><span className="hidden tabular-nums lg:block">{quantity(day.peumoTons)}</span><span className="hidden tabular-nums lg:block">{quantity(day.donJaimeTons)}</span><span className="text-right tabular-nums lg:text-left">{quantity(day.closingTons)}</span><span className={cn('col-span-2 text-xs lg:col-span-1',dayStatus(day).tone)}>{dayStatus(day).label}</span>
+          <span className="font-medium">{dayLabel(day.date,true)}</span><span className="hidden tabular-nums lg:block">{quantity(day.peumoTons)}</span><span className="hidden tabular-nums lg:block">{quantity(day.donJaimeTons)}</span><span className="text-right tabular-nums lg:text-left">{quantity(day.closingTons)}</span><span className={cn('col-span-2 text-xs lg:col-span-1',dayStatus(day).tone)}>{dayStatus(day).label}{day.workflowState==='acknowledged'?' · Ajuste revisado':day.workflowState==='submitted'?' · En jefatura':day.workflowState==='returned'?' · Devuelto':''}</span>
         </button></li>)}</ul>
       </Disclosure>:null}
       <Disclosure id="respaldo-cierre" detailsRef={evidenceRef} title="Respaldos y método" subtitle="Documentos, hojas y filas que sustentan las cifras">

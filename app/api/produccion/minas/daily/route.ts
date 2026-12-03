@@ -2,9 +2,12 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
-import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { MODULE_KEYS, requireModuleAccess, getUserModuleAccess } from '@/lib/api/module-access';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
-import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory, STOCK_RECORD_TYPES } from '@/lib/production/stock-reconciliation.mjs';
+import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory } from '@/lib/production/stock-reconciliation.mjs';
+import { readMinasStockSource } from '@/lib/production/minas-stock-source';
+import { resolveMiningPlanningRole } from '@/lib/dashboard/mining-planning-home.mjs';
+import { closureCaseKind, closureWorkflow, type ClosureReview, type ClosureReviewEvent } from '@/lib/production/minas-closure-review.mjs';
 
 const asNumber = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -19,32 +22,15 @@ export async function GET(request: NextRequest) {
   if (requestedDate !== null && !isCalendarDate(requestedDate)) {
     return NextResponse.json({ error: 'La fecha debe tener formato AAAA-MM-DD.' }, { status: 400 });
   }
-  const [stockDocResult, mineResult] = await Promise.all([
-    context.supabase.from('production_source_documents')
-      .select('id,source_file,source_file_sha256,period_start,period_end')
-      .eq('organization_id', context.organizationId).eq('canonical_role', 'canonical').eq('source_kind', 'actual')
-      .ilike('source_file', 'Nueva stock %.xlsx').not('period_end','is',null)
-      .order('period_end', { ascending: false }).order('created_at', { ascending: false }).limit(2),
-    context.supabase.from('production_mine_sources')
-      .select('id,name,normalized_name').eq('organization_id', context.organizationId)
-      .in('normalized_name', ['mina peumo','peumo','mina don jaime','don jaime']),
+  const [stock,mineResult]=await Promise.all([
+    readMinasStockSource(context),
+    context.supabase.from('production_mine_sources').select('id,name,normalized_name').eq('organization_id',context.organizationId)
+      .in('normalized_name',['mina peumo','peumo','mina don jaime','don jaime']),
   ]);
-  if (stockDocResult.error || mineResult.error) {
-    return NextResponse.json({ error: 'No fue posible consultar las fuentes de Producción.' }, { status: 503 });
-  }
-  const stockDocs=stockDocResult.data??[];
-  if(stockDocs.length>1&&stockDocs[0].period_end===stockDocs[1].period_end)return NextResponse.json({error:'Hay planillas de stock con el mismo corte.'},{status:409});
-  const stockDocument = stockDocs[0] ?? null;
-  const normalizedResult = stockDocument
-    ? await context.supabase.from('production_source_normalized_records')
-      .select('record_type,source_sheet,source_row,normalized_values')
-      .eq('organization_id', context.organizationId).eq('source_file_sha256', stockDocument.source_file_sha256)
-      .eq('semantic_status', 'source_reported').in('record_type', STOCK_RECORD_TYPES).limit(100)
-    : { data: [], error: null };
-  if (normalizedResult.error || (normalizedResult.data?.length ?? 0) >= 100) {
-    return NextResponse.json({ error: 'No fue posible verificar las filas del cierre diario.' }, { status: 503 });
-  }
-  const daily = reconcileStockDay(normalizedResult.data ?? [], stockDocument, requestedDate);
+  if(stock.state==='unavailable'||mineResult.error)return NextResponse.json({error:'No fue posible consultar las fuentes de Producción.'},{status:503});
+  if(stock.state==='conflict')return NextResponse.json({error:'Hay planillas de stock con el mismo corte.'},{status:409});
+  const stockDocument=stock.document;
+  const daily=reconcileStockDay(stock.rows,stockDocument,requestedDate);
   const date = daily.date;
   const planDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const plansResult = await context.supabase.from('production_monthly_plans')
@@ -137,14 +123,31 @@ export async function GET(request: NextRequest) {
         compliance:actual && expected && actual.unit===expected.unit && expected.amount>0 ? actual.amount/expected.amount*100 : null};
     }),
   };
-  const history = buildDailyClosureHistory(normalizedResult.data ?? [],stockDocument,daily.dates);
+  const baseHistory=buildDailyClosureHistory(stock.rows,stockDocument,daily.dates);
+  const matrix=await getUserModuleAccess(context.userId);
+  const role=resolveMiningPlanningRole(matrix.cargoName);
+  let review:ClosureReview|null=null;
+  let history=baseHistory;
+  if(role){
+    const response=stock.revision?await context.supabase.rpc('read_minas_closure_reviews',{p_org:context.organizationId,p_revision:stock.revision,p_date:date}):null;
+    const payload=response&&!response.error?response.data as {current:ClosureReviewEvent[];history:ClosureReviewEvent[]}|null:null;
+    const available=Boolean(stock.revision&&Array.isArray(payload?.current)&&Array.isArray(payload?.history));
+    const current=new Map<string,ClosureReviewEvent>((available?payload!.current:[]).map(e=>[e.closure_date,e]));
+    const selected=baseHistory.find(day=>day.date===date);
+    const latest=date?current.get(date)??null:null;
+    review={available,role,canWrite:available&&access.canWrite&&matrix.access[MODULE_KEYS.PROD_OPERACIONES]==='ED',kind:closureCaseKind(selected),state:selected?closureWorkflow(selected,latest).state:null,revision:stock.revision,latest,history:available?payload!.history:[]};
+    if(available)history=baseHistory.map(day=>{
+      const state=closureWorkflow(day,current.get(day.date));
+      return {...day,workflowState:state.state,workflowPending:state.workflowPending};
+    });
+  }
   const peumo = mines[0];
   return NextResponse.json({
     mine: peumo.name, selectedDate: date, availableDates: daily.dates,
     extraction: peumo.extraction, program: peumo.program,
     reconciliation: peumo.extraction.dailyTons !== null && peumo.program?.monthlyMineTons !== null && peumo.program && date && date >= peumo.program.periodStart && date <= peumo.program.periodEnd
       ? 'daily_schedule_missing' : 'pending_evidence',
-    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram,
+    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram, review,
     sourceCutoff: stockDocument?.period_end ?? null,
     historicalPlantBalance: historicalResult.data?.length === 1 ? historicalResult.data[0] : null,
     planConflict: (plansResult.data?.length ?? 0) > 1,
