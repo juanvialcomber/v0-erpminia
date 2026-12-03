@@ -38,6 +38,10 @@ function workbook({ total = 300, date = 46323 } = {}) {
 test('extraction parser preserves real, cutoff and monthly values and rejects mismatched originals', () => {
   const result = parseExtractionStatistics(filename, workbook());
   assert.equal(result.cutoff, '2026-10-28');
+  const withoutDe = parseExtractionStatistics('ESTADISTICAS DE PRODUCCION 28 OCTUBRE 2026.xlsx', workbook());
+  assert.equal(withoutDe.cutoff, result.cutoff);
+  assert.equal(withoutDe.sourceFile, filename);
+  assert.deepEqual(withoutDe.summaries, result.summaries);
   assert.equal(result.records.find(row => row.record_type === 'extraction_plan_peumo').normalized_values.value, 125);
   assert.equal(result.records.find(row => row.record_type === 'extraction_month_plan_peumo').normalized_values.value, 150);
   assert.equal(result.records.find(row => row.record_type === 'extraction_plan_don_jaime').source_values.reported_cell, 'F11');

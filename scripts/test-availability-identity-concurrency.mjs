@@ -8,9 +8,10 @@ import { prepareReportedAvailabilityImport } from '../lib/maintenance/availabili
 
 const uid = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
 const revision = '2026-01-01T00:00:00.123456+00:00';
-const sql = 'select public.reconcile_reported_availability_identity_v1($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::text,$7::timestamptz,$8::uuid,$9::text) as result';
+const sql = 'select public.reconcile_reported_availability_identity_v1($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::text,$7::timestamptz,$8::uuid,$9::text,$10::jsonb) as result';
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
-const args = (n, request, actor=uid(90)) => [uid(n),actor,uid(request),uid(n+2),uid(n+1),'hash-'+n,revision,uid(n+3),'Identidad contrastada con evidencia.'];
+const matchedFields = [{field:'Nombre',value:'Equipo A',terms:['Equipo']}];
+const args = (n, request, actor=uid(90)) => [uid(n),actor,uid(request),uid(n+2),uid(n+1),'hash-'+n,revision,uid(n+3),'Identidad contrastada con evidencia.',JSON.stringify(matchedFields)];
 const settled = promise => promise.then(value => ({ value }), error => ({ error }));
 const connection = () => new pg.Client({host:process.env.PGHOST,port:Number(process.env.PGPORT),user:process.env.PGUSER,
   database:'postgres',ssl:false,connectionTimeoutMillis:5000,statement_timeout:12000});
@@ -53,6 +54,7 @@ test('two independent PostgreSQL sessions serialize reviewer/reviewer and both i
     await a.query('commit');
     const duplicate=await second;
     assert.equal(first.rows[0].result.replayed,false);
+    assert.deepEqual(first.rows[0].result.matchedFields,matchedFields);
     assert.equal(duplicate.error?.code,'40001');
     assert.equal(Number((await admin.query('select count(*) from public.maintenance_availability_identity_decisions where organization_id=$1',[uid(10)])).rows[0].count),1);
 

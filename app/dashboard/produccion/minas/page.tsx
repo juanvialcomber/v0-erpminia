@@ -1,157 +1,230 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { DocumentedProgramSummary } from '@/components/production/documented-program';
+import type { DocumentedProgram } from '@/lib/production/documented-program';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import useSWR from 'swr';
-import { ArrowUpRight, CalendarDays, FileSpreadsheet, RefreshCw, TriangleAlert } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { AlertTriangle, ArrowDown, ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
 import { StatePanel } from '@/components/ui/state-panel';
+import { cn } from '@/lib/utils';
 
+type Source = { file: string; sha256: string; sheet: string | null; row: number | null; cutoff: string | null };
+type Program = { code: string; periodStart: string; periodEnd: string; monthlyMineTons: number | null; approvedBy: string | null; sourceReference: string | null; source: { file: string } | null };
+type Mine = { key: string; name: string; extraction: { dailyTons: number | null; source: Source | null }; program: Program | null };
+type BalanceStatus = 'source_balanced' | 'difference' | 'pending_evidence';
+type Day = { date: string; peumoTons: number | null; donJaimeTons: number | null; closingTons: number | null; status: BalanceStatus; adjustment: number | null; needsReview: boolean };
+type Metric = { amount: number; unit:string; sheet: string | null; row: number | null };
+type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: Metric | null; target: Metric | null; gap: number | null; compliance: number | null };
 type DailyResponse = {
-  mine: string;
-  selectedDate: string | null;
-  availableDates: string[];
-  extraction: {
-    dailyTons: number | null;
-    status: 'missing' | 'source_reported';
-    source: { file: string; sha256: string; sheet: string | null; row: number | null; cutoff: string | null } | null;
+  receivedProgram?:DocumentedProgram;
+  selectedDate: string | null; availableDates: string[]; sourceCutoff: string | null; planDate: string;
+  mines: Mine[]; planConflict: boolean; history: Day[];
+  monthlySummary: { status: 'reported' | 'missing' | 'conflict' | 'unavailable'; cutoff: string | null; sourceFile: string | null; rows: MonthlyRow[] };
+  balance: {
+    status: BalanceStatus; opening: number | null; transport: number | null; consumption: number | null;
+    calculatedChange: number | null; closingCalculated: number | null; closingReported: number | null;
+    deltas: { transport: number | null; change: number | null; stock: number | null };
+    sources: Record<string, Source | null>;
+    continuity: { previousClosing: number; currentOpening: number; adjustment: number; requiresReview: boolean } | null;
   };
-  program: {
-    code: string;
-    status: string;
-    approvedBy: string | null;
-    periodStart: string;
-    periodEnd: string;
-    dailyTons: number | null;
-    monthlyMineTons: number | null;
-    sourceReference: string | null;
-    source: { file: string; sha256: string; periodStart: string | null; periodEnd: string | null } | null;
-    dailyScheduleAvailable: boolean;
-  } | null;
-  reconciliation: 'daily_schedule_missing' | 'pending_evidence';
-  note: string;
+  historicalPlantBalance: { data_status: string; closing_tons: number | null; balance_delta_tons: number | null } | null;
 };
-
 const tons = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 3 });
-const dateLabel = (value: string | null) => value
-  ? new Date(`${value}T12:00:00`).toLocaleDateString('es-CL', { day: 'numeric', month: 'long', year: 'numeric' })
-  : 'Sin fecha disponible';
-const ageInDays = (value: string | null) => {
-  if (!value) return null;
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  const age = Math.floor((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${value}T12:00:00Z`)) / 86_400_000);
-  return Number.isFinite(age) ? Math.max(0, age) : null;
-};
+const percentages = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 });
+const quantity = (value: number | null | undefined) => typeof value === 'number' && Number.isFinite(value) ? tons.format(value) + ' t' : 'Sin dato';
+const metricQuantity=(metric:Metric|null|undefined)=>metric?tons.format(metric.amount)+' '+metric.unit:'Sin dato';
+const signed = (value: number | null | undefined) => typeof value === 'number' && Number.isFinite(value) ? (value > 0 ? '+' : '') + quantity(value) : 'Sin dato';
+const dayLabel = (value: string | null | undefined, short = false) => value
+  ? new Date(value + 'T12:00:00').toLocaleDateString('es-CL', { day: 'numeric', month: short ? 'short' : 'long', year: 'numeric' })
+  : 'Sin fecha';
+class ClosureError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 const fetcher = async (url: string): Promise<DailyResponse> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const body = await response.json().catch(() => null);
-  if (!response.ok || !body) throw new Error(body?.error ?? 'No fue posible cargar el día de producción.');
+  if (!response.ok || !body) throw new ClosureError(body?.error ?? 'No fue posible cargar el cierre.',response.status);
   return body as DailyResponse;
 };
-
-export default function ProduccionDiariaPeumoPage() {
-  const [selectedDate, setSelectedDate] = useState('');
-  const query = selectedDate ? `?date=${encodeURIComponent(selectedDate)}` : '';
-  const { data, error, isLoading, mutate } = useSWR<DailyResponse>(`/api/produccion/minas/daily${query}`, fetcher, { revalidateOnFocus: false });
-  const dates = useMemo(() => data?.availableDates ?? [], [data?.availableDates]);
-  const sourceAge = ageInDays(data?.extraction.source?.cutoff ?? null);
-
-  return <main className="space-y-6">
-    <header className="flex flex-col gap-4 border-b border-border/70 pb-5 md:flex-row md:items-end md:justify-between">
-      <div>
-        <p className="text-sm font-medium text-muted-foreground">Producción · Minas</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Producción diaria · Peumo</h1>
-        <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Revisa la extracción diaria reportada junto con el programa y sus respaldos. La pantalla distingue los datos diarios de los totales mensuales.</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => void mutate()}><RefreshCw className="mr-2 h-4 w-4" />Actualizar</Button>
-        <Button asChild variant="outline"><Link href="/dashboard/produccion/actualizar-fuentes">Fuentes operacionales<ArrowUpRight className="ml-2 h-4 w-4" /></Link></Button>
-      </div>
-    </header>
-
-    {isLoading ? <StatePanel tone="loading" title="Consultando extracción y programa de Peumo" /> : null}
-    {error ? <StatePanel tone="error" title="No fue posible cargar Producción diaria" description={error.message} /> : null}
-
-    {data ? <>
-      <section className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
-          <Label htmlFor="production-date">Día con evidencia disponible</Label>
-          <p className="text-xs text-muted-foreground">El selector muestra fechas incluidas en la fuente semanal de extracción.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <CalendarDays className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <select id="production-date" className="h-10 min-w-56 rounded-md border bg-background px-3 text-sm" value={data.selectedDate ?? ''} onChange={(event) => setSelectedDate(event.target.value)} disabled={!dates.length}>
-            {!dates.length ? <option value="">Sin fechas cargadas</option> : null}
-            {dates.map((date) => <option key={date} value={date}>{dateLabel(date)}</option>)}
-          </select>
-        </div>
-      </section>
-
-      <section className="grid gap-4 lg:grid-cols-3">
-        <Card className="shadow-none">
-          <CardHeader className="pb-2"><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">Extracción del día</CardTitle><Badge variant={data.extraction.dailyTons === null ? 'outline' : 'secondary'}>{data.extraction.dailyTons === null ? 'Sin dato' : 'Reportada'}</Badge></div></CardHeader>
-          <CardContent>
-            <p className="text-3xl font-semibold tabular-nums">{data.extraction.dailyTons === null ? '—' : `${tons.format(data.extraction.dailyTons)} t`}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{dateLabel(data.selectedDate)}</p>
-            <p className="mt-3 text-xs text-muted-foreground">Valor diario informado en el archivo de stock. Se mantiene separado de los despachos y de los reportes de equipos.</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-none">
-          <CardHeader className="pb-2"><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">Programa vigente</CardTitle><Badge variant={data.program ? 'secondary' : 'outline'}>{data.program ? (data.program.status === 'active' ? 'Vigente' : 'Aprobado') : 'Pendiente'}</Badge></div></CardHeader>
-          <CardContent className="space-y-2">
-            {data.program ? <>
-              <p className="font-medium">{data.program.code}</p>
-              <p className="text-2xl font-semibold tabular-nums">{data.program.monthlyMineTons === null ? '—' : `${tons.format(data.program.monthlyMineTons)} t`}</p>
-              <p className="text-sm text-muted-foreground">Meta mensual de Peumo · {dateLabel(data.program.periodStart)} al {dateLabel(data.program.periodEnd)}</p>
-              <p className="text-xs text-muted-foreground">{data.program.dailyScheduleAvailable ? 'Pauta diaria disponible.' : 'El programa registrado no trae una pauta por día; no se calcula una meta diaria estimada.'}</p>
-              {data.program.approvedBy ? <p className="text-xs text-muted-foreground">Aprobó: {data.program.approvedBy}</p> : null}
-            </> : <p className="text-sm text-muted-foreground">No hay un programa aprobado que cubra esta fecha y tenga una línea identificada para Peumo.</p>}
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-none">
-          <CardHeader className="pb-2"><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">Conciliación</CardTitle><Badge variant="outline">Pendiente</Badge></div></CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm">{data.extraction.dailyTons === null ? 'Falta el dato diario de extracción para la fecha seleccionada.' : data.program ? 'Hay extracción diaria y programa mensual, pero falta la pauta diaria aprobada para comparar este día.' : 'Falta confirmar el programa aprobado vigente para esta fecha.'}</p>
-            <p className="text-xs text-muted-foreground">MOTIL no marcará el día como conciliado mientras real y programa no correspondan al mismo período y nivel de detalle.</p>
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="grid gap-4 lg:grid-cols-2">
-        <Card className="shadow-none">
-          <CardHeader><CardTitle className="flex items-center gap-2 text-base"><FileSpreadsheet className="h-4 w-4" />Respaldo de extracción</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            {data.extraction.source ? <>
-              <p className="break-words font-medium">{data.extraction.source.file}</p>
-              <p className="text-muted-foreground">Corte del archivo: {dateLabel(data.extraction.source.cutoff)}{sourceAge !== null ? ` · ${sourceAge} días de antigüedad` : ''}{data.extraction.source.sheet ? ` · Hoja ${data.extraction.source.sheet}` : ''}{data.extraction.source.row ? ` · Fila ${data.extraction.source.row}` : ''}</p>
-              <p className="break-all font-mono text-xs text-muted-foreground">SHA-256 {data.extraction.source.sha256}</p>
-            </> : <p className="text-muted-foreground">No hay un archivo semanal canónico de extracción cargado.</p>}
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-none">
-          <CardHeader><CardTitle className="flex items-center gap-2 text-base"><FileSpreadsheet className="h-4 w-4" />Respaldo del programa</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            {data.program?.source ? <>
-              <p className="break-words font-medium">{data.program.source.file}</p>
-              <p className="text-muted-foreground">Período: {dateLabel(data.program.source.periodStart)} al {dateLabel(data.program.source.periodEnd)}</p>
-              <p className="break-all font-mono text-xs text-muted-foreground">SHA-256 {data.program.source.sha256}</p>
-              {data.program.sourceReference ? <p className="text-muted-foreground">Referencia: {data.program.sourceReference}</p> : null}
-            </> : <p className="text-muted-foreground">No se encontró el documento vinculado al programa aprobado.</p>}
-          </CardContent>
-        </Card>
-      </section>
-
-      <div className="flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
-        <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-        <p className="text-muted-foreground">{data.note}</p>
-      </div>
-    </> : null}
-  </main>;
+function dayStatus(day: Pick<Day, 'status' | 'adjustment'>) {
+  if (day.status === 'difference') return {label:'Diferencia en el cierre',tone:'text-destructive'};
+  if (day.status === 'pending_evidence') return {label:'Falta información',tone:'text-primary'};
+  if (day.adjustment !== null && day.adjustment !== 0) return {label:'Revisar ajuste de apertura',tone:'text-primary'};
+  return {label:'Cuadra con planilla',tone:'text-secondary'};
 }
-
+function EvidenceLine({ label, source }: { label: string; source: Source | null | undefined }) {
+  return <div className="grid gap-1 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-4">
+    <dt className="font-medium">{label}</dt><dd className="min-w-0 break-words text-muted-foreground">
+      {source ? <>{source.file}<span className="block text-xs">Hoja: {source.sheet ?? 'Sin identificar'} · Fila: {source.row ?? 'Sin identificar'}</span></> : 'Sin respaldo identificado'}
+    </dd>
+  </div>;
+}
+function FlowMetric({ label, value, prominent = false }: { label: string; value: string; prominent?: boolean }) {
+  return <div className="min-w-0">
+    <p className="text-xs font-medium text-muted-foreground">{label}</p>
+    <p className={cn('mt-1 break-words font-semibold tabular-nums',prominent?'text-2xl sm:text-3xl':'text-xl')}>{value}</p>
+  </div>;
+}
+function Disclosure({ title, subtitle, children, id, detailsRef }: { title: string; subtitle?: string; children: ReactNode; id?: string; detailsRef?: RefObject<HTMLDetailsElement | null> }) {
+  return <details id={id} ref={detailsRef} className="group border-t border-border">
+    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      <span className="min-w-0"><span className="block text-sm font-semibold">{title}</span>{subtitle ? <span className="mt-1 block text-xs text-muted-foreground">{subtitle}</span>:null}</span>
+      <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+    </summary>
+    <div className="pb-5">{children}</div>
+  </details>;
+}
+export default function ProduccionDiariaMinasPage() {
+  const [selectedDate, setSelectedDate] = useState('');
+  useEffect(()=>{const value=new URLSearchParams(window.location.search).get('date');if(value&&/^\d{4}-\d{2}-\d{2}$/.test(value))setSelectedDate(value);},[]);
+  const query = selectedDate ? '?date=' + encodeURIComponent(selectedDate) : '';
+  const { data, error, isLoading, isValidating, mutate } = useSWR<DailyResponse,ClosureError>('/api/produccion/minas/daily' + query, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
+  const evidenceRef = useRef<HTMLDetailsElement>(null);
+  const closeRef = useRef<HTMLElement>(null);
+  const history = data?.history ?? [];
+  const dates = data?.availableDates ?? [];
+  const index = data?.selectedDate ? dates.indexOf(data.selectedDate) : -1;
+  const selected = history.find(day => day.date === data?.selectedDate);
+  const pending = history.filter(day => day.needsReview);
+  const nextPending = pending.find(day => day.date !== data?.selectedDate) ?? pending[0];
+  const balance = data?.balance;
+  const changingDay = Boolean(data && selectedDate && data.selectedDate !== selectedDate && isValidating);
+  const status = balance && data?.selectedDate ? dayStatus({status:balance.status, adjustment:balance.continuity?.adjustment ?? null}) : null;
+  const noAccess = error?.status === 401 || error?.status === 403;
+  const chooseDate = (date: string) => { setSelectedDate(date); const url=new URL(window.location.href);url.searchParams.set('date',date);window.history.replaceState(null,'',url);closeRef.current?.scrollIntoView({block:'start',behavior:'instant'}); };
+  const showEvidence = () => { if(evidenceRef.current){evidenceRef.current.open=true;evidenceRef.current.scrollIntoView({block:'start',behavior:'instant'});evidenceRef.current.querySelector('summary')?.focus({preventScroll:true});} };
+  const dailyMine = (key:string) => data?.mines.find(mine=>mine.key===key)?.extraction.dailyTons ?? null;
+  return <div className="min-w-0 space-y-6">
+    <header className="space-y-1">
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Producción diaria</h1>
+      <p className="text-sm text-muted-foreground">Minas y Planta · Control de extracción, transporte y stock.</p>
+    </header>
+    {isLoading && !data ? <StatePanel tone="loading" title="Consultando el cierre diario" /> : null}
+    {error ? <StatePanel tone="error" role="alert" title={noAccess?'Sin acceso a Producción':'No se pudo consultar el cierre'}
+      description={noAccess?'Solicita acceso a tu administrador.':'No utilices los datos anteriores como un cierre actualizado.'}
+      actions={noAccess?undefined:<Button onClick={()=>void mutate()}>Volver a intentar</Button>} /> : null}
+    {!error && data && balance ? <>
+      <section ref={closeRef} id="cierre-diario" aria-label="Cierre diario" className="scroll-mt-20 min-w-0 space-y-4">
+        <div className="flex flex-col justify-between gap-3 border-b pb-4 lg:flex-row lg:items-end">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><CalendarDays className="size-4" aria-hidden="true"/> Último corte recibido</p>
+            <p className="mt-1 text-lg font-semibold">{dayLabel(data.sourceCutoff)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{history.length ? history.length+' días con información en el archivo' : 'Sin días disponibles'}{data.sourceCutoff !== data.planDate?' · No corresponde necesariamente a la jornada actual':''}</p>
+          </div>
+          <div className="flex w-full items-end gap-2 lg:w-auto">
+            <Button type="button" variant="outline" size="icon" className="size-11 shrink-0" aria-label="Día anterior" disabled={index<=0 || isValidating} onClick={()=>chooseDate(dates[index-1])}><ChevronLeft className="size-4" /></Button>
+            <label className="min-w-0 flex-1 text-xs font-medium text-muted-foreground lg:min-w-52">Día a revisar
+              <select className="mt-1 h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={selectedDate || data.selectedDate || ''} onChange={event=>chooseDate(event.target.value)} disabled={!dates.length || isValidating}>
+                {!dates.length?<option value="">Sin fechas cargadas</option>:null}
+                {dates.map(date=><option key={date} value={date}>{dayLabel(date,true)}</option>)}
+              </select>
+            </label>
+            <Button type="button" variant="outline" size="icon" className="size-11 shrink-0" aria-label="Día siguiente" disabled={index<0 || index>=dates.length-1 || isValidating} onClick={()=>chooseDate(dates[index+1])}><ChevronRight className="size-4" /></Button>
+          </div>
+        </div>
+        {changingDay ? <StatePanel tone="loading" role="status" title="Consultando el día elegido" /> : !data.selectedDate || !dates.length ? <StatePanel tone="neutral" title="Todavía no hay un cierre diario disponible" description="Se necesita el archivo de stock de Ingeniería y Planificación para conciliar el movimiento del mineral." actions={<Button asChild><Link href="/dashboard/produccion/actualizar-fuentes">Consultar fuentes</Link></Button>} /> : <>
+          <div role="status" className="flex flex-col gap-4 border-l-2 border-primary bg-muted/30 px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="min-w-0">
+              <div className={cn('flex items-center gap-2 text-sm font-semibold',status?.tone)}>
+                {selected?.needsReview || balance.status!=='source_balanced' || balance.continuity?.requiresReview?<AlertTriangle className="size-4 shrink-0" aria-hidden="true"/>:<CheckCircle2 className="size-4 shrink-0" aria-hidden="true"/>}
+                {status?.label}
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">{pending.length ? pending.length+' de '+history.length+' días requieren revisión de diferencias o información.' : 'No se detectaron diferencias aritméticas en los días con información.'}</p>
+              <p className="mt-1 text-xs text-muted-foreground">La recepción física requiere respaldo independiente del transporte informado.</p>
+            </div>
+            <Button className="min-h-11 w-full shrink-0 sm:w-auto" onClick={selected?.needsReview?showEvidence:nextPending?()=>chooseDate(nextPending.date):showEvidence}>
+              {selected?.needsReview?'Revisar respaldo del día':nextPending?'Revisar día pendiente':'Ver respaldo del cierre'}<ArrowRight className="ml-2 size-4" aria-hidden="true"/>
+            </Button>
+          </div>
+          <section aria-label="Flujo de mineral" className="overflow-hidden border-y">
+            <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)] xl:divide-x">
+              <div className="space-y-4 px-3 py-5 sm:px-4">
+                <p className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><span>01 · Minas</span><ArrowRight className="hidden size-4 xl:block" aria-hidden="true"/><ArrowDown className="size-4 xl:hidden" aria-hidden="true"/></p>
+                <div className="space-y-3">
+                  <FlowMetric label="Peumo" value={quantity(dailyMine('peumo'))}/>
+                  <FlowMetric label="Don Jaime" value={quantity(dailyMine('don_jaime'))}/>
+                </div>
+              </div>
+              <div className="space-y-4 border-t px-3 py-5 sm:border-t-0 sm:border-l sm:px-4 xl:border-l-0">
+                <p className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><span>02 · Transporte</span><ArrowRight className="hidden size-4 xl:block" aria-hidden="true"/><ArrowDown className="size-4 xl:hidden" aria-hidden="true"/></p>
+                <FlowMetric label="Total informado" value={quantity(balance.transport)} />
+                <p className="text-xs text-muted-foreground">Sujeto a confirmación de recepción.</p>
+              </div>
+              <div className="space-y-4 border-t px-3 py-5 sm:px-4 xl:border-t-0">
+                <p className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><span>03 · Planta</span><ArrowRight className="hidden size-4 xl:block" aria-hidden="true"/><ArrowDown className="size-4 xl:hidden" aria-hidden="true"/></p>
+                <FlowMetric label="Consumo" value={quantity(balance.consumption)}/>
+                <p className="text-sm text-muted-foreground">Saldo inicial <span className="block font-medium text-foreground tabular-nums">{quantity(balance.opening)}</span></p>
+              </div>
+              <div className="space-y-4 border-t bg-muted/25 px-3 py-5 sm:border-l sm:px-4 xl:border-t-0 xl:border-l-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">04 · Stock de Planta</p>
+                <FlowMetric label="Saldo final informado" value={quantity(balance.closingReported)} prominent />
+                <p className="text-sm text-muted-foreground">Variación del día <span className="block font-medium text-foreground tabular-nums">{signed(balance.calculatedChange)}</span></p>
+              </div>
+            </div>
+          </section>
+          {balance.continuity?.requiresReview ? <div className="border-l-2 border-primary py-2 pl-4 text-sm" role="note"><p className="font-semibold">Ajuste de apertura: {signed(balance.continuity.adjustment)}</p><p className="mt-1 text-muted-foreground">Cierre anterior {quantity(balance.continuity.previousClosing)} · apertura informada {quantity(balance.continuity.currentOpening)}. No corresponde al consumo del día.</p></div>:null}
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-8">
+            <section aria-labelledby="balance-heading" className="min-w-0">
+              <h2 id="balance-heading" className="text-base font-semibold">Comprobación del cierre</h2>
+              <dl className="mt-2 divide-y text-sm">
+                <div className="flex justify-between gap-3 py-2"><dt className="text-muted-foreground">Saldo final calculado</dt><dd className="text-right font-medium tabular-nums">{quantity(balance.closingCalculated)}</dd></div>
+                {([['Transporte frente a extracción',balance.deltas.transport],['Variación del saldo',balance.deltas.change],['Diferencia de stock',balance.deltas.stock]] as const).map(([label,value])=><div key={label} className="flex justify-between gap-3 py-2"><dt>{label}</dt><dd className={cn('text-right font-medium tabular-nums',value===null?'text-muted-foreground':value===0?'text-secondary':'text-destructive')}>{signed(value)}</dd></div>)}
+              </dl>
+            </section>
+            <section aria-labelledby="pending-heading" className="min-w-0">
+              <h2 id="pending-heading" className="text-base font-semibold">Días por revisar</h2>
+              {pending.length ? <ul className="mt-2 divide-y">{pending.slice(-3).reverse().map(day=><li key={day.date}><button type="button" onClick={()=>chooseDate(day.date)} className="flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="min-w-0"><span className="block font-medium">{dayLabel(day.date,true)}</span><span className={cn('block text-xs',dayStatus(day).tone)}>{dayStatus(day).label}</span></span><ChevronRight className="size-4 shrink-0" aria-hidden="true"/></button></li>)}</ul>:<p className="mt-3 text-sm text-muted-foreground">No hay diferencias de planilla pendientes en los días disponibles. Esto no constituye aprobación operacional.</p>}
+              {pending.length>3?<p className="mt-2 text-xs text-muted-foreground">Los demás días se encuentran en el historial.</p>:null}
+            </section>
+          </div>
+        </>}
+      </section>
+      {!changingDay ? <>
+      <section aria-labelledby="monthly-heading" className="space-y-4 border-t pt-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="monthly-heading" className="text-lg font-semibold">Producción y programa mensual</h2><Link href="/dashboard/produccion/inteligencia" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline">Ver Mina / Sector <ArrowRight className="size-4" aria-hidden="true"/></Link></div>
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] xl:gap-8">
+          <div className="min-w-0 space-y-4">
+            <div><h3 className="text-base font-semibold">Avance informado al corte</h3><p className="mt-1 text-xs text-muted-foreground">{data.monthlySummary.cutoff?dayLabel(data.monthlySummary.cutoff)+' · Estadísticas de extracción del mismo período.':'No hay estadísticas disponibles para el día seleccionado.'}</p></div>
+            {data.monthlySummary.status==='reported'?data.monthlySummary.rows.map(row=><div key={row.key} className="space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{row.name}</span><span className={cn('font-semibold tabular-nums',row.compliance===null?'text-muted-foreground':row.compliance>=100?'text-secondary':'text-primary')}>{row.compliance===null?'Sin comparación':percentages.format(row.compliance)+'%'}</span></div>
+              {row.compliance!==null?<div role="meter" aria-label={'Cumplimiento al corte '+row.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,Math.max(0,row.compliance))} aria-valuetext={percentages.format(row.compliance)+' por ciento del plan al corte'} className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn('h-full rounded-full',row.compliance>=100?'bg-secondary':'bg-primary')} style={{width:Math.min(100,Math.max(0,row.compliance))+'%'}}/></div>:null}
+              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm"><span>Real <strong className="tabular-nums">{metricQuantity(row.actual)}</strong></span><span className="text-muted-foreground">Esperado al corte {metricQuantity(row.expected)}</span></div>
+              <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>Meta mensual de la estadística: {metricQuantity(row.target)}</span><span>Desviación: {row.gap===null?'Sin comparación':(row.gap>0?'+':'')+tons.format(row.gap)+' '+(row.actual?.unit??'t')}</span></div>
+            </div>):<p className="text-sm text-muted-foreground">{data.monthlySummary.status==='conflict'?'Hay dos estadísticas del mismo corte. Se necesita identificar la versión vigente.':data.monthlySummary.status==='unavailable'?'No fue posible consultar las estadísticas; el cierre diario sigue disponible.':'Falta una estadística del mismo período con fecha igual o anterior al día elegido.'}</p>}
+          </div>
+          <div className="min-w-0 space-y-4 border-t pt-4 xl:border-t-0 xl:border-l xl:pl-6 xl:pt-0">
+            <DocumentedProgramSummary program={data.receivedProgram} mode="mines" showDetails={false}/>
+          </div>
+        </div>
+      </section>
+      {history.length?<Disclosure title="Historial de cierres" subtitle={history.length+' días disponibles · '+pending.length+' por revisar'}>
+        <div className="hidden grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] gap-3 border-b pb-2 text-xs font-medium text-muted-foreground lg:grid"><span>Fecha</span><span>Peumo</span><span>Don Jaime</span><span>Stock final</span><span>Estado</span></div>
+        <ul className="divide-y">{[...history].reverse().map(day=><li key={day.date}><button type="button" aria-current={day.date===data.selectedDate?'date':undefined} onClick={()=>chooseDate(day.date)} className={cn('grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] lg:gap-3',day.date===data.selectedDate&&'bg-muted/50')}>
+          <span className="font-medium">{dayLabel(day.date,true)}</span><span className="hidden tabular-nums lg:block">{quantity(day.peumoTons)}</span><span className="hidden tabular-nums lg:block">{quantity(day.donJaimeTons)}</span><span className="text-right tabular-nums lg:text-left">{quantity(day.closingTons)}</span><span className={cn('col-span-2 text-xs lg:col-span-1',dayStatus(day).tone)}>{dayStatus(day).label}</span>
+        </button></li>)}</ul>
+      </Disclosure>:null}
+      <Disclosure id="respaldo-cierre" detailsRef={evidenceRef} title="Respaldos y método" subtitle="Documentos, hojas y filas que sustentan las cifras">
+        <dl className="divide-y">
+          {data.mines.map(mine=><EvidenceLine key={mine.key} label={'Extracción '+mine.name} source={mine.extraction.source}/>)}
+          <EvidenceLine label="Transporte" source={balance.sources.transport}/>
+          <EvidenceLine label="Consumo" source={balance.sources.consumption}/>
+          <EvidenceLine label="Saldo inicial" source={balance.sources.opening}/>
+          <EvidenceLine label="Variación informada" source={balance.sources.change}/>
+          <EvidenceLine label="Saldo final" source={balance.sources.closing}/>
+          {data.monthlySummary.sourceFile?<div className="py-3 text-sm"><dt className="font-medium">Estadísticas mensuales</dt><dd className="mt-1 break-words text-muted-foreground">{data.monthlySummary.sourceFile} · {dayLabel(data.monthlySummary.cutoff)}{data.monthlySummary.rows.map(row=><span key={row.key} className="mt-1 block text-xs">{row.name}: {([row.actual,row.expected,row.target].filter((metric):metric is Metric=>metric!==null).map(metric=>[metric.sheet,metric.row].join(' · fila ')).filter((value,i,all)=>all.indexOf(value)===i).join('; ')||'Sin referencia')}</span>)}</dd></div>:null}
+          {data.mines.filter(mine=>mine.program).map(mine=><div key={mine.key} className="py-3 text-sm"><dt className="font-medium">Programa {mine.name}</dt><dd className="mt-1 break-words text-muted-foreground">{mine.program?.source?.file ?? 'Sin documento identificado'} · {mine.program?.sourceReference ?? 'Sin referencia de línea'}{mine.program?.approvedBy?<span className="block text-xs">Aprobador registrado: {mine.program.approvedBy}</span>:null}</dd></div>)}
+        </dl>
+        {data.historicalPlantBalance?<p className="mt-3 text-sm text-muted-foreground">Saldo en el registro histórico de Planta: {quantity(data.historicalPlantBalance.closing_tons)}. Se mantiene separado del balance de la planilla.</p>:null}
+        <p className="mt-3 text-sm text-muted-foreground">Saldo calculado = saldo inicial + transporte informado − consumo. Las diferencias entre cierres semanales se muestran como ajustes de apertura. Las metas mensuales no se distribuyen automáticamente en días.</p>
+        <Link href="/dashboard/produccion/fuentes" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Consultar documentos registrados <ArrowRight className="size-4" aria-hidden="true"/></Link>
+      </Disclosure>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <Link href="/dashboard/produccion/actualizar-fuentes" className="text-sm font-medium text-muted-foreground hover:text-foreground hover:underline">Consultar actualización de fuentes</Link>
+        <Button variant="ghost" disabled={isValidating} onClick={()=>void mutate()}><RefreshCw className={cn('mr-2 size-4',isValidating&&'animate-spin motion-reduce:animate-none')} aria-hidden="true"/>Actualizar información</Button>
+      </footer>
+      </>:null}
+    </>:null}
+  </div>;
+}

@@ -5,13 +5,14 @@ import test from 'node:test';
 const pageUrl = new URL('../app/dashboard/produccion/inteligencia/page.tsx', import.meta.url);
 const layoutUrl = new URL('../app/dashboard/produccion/layout.tsx', import.meta.url);
 
-test('step two opens Mine Sector before transversal analysis', async () => {
+test('daily closure precedes Mine Sector, which opens before transversal analysis', async () => {
   const [page, layout] = await Promise.all([
     readFile(pageUrl, 'utf8'),
     readFile(layoutUrl, 'utf8'),
   ]);
 
-  assert.match(layout, /label: 'Mina \/ Sector'.*step: 2/);
+  assert.match(layout, /label: 'Producción diaria'.*step: 2/);
+  assert.match(layout, /label: 'Mina \/ Sector'.*step: 3/);
   const mineSectorIndex = page.indexOf('<MineSectorIntelligence />');
   const detailsIndex = page.indexOf('<details');
   assert.ok(mineSectorIndex >= 0, 'Mine Sector workspace must exist');
@@ -58,7 +59,9 @@ test('mine decisions expose freshness, real deviation and a prioritized exceptio
   ]);
 
   assert.match(api, /freshness:\{asOf:asOfToday,operationalCutoff:dataThrough/);
-  assert.match(api, /gapTons:row\.expectedTonsToCutoff>0\?row\.actualTons-row\.expectedTonsToCutoff:null/);
+  assert.match(api, /gapTons:row\.comparable&&row\.actualTons!==null&&row\.expectedTonsToCutoff!==null\?row\.actualTons-row\.expectedTonsToCutoff:null/);
+  assert.match(api, /item\.comparable=Boolean\(actual\?\.unit&&actual\.unit===expected\?\.unit\)/);
+  assert.match(api, /item\.actualTons=actual\?\.amount\?\?null/);
   assert.match(component, /No existe plan mensual vigente/);
   assert.match(component, /fuente atrasada/);
   assert.match(component, /Déficit/);
