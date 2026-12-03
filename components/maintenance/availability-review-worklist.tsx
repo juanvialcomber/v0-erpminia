@@ -221,7 +221,7 @@ export function AvailabilityReviewWorklist({ initialCutoff, initialMine = '' }: 
       const url = URL.createObjectURL(new Blob([formatReceiptsCsv(visibleReceipts)], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'motil-comprobantes-' + review.cutoff.replace(/[^0-9-]/gu, '_') + '.csv';
+      link.download = 'motil-comprobantes-' + (review.cutoff?.replace(/[^0-9-]/gu, '_') ?? 'sin-corte') + '.csv';
       document.body.appendChild(link);
       try {
         link.click();
