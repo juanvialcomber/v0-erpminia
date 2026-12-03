@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 import { DrillingEquipmentTrend } from '@/components/production/drilling-equipment-trend';
+import { MineralStockReview } from '@/components/production/mineral-stock-review';
 import { MineSectorIntelligence } from '@/components/production/mine-sector-intelligence';
 import { ProductionConfidencePanel } from '@/components/production/production-confidence-panel';
 import { ProductionForecastPanel } from '@/components/production/production-forecast-panel';
@@ -10,6 +11,7 @@ export default function ProduccionInteligenciaPage() {
   return (
     <div className="space-y-6">
       <MineSectorIntelligence />
+      <MineralStockReview />
       <SernageominReadiness />
 
       <details className="group rounded-lg border bg-card">
