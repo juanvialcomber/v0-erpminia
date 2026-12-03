@@ -130,7 +130,7 @@ export default function GanttProgressPage() {
       <header className="border-b pb-5">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Gerencia · Plan de trabajo</p>
         <h1 className="mt-1 text-3xl font-semibold tracking-tight">Tareas y avances</h1>
-        <p className="mt-2 max-w-3xl text-sm text-muted-foreground">Sin revisión no se interpreta como 0%: indica que aún falta revisar. Aquí puedes ver qué falta en cada área, quién lo revisa y cuál es el siguiente paso.</p>
+        <p className="mt-2 max-w-3xl text-sm text-muted-foreground">El avance sin revisión no se interpreta como 0%; significa que aún falta revisar. Aquí puedes ver qué falta en cada área, quién lo revisa y cuál es el siguiente paso.</p>
         {reviewableUnitKeys.length ? <p className="mt-2 text-sm font-medium">Tu permiso de revisor está limitado a: Minas.</p> : null}
       </header>
 
