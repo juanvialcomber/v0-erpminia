@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { readDocumentedProgram } from '@/lib/production/documented-program';
 import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory, STOCK_RECORD_TYPES } from '@/lib/production/stock-reconciliation.mjs';
 
 const asNumber = (value: unknown): number | null =>
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
       .select('id,source_file,source_file_sha256,period_start,period_end')
       .eq('organization_id', context.organizationId).eq('canonical_role', 'canonical').eq('source_kind', 'actual')
       .ilike('source_file', 'Nueva stock %.xlsx').not('period_end','is',null)
-      .order('period_end', { ascending: false }).order('created_at', { ascending: false }).limit(1),
+      .order('period_end', { ascending: false }).order('created_at', { ascending: false }).limit(2),
     context.supabase.from('production_mine_sources')
       .select('id,name,normalized_name').eq('organization_id', context.organizationId)
       .in('normalized_name', ['mina peumo','peumo','mina don jaime','don jaime']),
@@ -31,7 +32,9 @@ export async function GET(request: NextRequest) {
   if (stockDocResult.error || mineResult.error) {
     return NextResponse.json({ error: 'No fue posible consultar las fuentes de Producción.' }, { status: 503 });
   }
-  const stockDocument = stockDocResult.data?.[0] ?? null;
+  const stockDocs=stockDocResult.data??[];
+  if(stockDocs.length>1&&stockDocs[0].period_end===stockDocs[1].period_end)return NextResponse.json({error:'Hay planillas de stock con el mismo corte.'},{status:409});
+  const stockDocument = stockDocs[0] ?? null;
   const normalizedResult = stockDocument
     ? await context.supabase.from('production_source_normalized_records')
       .select('record_type,source_sheet,source_row,normalized_values')
@@ -53,7 +56,7 @@ export async function GET(request: NextRequest) {
   }
   // Overlapping approved plans are ambiguous; never silently pick a version.
   const activePlan = plansResult.data?.length === 1 ? plansResult.data[0] : null;
-  const [planLinesResult, planDocumentResult, historicalResult, statsDocumentResult] = await Promise.all([
+  const [planLinesResult, planDocumentResult, historicalResult, statsDocumentResult, receivedProgram] = await Promise.all([
     activePlan ? context.supabase.from('production_monthly_plan_lines')
       .select('mine_source_id,mine_name_raw,planned_tons,source_reference')
       .eq('organization_id', context.organizationId).eq('plan_id', activePlan.id)
@@ -73,6 +76,7 @@ export async function GET(request: NextRequest) {
       .gte('period_end', date.slice(0,7) + '-01').lte('period_end',date)
       .order('period_end',{ascending:false}).limit(2)
       : Promise.resolve({data:[],error:null}),
+    readDocumentedProgram(context,planDate),
   ]);
   if (planLinesResult.error || planDocumentResult.error || historicalResult.error || (planLinesResult.data?.length ?? 0) >= 100) {
     return NextResponse.json({ error: 'No fue posible verificar los respaldos del cierre y programa.' }, { status: 503 });
@@ -118,7 +122,7 @@ export async function GET(request: NextRequest) {
     const value = row?.normalized_values as Record<string, unknown> | null | undefined;
     const amount = asNumber(value?.value);
     return row && value?.unit === 't' && value?.role === role && value?.cutoff === statsDocument?.period_end && amount !== null && amount >= 0
-      ? {amount, sheet:row.source_sheet, row:row.source_row} : null;
+      ? {amount, unit:typeof value.reported_unit==='string'?value.reported_unit:'t (base sin confirmar)', sheet:row.source_sheet, row:row.source_row} : null;
   };
   const monthlySummary = {
     status: statsConflict ? 'conflict' : statsDocumentResult.error || statsRows.error ? 'unavailable' : statisticsAvailable ? 'reported' : 'missing',
@@ -129,8 +133,8 @@ export async function GET(request: NextRequest) {
       const expected = readMetric('extraction_plan_' + mine.key,'plan');
       const target = readMetric('extraction_month_plan_' + mine.key,'month_plan');
       return {key:mine.key,name:mine.name,actual,expected,target,
-        gap:actual && expected ? actual.amount-expected.amount : null,
-        compliance:actual && expected && expected.amount>0 ? actual.amount/expected.amount*100 : null};
+        gap:actual && expected && actual.unit===expected.unit ? actual.amount-expected.amount : null,
+        compliance:actual && expected && actual.unit===expected.unit && expected.amount>0 ? actual.amount/expected.amount*100 : null};
     }),
   };
   const history = buildDailyClosureHistory(normalizedResult.data ?? [],stockDocument,daily.dates);
@@ -140,7 +144,7 @@ export async function GET(request: NextRequest) {
     extraction: peumo.extraction, program: peumo.program,
     reconciliation: peumo.extraction.dailyTons !== null && peumo.program?.monthlyMineTons !== null && peumo.program && date && date >= peumo.program.periodStart && date <= peumo.program.periodEnd
       ? 'daily_schedule_missing' : 'pending_evidence',
-    mines, balance: daily.balance, planDate, history, monthlySummary,
+    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram,
     sourceCutoff: stockDocument?.period_end ?? null,
     historicalPlantBalance: historicalResult.data?.length === 1 ? historicalResult.data[0] : null,
     planConflict: (plansResult.data?.length ?? 0) > 1,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileStockDay, buildDailyClosureHistory } from '../lib/production/stock-reconciliation.mjs';
+import { reconcileStockDay, buildDailyClosureHistory, summarizeStockPeriod } from '../lib/production/stock-reconciliation.mjs';
 const date = '2025-01-02', previous = '2025-01-01';
 const doc = { period_start: previous, period_end: date, source_file: 'fixture.xlsx', source_file_sha256: 'fixture' };
 const row = (record_type, daily, extra={}) => ({record_type,source_row:1,source_sheet:'fixture',normalized_values:{unit:'t',cutoff:date,daily_actual_through_cutoff:daily,...extra}});
@@ -76,4 +76,31 @@ test('history indexes the actual daily result without mistaking missing evidence
   assert.equal(history[1].status,'source_balanced');
   assert.equal(history[1].closingTons,16);
   assert.equal(history[1].needsReview,false);
+});
+
+test('period sums daily source rows and keeps unknown days and opening adjustments explicit',()=>{
+  const r=fixture();const summary=summarizeStockPeriod(r,doc);
+  assert.equal(summary.expectedDays,2);
+  assert.equal(summary.balancedDays,1);
+  assert.equal(summary.transportTons,null);
+  assert.equal(summary.daily[1].transportedTons,8);
+  assert.equal(summary.closingTons,16);
+  assert.equal(summary.residualTons,null);
+  assert.equal(summary.independentReceiptVerified,false);
+});
+test('complete period balances opening, consumption and adjustment separately',()=>{
+  const r=fixture().map(row=>{
+    if(row.record_type==='stock_week_initial_balance_source')return row;
+    const current=row.normalized_values.daily_actual_through_cutoff;
+    const previousValue={stock_week_extraction_peumo:2,stock_week_extraction_don_jaime:2,stock_week_transport_total:4,stock_week_consumption_plant:-1,stock_week_net_change:3,stock_plant_balance_snapshot:10}[row.record_type];
+    return {...row,normalized_values:{...row.normalized_values,daily_actual_through_cutoff:{...current,[previous]:previousValue}}};
+  });
+  const s=summarizeStockPeriod(r,doc);
+  assert.equal(s.expectedDays,2);assert.equal(s.balancedDays,2);assert.equal(s.transportTons,12);assert.equal(s.consumptionTons,3);assert.equal(s.residualTons,0);
+});
+
+test('tiny negative floating-point residual is canonical positive zero',()=>{
+  const r=fixture().map(row=>row.record_type==='stock_plant_balance_snapshot'
+    ? {...row,normalized_values:{...row.normalized_values,daily_actual_through_cutoff:{[previous]:10,[date]:16.000000000000004}}}:row);
+  assert.equal(reconcileStockDay(r,doc,date).balance.deltas.stock,0);
 });
