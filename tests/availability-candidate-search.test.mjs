@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { availabilityCandidateFilter, parseAvailabilityCandidateQuery, AVAILABILITY_CANDIDATE_LIMIT } from '../lib/maintenance/availability-candidate-search.mjs';
+import { availabilityCandidateFilter, availabilityCandidateMatchFields, parseAvailabilityCandidateQuery, AVAILABILITY_CANDIDATE_LIMIT } from '../lib/maintenance/availability-candidate-search.mjs';
 
 test('accepts names, codes and plates, preserves accents and normalizes spacing', () => {
   for (const [raw, expected] of [['  Camión  12  ', 'Camión 12'], ['DJ-001', 'DJ-001'], ['ABCD12', 'ABCD12'], ['Ra\u0069\u0301z', 'Raíz']]) {
@@ -66,7 +66,7 @@ async function routeHarness({ authorized = true, contextOk = true, accessOrg = '
     'next/server': { NextResponse: { json: response } },
     '@/lib/api/module-access': { MODULE_KEYS: { MANT_OPERACIONES: 'mant_operaciones' }, requireModuleAccess: async () => ({ authorized, organizationId: accessOrg, response: response({}, { status: 403 }) }) },
     '@/lib/api/organization-context': { getOrganizationContext: async () => ({ ok: contextOk, organizationId: contextOrg, supabase: chain, response: response({}, { status: 401 }) }) },
-    '@/lib/maintenance/availability-candidate-search.mjs': { AVAILABILITY_CANDIDATE_LIMIT, availabilityCandidateFilter },
+    '@/lib/maintenance/availability-candidate-search.mjs': { AVAILABILITY_CANDIDATE_LIMIT, availabilityCandidateFilter, availabilityCandidateMatchFields },
   };
   runInNewContext(compiled, { exports, require: name => {
     if (!Object.hasOwn(modules, name)) throw new Error(`Unexpected module: ${name}`);

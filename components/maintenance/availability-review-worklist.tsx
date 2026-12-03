@@ -22,7 +22,8 @@ const fieldClass = 'h-10 min-w-0 w-full rounded-md border border-input bg-backgr
 const number = new Intl.NumberFormat('es-CL');
 const dateTime = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santiago' });
 
-function formatCutoff(value: string) {
+function formatCutoff(value: string | null) {
+  if (!value) return 'sin corte';
   const [year, month, day] = value.split('-');
   return year && month && day ? `${day}/${month}/${year}` : value;
 }
