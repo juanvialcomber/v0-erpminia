@@ -6,7 +6,8 @@ import { runInNewContext } from 'node:vm';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const uid = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
-const payload = {requestId:uid(1),rowId:uid(2),sourceId:uid(3),rowHash:'hash',revision:'2026-12-02T00:00:00.123456+00:00',assetId:uid(4),reason:'Identidad respaldada por patente.'};
+import { parseAvailabilityCandidateQuery, availabilityCandidateMatchFields } from '../lib/maintenance/availability-candidate-search.mjs';
+const payload = {requestId:uid(1),rowId:uid(2),sourceId:uid(3),rowHash:'hash',revision:'2026-12-02T00:00:00.123456+00:00',assetId:uid(4),searchQuery:'Equipo A',reason:'Identidad respaldada por patente.'};
 const receipt = {decisionId:uid(5),rowId:uid(2),sourceId:uid(3),assetId:uid(4),decidedAt:'2026-12-02T00:00:00Z',replayed:false};
 async function harness({level='ED',contextOk=true,accessOrg=uid(10),contextOrg=uid(10),user=uid(11),contextUser=uid(11),enabled=true,rpcError=null,refreshFails=false}={}) {
   const path = new URL('../app/api/maintenance/availability/review/reconcile/route.ts',import.meta.url);
@@ -20,8 +21,9 @@ async function harness({level='ED',contextOk=true,accessOrg=uid(10),contextOrg=u
     '@/lib/api/module-access':{MODULE_KEYS:{MANT_OPERACIONES:'mant_operaciones'},requireModuleAccess:async(_request,_key,write)=>{
       assert.equal(write,true); return {authorized:level==='ED',organizationId:accessOrg,user:{id:user},response:response({}, {status:level==='NONE'?401:403})};
     }},
-    '@/lib/api/organization-context':{getOrganizationContext:async()=>({ok:contextOk,organizationId:contextOrg,userId:contextUser,response:response({}, {status:403}),supabase:{rpc:async(name,args)=>{calls.push({name,args});return {data:receipt,error:rpcError};}}})},
+    '@/lib/api/organization-context':{getOrganizationContext:async()=>({ok:contextOk,organizationId:contextOrg,userId:contextUser,response:response({}, {status:403}),supabase:{from:()=>{const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:{id:payload.assetId,asset_code:'EQ-A',name:'Equipo A',license_plate:null},error:null})};return query;},rpc:async(name,args)=>{calls.push({name,args});return {data:receipt,error:rpcError};}}})},
     '@/lib/maintenance/load-availability-review':{loadAvailabilityReview:async()=>{if(refreshFails)throw Error('read failed');return {review:{status:'review_required'},availableCutoffs:[]};}},
+    '@/lib/maintenance/availability-candidate-search.mjs':{parseAvailabilityCandidateQuery,availabilityCandidateMatchFields},
   };
   runInNewContext(code,{exports,process:{env:{MOTIL_AVAILABILITY_RECONCILIATION_ENABLED:enabled?'true':'false'}},require:name=>{if(!Object.hasOwn(modules,name))throw Error('Unexpected module '+name);return modules[name];}});
   return {calls,post:value=>exports.POST({json:async()=>value})};
