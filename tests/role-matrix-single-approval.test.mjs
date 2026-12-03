@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 const migration = await readFile(new URL('../supabase/migrations/20261203170000_reviewed_single_role_matrix_approval.sql', import.meta.url), 'utf8');
+const scopeMigration = await readFile(new URL('../supabase/migrations/20261203171000_preserve_unscoped_role_matrix_approval.sql', import.meta.url), 'utf8');
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
 const [org,other,admin,worker,otherUser,cargo,adminCargo,otherAdmin] = Array.from({length:8},(_,i)=>id(i+1));
 test('single approval is opt-in, scoped, explicit and preserves dual-stage history', async () => {
@@ -29,6 +30,7 @@ test('single approval is opt-in, scoped, explicit and preserves dual-stage histo
       create trigger guard_role_matrix before insert or update on role_matrix for each row execute function guard_role_matrix();
     `);
     await db.exec(migration);
+    await db.exec(scopeMigration);
     const request = async (moduleKey,requestOrg=org,target=cargo) => {
       const r=await db.query('insert into role_matrix_change_requests(organization_id,cargo_id,module_key,requested_access_level,operation,reason,requested_by) values($1,$2,$3,$4,$5,$6,$7) returning id,single_approver_id',[requestOrg,target,moduleKey,'ED','upsert','fixture approval',admin]);
       return r.rows[0];
@@ -46,7 +48,13 @@ test('single approval is opt-in, scoped, explicit and preserves dual-stage histo
     await db.query('insert into profiles values($1,$2,$3,$4,$5)',[otherUser,other,null,'viewer','active']);
     await assert.rejects(db.query('update profiles set cargo_id=$1 where id=$2',[cargo,otherUser]),/scoped cargo/);
     assert.equal((await request('prod_operaciones',other,adminCargo)).single_approver_id,null);
-    await assert.rejects(request('prod_operaciones',org,adminCargo),/not reviewed/);
+    // Unscoped cargos use legacy review; none can enter the single-approval RPC.
+    const unscopedCargo=id(9);
+    await db.query('insert into cargos values ($1)',[unscopedCargo]);
+    const unscoped=await request('prod_operaciones',org,unscopedCargo);
+    assert.equal(unscoped.single_approver_id,null);
+    assert.equal((await request('prod_operaciones',org,adminCargo)).single_approver_id,null);
+    await assert.rejects(decide(admin,org,unscoped.id),/not available/);
     const fresh=await request('prod_operaciones');
     assert.equal(fresh.single_approver_id,admin);
     assert.equal((await db.query('select count(*)::int as n from role_matrix')).rows[0].n,0);
