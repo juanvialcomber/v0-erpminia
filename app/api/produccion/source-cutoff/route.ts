@@ -56,12 +56,10 @@ export async function GET(request:NextRequest){
     {status:503,headers:{'Cache-Control':'private, no-store'}});
   const stats=(statsResult.data||[]) as NormalizedRecord[];
   const stock=(stockResult.data||[]) as NormalizedRecord[];
-  const stat=new Map<string,NormalizedRecord>();
-  const duplicateTypes=new Set<string>();
-  for(const row of stats.filter(r=>values(r).cutoff===statsDoc?.period_end)){
-    if(stat.has(row.record_type)){duplicateTypes.add(row.record_type);stat.delete(row.record_type);}
-    else if(!duplicateTypes.has(row.record_type))stat.set(row.record_type,row);
-  }
+  const eligibleStats=stats.filter(row=>values(row).cutoff===statsDoc?.period_end);
+  const statCounts=new Map<string,number>();
+  for(const row of eligibleStats)statCounts.set(row.record_type,(statCounts.get(row.record_type)??0)+1);
+  const stat=new Map(eligibleStats.filter(row=>statCounts.get(row.record_type)===1).map(row=>[row.record_type,row]));
   const monthPeumo=value(stat.get('extraction_actual_peumo'));
   const monthJaime=value(stat.get('extraction_actual_don_jaime'));
   const planPeumo=value(stat.get('extraction_plan_peumo'));

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { DocumentedProgramSummary } from '@/components/production/documented-program';
 import type { DocumentedProgram } from '@/lib/production/documented-program';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import useSWR from 'swr';
 import { AlertTriangle, ArrowDown, ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -77,7 +77,8 @@ function Disclosure({ title, subtitle, children, id, detailsRef }: { title: stri
   </details>;
 }
 export default function ProduccionDiariaMinasPage() {
-  const [selectedDate, setSelectedDate] = useState(()=>typeof window==='undefined'?'':new URLSearchParams(window.location.search).get('date')??'');
+  const [selectedDate, setSelectedDate] = useState('');
+  useEffect(()=>{const value=new URLSearchParams(window.location.search).get('date');if(value&&/^\d{4}-\d{2}-\d{2}$/.test(value))setSelectedDate(value);},[]);
   const query = selectedDate ? '?date=' + encodeURIComponent(selectedDate) : '';
   const { data, error, isLoading, isValidating, mutate } = useSWR<DailyResponse,ClosureError>('/api/produccion/minas/daily' + query, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
   const evidenceRef = useRef<HTMLDetailsElement>(null);
@@ -92,7 +93,7 @@ export default function ProduccionDiariaMinasPage() {
   const changingDay = Boolean(data && selectedDate && data.selectedDate !== selectedDate && isValidating);
   const status = balance && data?.selectedDate ? dayStatus({status:balance.status, adjustment:balance.continuity?.adjustment ?? null}) : null;
   const noAccess = error?.status === 401 || error?.status === 403;
-  const chooseDate = (date: string) => { setSelectedDate(date); closeRef.current?.scrollIntoView({block:'start',behavior:'instant'}); };
+  const chooseDate = (date: string) => { setSelectedDate(date); const url=new URL(window.location.href);url.searchParams.set('date',date);window.history.replaceState(null,'',url);closeRef.current?.scrollIntoView({block:'start',behavior:'instant'}); };
   const showEvidence = () => { if(evidenceRef.current){evidenceRef.current.open=true;evidenceRef.current.scrollIntoView({block:'start',behavior:'instant'});evidenceRef.current.querySelector('summary')?.focus({preventScroll:true});} };
   const dailyMine = (key:string) => data?.mines.find(mine=>mine.key===key)?.extraction.dailyTons ?? null;
   return <div className="min-w-0 space-y-6">

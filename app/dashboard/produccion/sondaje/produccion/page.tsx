@@ -30,6 +30,8 @@ export default function SondajeProduccionPage(){
   {error?<Card><CardContent className="pt-5 text-sm text-destructive">{error.message}</CardContent></Card>:null}
   <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-5">{metrics.map(metric=>{const Icon=metric.icon;return <div key={metric.label} className="bg-card px-5 py-4"><div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{metric.label}</p><Icon className="h-4 w-4 text-muted-foreground"/></div><p className="mt-2 text-2xl font-semibold tracking-tight">{isLoading?'—':metric.value}</p></div>})}</section>
 
+  {!error?<DocumentedProgramSummary program={data?.receivedProgram} mode="drilling"/>:null}
+  <p className="text-xs text-muted-foreground">Ejecución histórica registrada hasta {dateLabel(s?.max_date??null)}. Las cantidades programadas no son avance ejecutado.</p>
   <OperationalMaintenanceReviews />
 
   <Card>
@@ -46,7 +48,7 @@ export default function SondajeProduccionPage(){
   </Card>
 
   <div className="grid gap-4 xl:grid-cols-2">
-   <DocumentedProgramSummary program={data?.receivedProgram} mode="drilling"/>
+
    <Card><CardHeader><div className="flex items-center justify-between gap-3"><div><CardTitle>Mantención de sondas</CardTitle><CardDescription>Pautas preventivas por horómetro.</CardDescription></div><Badge variant={data?.maintenance.overdueSchedules?'destructive':'outline'}>{data?.maintenance.overdueSchedules||0} vencidas</Badge></div></CardHeader><CardContent className="px-0 pb-0"><Table><TableHeader><TableRow><TableHead>Equipo</TableHead><TableHead>Tarea</TableHead><TableHead className="text-right">Actual / próxima</TableHead></TableRow></TableHeader><TableBody>{(data?.maintenance.schedules||[]).slice(0,8).map(row=><TableRow key={row.id}><TableCell>{assetsById.get(row.asset_id)||'Equipo'}</TableCell><TableCell>{row.task_name}</TableCell><TableCell className="text-right tabular-nums">{fmt(row.current_meter_snapshot)} / {fmt(row.next_due_meter)} h</TableCell></TableRow>)}</TableBody></Table></CardContent></Card>
   </div>
   

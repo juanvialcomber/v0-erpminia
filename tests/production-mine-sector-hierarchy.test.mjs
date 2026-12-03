@@ -59,7 +59,9 @@ test('mine decisions expose freshness, real deviation and a prioritized exceptio
   ]);
 
   assert.match(api, /freshness:\{asOf:asOfToday,operationalCutoff:dataThrough/);
-  assert.match(api, /gapTons:row\.expectedTonsToCutoff>0\?row\.actualTons-row\.expectedTonsToCutoff:null/);
+  assert.match(api, /gapTons:row\.comparable&&row\.actualTons!==null&&row\.expectedTonsToCutoff!==null\?row\.actualTons-row\.expectedTonsToCutoff:null/);
+  assert.match(api, /item\.comparable=Boolean\(actual\?\.unit&&actual\.unit===expected\?\.unit\)/);
+  assert.match(api, /item\.actualTons=actual\?\.amount\?\?null/);
   assert.match(component, /No existe plan mensual vigente/);
   assert.match(component, /fuente atrasada/);
   assert.match(component, /Déficit/);
