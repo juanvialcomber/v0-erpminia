@@ -1,5 +1,6 @@
 export type MiningPlanningRole = 'mining_planning_lead' | 'mining_planning_support';
 type Metric = {amount:number;unit:string};
+type PlanPace = {monthProgress?:number|null;remaining?:number|null;projection?:{amount:number;unit:string;elapsedDays:number;totalDays:number}|null;closureCoverage?:{through:string|null;days:number;expectedDays:number|null}};
 type BalanceStatus = 'source_balanced'|'difference'|'pending_evidence';
 type ProgramState = 'received'|'approved'|'missing'|'conflict'|'unavailable';
 export type DailyClosureData = {
@@ -7,7 +8,7 @@ export type DailyClosureData = {
   history?:Array<{date:string;status:BalanceStatus;adjustment:number|null;needsReview:boolean;workflowPending?:boolean;workflowState?:'pending'|'submitted'|'returned'|'acknowledged'|null}>;
   balance?:{status:BalanceStatus;closingReported:number|null;independentReceiptVerified?:boolean};
   monthlySummary?:{status:'reported'|'missing'|'conflict'|'unavailable';cutoff:string|null;
-    rows?:Array<{key:string;actual:Metric|null;expected:Metric|null;gap:number|null;compliance:number|null}>};
+    rows?:Array<{key:string;actual:Metric|null;expected:Metric|null;gap:number|null;compliance:number|null}&PlanPace>};
   receivedProgram?:{state:ProgramState;code:string|null;source:string|null;start:string|null;end:string|null};
   planConflict?:boolean;
 };
@@ -16,7 +17,7 @@ export type MiningPlanningPriority={key:string;title:string;detail:string;href:s
 export type MiningPlanningHomeModel={
   selectedDate:string|null;sourceCutoff:string|null;isHistorical:boolean;historyCount:number;pendingCount:number;
   priorities:MiningPlanningPriority[];receiptVerified:boolean;closingReported:number|null;
-  monthlyRows:Array<{key:string;name:string;actual:Metric|null;expected:Metric|null;compliance:number|null;gap:number|null}>;
+  monthlyRows:Array<{key:string;name:string;actual:Metric|null;expected:Metric|null;compliance:number|null;gap:number|null}&PlanPace>;
   monthlyCutoff:string|null;programState:ProgramState;programCode:string|null;programSource:string|null;
   programStart:string|null;programEnd:string|null;
 };

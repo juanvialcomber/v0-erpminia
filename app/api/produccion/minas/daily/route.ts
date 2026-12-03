@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess, getUserModuleAccess } from '@/lib/api/module-access';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
+import { compareReportedExtraction, extractionMonthEnd } from '@/lib/production/engineering-plan-period.mjs';
 import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory } from '@/lib/production/stock-reconciliation.mjs';
 import { readMinasStockSource } from '@/lib/production/minas-stock-source';
 import { resolveMiningPlanningRole } from '@/lib/dashboard/mining-planning-home.mjs';
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
       .eq('organization_id', context.organizationId).eq('mine_scope', 'PLANTA').eq('stock_date', date).limit(2)
       : Promise.resolve({ data: [], error: null }),
     date ? context.supabase.from('production_source_documents')
-      .select('source_file,source_file_sha256,period_end')
+      .select('source_file,source_file_sha256,period_start,period_end')
       .eq('organization_id', context.organizationId).eq('canonical_role', 'canonical').eq('source_kind','actual')
       .ilike('source_file','ESTADISTICAS DE PRODUCCION %.xlsx')
       .gte('period_end', date.slice(0,7) + '-01').lte('period_end',date)
@@ -102,6 +103,7 @@ export async function GET(request: NextRequest) {
     .eq('semantic_status','source_reported').in('record_type',statsTypes).limit(12)
     : {data:[],error:null};
   const statisticsAvailable = Boolean(statsDocument) && !statsRows.error && (statsRows.data?.length ?? 0) < 12;
+  const baseHistory=buildDailyClosureHistory(stock.rows,stockDocument,daily.dates);
   const readMetric = (type: string, role: string) => {
     const matches = statisticsAvailable ? (statsRows.data ?? []).filter(row => row.record_type === type) : [];
     const row = matches.length === 1 ? matches[0] : null;
@@ -111,19 +113,22 @@ export async function GET(request: NextRequest) {
       ? {amount, unit:typeof value.reported_unit==='string'?value.reported_unit:'t (base sin confirmar)', sheet:row.source_sheet, row:row.source_row} : null;
   };
   const monthlySummary = {
-    status: statsConflict ? 'conflict' : statsDocumentResult.error || statsRows.error ? 'unavailable' : statisticsAvailable ? 'reported' : 'missing',
+    status: statsConflict ? 'conflict' : statsDocumentResult.error || statsRows.error || (statsRows.data?.length ?? 0) >= 12 ? 'unavailable' : statisticsAvailable ? 'reported' : 'missing',
     cutoff: statsDocument?.period_end ?? null,
     sourceFile: statsDocument?.source_file ?? null,
     rows: mines.map(mine => {
       const actual = readMetric('extraction_actual_' + mine.key,'actual');
       const expected = readMetric('extraction_plan_' + mine.key,'plan');
       const target = readMetric('extraction_month_plan_' + mine.key,'month_plan');
-      return {key:mine.key,name:mine.name,actual,expected,target,
-        gap:actual && expected && actual.unit===expected.unit ? actual.amount-expected.amount : null,
-        compliance:actual && expected && actual.unit===expected.unit && expected.amount>0 ? actual.amount/expected.amount*100 : null};
+      const cutoff=statsDocument?.period_end??null;
+      const comparison=compareReportedExtraction(actual,expected,target,{start:statsDocument?.period_start??null,end:extractionMonthEnd(cutoff),cutoff});
+      const through=cutoff??date;
+      const monthDays=through?Number(through.slice(8,10)):null;
+      const days=through?baseHistory.filter(day=>day.date.slice(0,7)===through.slice(0,7)&&day.date<=through):[];
+      const closureDays=days.filter(day=>typeof (mine.key==='peumo'?day.peumoTons:day.donJaimeTons)==='number').length;
+      return {key:mine.key,name:mine.name,actual,expected,target,...comparison,closureCoverage:{through,days:closureDays,expectedDays:monthDays}};
     }),
   };
-  const baseHistory=buildDailyClosureHistory(stock.rows,stockDocument,daily.dates);
   const matrix=await getUserModuleAccess(context.userId);
   const role=resolveMiningPlanningRole(matrix.cargoName);
   let review:ClosureReview|null=null;
