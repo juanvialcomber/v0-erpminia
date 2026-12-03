@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
-import { isCalendarDate, reconcileStockDay, STOCK_RECORD_TYPES } from '@/lib/production/stock-reconciliation.mjs';
+import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory, STOCK_RECORD_TYPES } from '@/lib/production/stock-reconciliation.mjs';
 
 const asNumber = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
   }
   // Overlapping approved plans are ambiguous; never silently pick a version.
   const activePlan = plansResult.data?.length === 1 ? plansResult.data[0] : null;
-  const [planLinesResult, planDocumentResult, historicalResult] = await Promise.all([
+  const [planLinesResult, planDocumentResult, historicalResult, statsDocumentResult] = await Promise.all([
     activePlan ? context.supabase.from('production_monthly_plan_lines')
       .select('mine_source_id,mine_name_raw,planned_tons,source_reference')
       .eq('organization_id', context.organizationId).eq('plan_id', activePlan.id)
@@ -66,6 +66,13 @@ export async function GET(request: NextRequest) {
       .select('stock_date,opening_tons,receipts_tons,consumption_tons,closing_tons,reported_closing_tons,balance_delta_tons,data_status,source_file_sha256,source_sheet,source_row')
       .eq('organization_id', context.organizationId).eq('mine_scope', 'PLANTA').eq('stock_date', date).limit(2)
       : Promise.resolve({ data: [], error: null }),
+    date ? context.supabase.from('production_source_documents')
+      .select('source_file,source_file_sha256,period_end')
+      .eq('organization_id', context.organizationId).eq('canonical_role', 'canonical').eq('source_kind','actual')
+      .ilike('source_file','ESTADISTICAS DE PRODUCCION %.xlsx')
+      .gte('period_end', date.slice(0,7) + '-01').lte('period_end',date)
+      .order('period_end',{ascending:false}).limit(2)
+      : Promise.resolve({data:[],error:null}),
   ]);
   if (planLinesResult.error || planDocumentResult.error || historicalResult.error || (planLinesResult.data?.length ?? 0) >= 100) {
     return NextResponse.json({ error: 'No fue posible verificar los respaldos del cierre y programa.' }, { status: 503 });
@@ -92,13 +99,49 @@ export async function GET(request: NextRequest) {
       } : null,
     };
   });
+  // Read the same source statistics used by Mina / Sector. Never compare a historical
+  // actual to the current month's independent program, nor extrapolate a daily target.
+  const statsDocs = statsDocumentResult.data ?? [];
+  const statsConflict = statsDocs.length > 1 && statsDocs[0].period_end === statsDocs[1].period_end;
+  const statsDocument = statsDocumentResult.error || statsConflict ? null : statsDocs[0] ?? null;
+  const statsTypes = ['extraction_actual_peumo','extraction_plan_peumo','extraction_month_plan_peumo',
+    'extraction_actual_don_jaime','extraction_plan_don_jaime','extraction_month_plan_don_jaime'];
+  const statsRows = statsDocument ? await context.supabase.from('production_source_normalized_records')
+    .select('record_type,source_sheet,source_row,normalized_values')
+    .eq('organization_id',context.organizationId).eq('source_file_sha256',statsDocument.source_file_sha256)
+    .eq('semantic_status','source_reported').in('record_type',statsTypes).limit(12)
+    : {data:[],error:null};
+  const statisticsAvailable = Boolean(statsDocument) && !statsRows.error && (statsRows.data?.length ?? 0) < 12;
+  const readMetric = (type: string, role: string) => {
+    const matches = statisticsAvailable ? (statsRows.data ?? []).filter(row => row.record_type === type) : [];
+    const row = matches.length === 1 ? matches[0] : null;
+    const value = row?.normalized_values as Record<string, unknown> | null | undefined;
+    const amount = asNumber(value?.value);
+    return row && value?.unit === 't' && value?.role === role && value?.cutoff === statsDocument?.period_end && amount !== null && amount >= 0
+      ? {amount, sheet:row.source_sheet, row:row.source_row} : null;
+  };
+  const monthlySummary = {
+    status: statsConflict ? 'conflict' : statsDocumentResult.error || statsRows.error ? 'unavailable' : statisticsAvailable ? 'reported' : 'missing',
+    cutoff: statsDocument?.period_end ?? null,
+    sourceFile: statsDocument?.source_file ?? null,
+    rows: mines.map(mine => {
+      const actual = readMetric('extraction_actual_' + mine.key,'actual');
+      const expected = readMetric('extraction_plan_' + mine.key,'plan');
+      const target = readMetric('extraction_month_plan_' + mine.key,'month_plan');
+      return {key:mine.key,name:mine.name,actual,expected,target,
+        gap:actual && expected ? actual.amount-expected.amount : null,
+        compliance:actual && expected && expected.amount>0 ? actual.amount/expected.amount*100 : null};
+    }),
+  };
+  const history = buildDailyClosureHistory(normalizedResult.data ?? [],stockDocument,daily.dates);
   const peumo = mines[0];
   return NextResponse.json({
     mine: peumo.name, selectedDate: date, availableDates: daily.dates,
     extraction: peumo.extraction, program: peumo.program,
     reconciliation: peumo.extraction.dailyTons !== null && peumo.program?.monthlyMineTons !== null && peumo.program && date && date >= peumo.program.periodStart && date <= peumo.program.periodEnd
       ? 'daily_schedule_missing' : 'pending_evidence',
-    mines, balance: daily.balance, planDate,
+    mines, balance: daily.balance, planDate, history, monthlySummary,
+    sourceCutoff: stockDocument?.period_end ?? null,
     historicalPlantBalance: historicalResult.data?.length === 1 ? historicalResult.data[0] : null,
     planConflict: (plansResult.data?.length ?? 0) > 1,
     note: 'El balance reproduce la planilla original; transporte reportado no acredita recepción independiente. Los cambios de saldo entre semanas quedan separados del consumo. El programa vigente corresponde al mes actual, no necesariamente al día histórico elegido.',

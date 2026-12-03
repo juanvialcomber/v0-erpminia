@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileStockDay } from '../lib/production/stock-reconciliation.mjs';
+import { reconcileStockDay, buildDailyClosureHistory } from '../lib/production/stock-reconciliation.mjs';
 const date = '2025-01-02', previous = '2025-01-01';
 const doc = { period_start: previous, period_end: date, source_file: 'fixture.xlsx', source_file_sha256: 'fixture' };
 const row = (record_type, daily, extra={}) => ({record_type,source_row:1,source_sheet:'fixture',normalized_values:{unit:'t',cutoff:date,daily_actual_through_cutoff:daily,...extra}});
@@ -66,4 +66,14 @@ test('overlapping weekly evidence is not silently selected', () => {
   const result = reconcileStockDay([...rows,...overlapping],doc,date);
   assert.equal(result.balance.status,'pending_evidence');
   assert.equal(result.balance.transport,null);
+});
+
+test('history indexes the actual daily result without mistaking missing evidence for a match', () => {
+  const rows = fixture();
+  const history = buildDailyClosureHistory(rows,doc,[previous,date]);
+  assert.equal(history.length,2);
+  assert.equal(history[0].needsReview,true);
+  assert.equal(history[1].status,'source_balanced');
+  assert.equal(history[1].closingTons,16);
+  assert.equal(history[1].needsReview,false);
 });
