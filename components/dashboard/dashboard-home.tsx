@@ -21,6 +21,8 @@ import { StatePanel } from '@/components/ui/state-panel';
 import { HomeDecisionPriorities } from '@/components/dashboard/home-decision-priorities';
 import type { Dictionary, Locale } from '@/lib/i18n/dictionaries';
 import { PERSONA_DASHBOARDS, resolvePersonaDashboard } from '@/lib/dashboard/persona-dashboard';
+import { MiningPlanningHome } from '@/components/dashboard/mining-planning-home';
+import { resolveMiningPlanningRole } from '@/lib/dashboard/mining-planning-home.mjs';
 import { LaudusFinanceStatusStrip } from '@/components/integrations/laudus-finance-status-strip';
 
 type RoleTask = {
@@ -341,10 +343,13 @@ function configFor(
 }
 
 export function DashboardHome({ locale, dictionary }: { locale: Locale; dictionary: Dictionary }) {
-  const {ready, cargoName, canView, error} = useModuleAccess();
+  const moduleAccess = useModuleAccess();
+  const {ready, cargoName, canView, error} = moduleAccess;
   if (error) return <StatePanel tone="error" title="No se pudieron verificar tus permisos" />;
   if (!ready) return <StatePanel tone="loading" title="Cargando tu espacio de trabajo" />;
   if (canView('bodega_inventario') && isWarehouseChief(cargoName)) return <WarehouseToday />;
+  const miningRole = resolveMiningPlanningRole(cargoName);
+  if (miningRole) return <MiningPlanningHome role={miningRole} access={moduleAccess} />;
   return <GeneralDashboardHome locale={locale} dictionary={dictionary} />;
 }
 
@@ -352,7 +357,8 @@ function GeneralDashboardHome({ locale, dictionary }: { locale: Locale; dictiona
   const t = dictionary.app.home;
   const inbox = useSWR<InboxPayload>('/api/actions/inbox', fetcher, { refreshInterval: 60000, revalidateOnFocus: false });
   const mode = resolveMode(inbox.data?.profile?.cargoName);
-  const personaKey = resolvePersonaDashboard(inbox.data?.profile?.cargoName);
+  const resolvedPersona = resolvePersonaDashboard(inbox.data?.profile?.cargoName);
+  const personaKey = resolvedPersona === 'mining_planning_lead' || resolvedPersona === 'mining_planning_support' ? null : resolvedPersona;
   const persona = personaKey ? PERSONA_DASHBOARDS[personaKey] : null;
   const [moreOpen, setMoreOpen] = useState(false);
   // Area-scoped cargos should not read unrelated global operational summaries.
