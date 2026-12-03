@@ -21,7 +21,7 @@ type SourceRecord = {
 };
 
 export function parseExtractionStatistics(file: string, bytes: Buffer) {
-  const match = /^ESTADISTICAS DE PRODUCCION (\d{1,2}) DE ([A-Z]+) (\d{4})\.XLSX$/.exec(normalize(file));
+  const match = /^ESTADISTICAS DE PRODUCCION (\d{1,2})(?: DE)? ([A-Z]+) (\d{4})\.XLSX$/.exec(normalize(file));
   if (!match || !bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
     throw new Error('Selecciona el XLSX original de Estadísticas de Producción de La Patagua.');
   }
