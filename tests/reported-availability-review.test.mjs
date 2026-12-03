@@ -90,7 +90,7 @@ test('API reads both review tables only after module authorization, always tenan
  assert.match(api,/availabilityReview\.publicationAllowed && availabilityReview\.cutoff/);
  assert.match(loader,/rowResult\.count !== rowResult\.data\?\.length/);
  assert.match(loader,/\.in\('source_id', selected\.map/);
- assert.match(loader,/summarizeAvailabilityReview\(visibleSources, rowResult\.data/);
+ assert.match(loader,/summarizeAvailabilityReview\(visibleSources, rows, today\)/);
  assert.match(api,/availabilityReview,/);
 });
 

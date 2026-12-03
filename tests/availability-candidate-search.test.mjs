@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { availabilityCandidateFilter, parseAvailabilityCandidateQuery, AVAILABILITY_CANDIDATE_LIMIT } from '../lib/maintenance/availability-candidate-search.mjs';
+import { availabilityCandidateFilter, availabilityCandidateMatchFields, parseAvailabilityCandidateQuery, AVAILABILITY_CANDIDATE_LIMIT } from '../lib/maintenance/availability-candidate-search.mjs';
 
 test('accepts names, codes and plates, preserves accents and normalizes spacing', () => {
   for (const [raw, expected] of [['  Camión  12  ', 'Camión 12'], ['DJ-001', 'DJ-001'], ['ABCD12', 'ABCD12'], ['Ra\u0069\u0301z', 'Raíz']]) {
@@ -66,7 +66,7 @@ async function routeHarness({ authorized = true, contextOk = true, accessOrg = '
     'next/server': { NextResponse: { json: response } },
     '@/lib/api/module-access': { MODULE_KEYS: { MANT_OPERACIONES: 'mant_operaciones' }, requireModuleAccess: async () => ({ authorized, organizationId: accessOrg, response: response({}, { status: 403 }) }) },
     '@/lib/api/organization-context': { getOrganizationContext: async () => ({ ok: contextOk, organizationId: contextOrg, supabase: chain, response: response({}, { status: 401 }) }) },
-    '@/lib/maintenance/availability-candidate-search.mjs': { AVAILABILITY_CANDIDATE_LIMIT, availabilityCandidateFilter },
+    '@/lib/maintenance/availability-candidate-search.mjs': { AVAILABILITY_CANDIDATE_LIMIT, availabilityCandidateFilter, availabilityCandidateMatchFields, parseAvailabilityCandidateQuery },
   };
   runInNewContext(compiled, { exports, require: name => {
     if (!Object.hasOwn(modules, name)) throw new Error(`Unexpected module: ${name}`);
@@ -90,11 +90,12 @@ test('GET rejects unsafe input before querying the master', async () => {
 });
 
 test('GET filters active assets by authorized organization and caps results', async () => {
-  const rows = Array.from({ length: 21 }, (_, i) => ({ id: String(i) }));
+  const rows = Array.from({ length: 21 }, (_, i) => ({ id: String(i), asset_code: 'DJ-001' }));
   const harness = await routeHarness({ rows });
   const result = await harness.get('DJ-001');
   assert.equal(result.status, 200);
   assert.equal(result.body.candidates.length, 20);
+  assert.equal(result.body.candidates[0].matches[0].value, 'DJ-001');
   assert.equal(result.body.truncated, true);
   assert.equal(result.headers['Cache-Control'], 'private, no-store');
   assert.ok(harness.calls.some(call => call[0] === 'eq' && call[1] === 'organization_id' && call[2] === 'org-a'));
@@ -135,4 +136,11 @@ test('worklist prioritizes one equipment review while retaining filters and evid
   assert.match(picker, /event.preventDefault\(\); void search\(\)/);
   assert.match(picker, /canConfirm && selected && !finished/);
   assert.ok(picker.indexOf('Respaldo del reporte') < picker.lastIndexOf('Confirmar identidad'));
+});
+
+
+test('multi-term match evidence must cover every search term and retain canonical values', () => {
+  const asset = { name: 'Camión 12', asset_code: 'DJ-001', license_plate: 'ABC123' };
+  assert.deepEqual(availabilityCandidateMatchFields('Camión DJ-001', asset), [{ field: 'Código', value: 'DJ-001', terms: ['dj-001'] }, { field: 'Nombre', value: 'Camión 12', terms: ['camión'] }]);
+  assert.deepEqual(availabilityCandidateMatchFields('Camión inexistente', asset), []);
 });

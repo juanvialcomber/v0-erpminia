@@ -18,7 +18,7 @@ La cuenta de Supabase actualmente denegada NO se sustituye por llaves de aplicac
 
 Configurar MOTIL_MIGRATION_AUTHORIZED_SHA como variable del entorno solamente para el SHA revisado y autorizado. El revisor independiente debe registrar exactamente el comentario:
 
-MOTIL ttlptyheuqeotadtcbaw <preflight-o-postcheck> <sha-completo> 531a939a1616711f1d1b6e92b43f88e48f9c0523
+MOTIL ttlptyheuqeotadtcbaw <preflight-o-postcheck> <sha-completo> 95243151569cfa11c7c7e1e570df541dc4af8d26
 
 El workflow verifica el registro de revisión de GitHub y no acepta reintentos del mismo run. No imprimir secretos ni resultados de datos. El entorno debe ser validado por el administrador; el repositorio no certifica por sí mismo que el entorno o sus secretos existan.
 

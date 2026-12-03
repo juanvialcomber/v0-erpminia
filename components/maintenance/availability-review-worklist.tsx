@@ -216,7 +216,7 @@ export function AvailabilityReviewWorklist({ initialCutoff, initialMine = '' }: 
   const receiptCount = visibleReceipts.length;
 
   function downloadReceiptsCsv() {
-    if (!review || !receiptCount) return;
+    if (!review?.cutoff || !receiptCount) return;
     try {
       const url = URL.createObjectURL(new Blob([formatReceiptsCsv(visibleReceipts)], { type: 'text/csv;charset=utf-8' }));
       const link = document.createElement('a');

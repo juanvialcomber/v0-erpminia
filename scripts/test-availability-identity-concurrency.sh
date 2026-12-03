@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Disposable runner cluster only. Never connect to Supabase or a shared database.
-bin="$(pg_config --bindir)"
+if command -v pg_config >/dev/null 2>&1; then
+  bin="$(pg_config --bindir)"
+elif command -v initdb >/dev/null 2>&1; then
+  bin="$(dirname "$(command -v initdb)")"
+else
+  bin=""
+fi
 if [[ ! -x "$bin/initdb" ]]; then
   executable="$(find /usr/lib/postgresql -path '*/bin/initdb' -type f | sort -V | tail -n1)"
   [[ -n "$executable" ]] || { echo "PostgreSQL server binaries unavailable"; exit 1; }
