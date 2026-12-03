@@ -5,6 +5,7 @@ import { MinasClosureReview } from '@/components/production/minas-closure-review
 import type { ClosureReview, ClosureReviewState } from '@/lib/production/minas-closure-review.mjs';
 import { DocumentedProgramSummary } from '@/components/production/documented-program';
 import type { DocumentedProgram } from '@/lib/production/documented-program';
+import type { MiningRestrictions } from '@/lib/production/mining-restrictions';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import useSWR from 'swr';
 import { AlertTriangle, ArrowDown, ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
@@ -22,6 +23,7 @@ type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: 
 type DailyResponse = {
   receivedProgram?:DocumentedProgram;
   review?:ClosureReview|null;
+  restrictions?:MiningRestrictions|null;
   selectedDate: string | null; availableDates: string[]; sourceCutoff: string | null; planDate: string;
   mines: Mine[]; planConflict: boolean; history: Day[];
   monthlySummary: { status: 'reported' | 'missing' | 'conflict' | 'unavailable'; cutoff: string | null; sourceFile: string | null; rows: MonthlyRow[] };
@@ -207,6 +209,7 @@ export default function ProduccionDiariaMinasPage() {
           </div>
         </div>
       </section>
+      {data.restrictions?<section id="restricciones" aria-label="Restricciones del programa" className="space-y-3 border-t pt-5"><div><h2 className="text-lg font-semibold">Restricciones del programa</h2><p className="text-xs text-muted-foreground">{dayLabel(data.restrictions.periodStart)} a {dayLabel(data.restrictions.asOf)} · Señales para revisión, no causas acreditadas de desviaciones.</p></div>{data.restrictions.mines.map(mine=><div key={mine.key} className="space-y-2 border-b pb-3"><h3 className="font-medium">{mine.name}</h3>{data.monthlySummary.cutoff?.slice(0,7)===data.restrictions.periodStart.slice(0,7)?(()=>{const row=data.monthlySummary.rows.find(r=>r.key===mine.key);return row?.gap!=null&&row.gap<0?<p className="text-sm">Brecha frente a referencia informada: {tons.format(row.gap)} {row.actual?.unit??''} al {dayLabel(data.monthlySummary.cutoff)}. Contrastar con las señales siguientes.</p>:null})():<p className="text-xs text-muted-foreground">El avance histórico no se compara con restricciones del mes actual.</p>}<div className="divide-y">{mine.signals.map(signal=><div key={signal.key} className="py-2 text-sm"><p className="font-medium">{signal.title}</p><p className="text-xs text-muted-foreground break-words">{signal.detail}</p>{signal.href?<Link href={signal.href} className="inline-block py-1 text-xs font-medium text-primary hover:underline">Consultar fuente</Link>:null}</div>)}</div></div>)}</section>:null}
       {history.length?<Disclosure title="Historial de cierres" subtitle={history.length+' días disponibles · '+pending.length+' por revisar'}>
         <div className="hidden grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] gap-3 border-b pb-2 text-xs font-medium text-muted-foreground lg:grid"><span>Fecha</span><span>Peumo</span><span>Don Jaime</span><span>Stock final</span><span>Estado</span></div>
         <ul className="divide-y">{[...history].reverse().map(day=><li key={day.date}><button type="button" aria-current={day.date===data.selectedDate?'date':undefined} onClick={()=>chooseDate(day.date)} className={cn('grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] lg:gap-3',day.date===data.selectedDate&&'bg-muted/50')}>

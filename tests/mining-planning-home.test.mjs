@@ -53,3 +53,13 @@ test('missing sources are not zero, empty history is not compliance, conflicts c
   assert.match(result.priorities[0].title,/No hay cierre/);
   assert.match(result.priorities[1].title,/conflicto/);
 });
+
+
+test('engineering restrictions prioritize authorized evidence without turning denied access into an operational alarm',()=>{
+ const report={...snapshot,restrictions:{asOf:'2026-12-03',mines:[{key:'peumo',name:'Peumo',signals:[{key:'equipment',state:'restricted'}]},{key:'don_jaime',name:'Don Jaime',signals:[{key:'drilling',state:'review'}]}]}};
+ const lead=buildMiningPlanningHome(report,'mining_planning_lead');
+ const item=lead.priorities.find(p=>p.key==='restrictions');
+ assert.ok(item);assert.match(item.detail,/Don Jaime/);assert.doesNotMatch(item.detail,/Peumo/);assert.equal(item.href,'/dashboard/produccion/minas#restricciones');
+ const denied=buildMiningPlanningHome({...snapshot,restrictions:{asOf:'2026-12-03',mines:[{name:'Peumo',signals:[{key:'equipment',state:'restricted'}]}]}},'mining_planning_support');
+ assert.ok(!denied.priorities.some(p=>p.key==='restrictions'));
+});

@@ -7,6 +7,7 @@ import { readDocumentedProgram } from '@/lib/production/documented-program';
 import { compareReportedExtraction, extractionMonthEnd } from '@/lib/production/engineering-plan-period.mjs';
 import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory } from '@/lib/production/stock-reconciliation.mjs';
 import { readMinasStockSource } from '@/lib/production/minas-stock-source';
+import { readMiningRestrictions } from '@/lib/production/mining-restrictions';
 import { resolveMiningPlanningRole } from '@/lib/dashboard/mining-planning-home.mjs';
 import { closureCaseKind, closureWorkflow, type ClosureReview, type ClosureReviewEvent } from '@/lib/production/minas-closure-review.mjs';
 
@@ -131,6 +132,8 @@ export async function GET(request: NextRequest) {
   };
   const matrix=await getUserModuleAccess(context.userId);
   const role=resolveMiningPlanningRole(matrix.cargoName);
+  const restrictions=role&&access.user?.id===context.userId&&access.organizationId===context.organizationId&&['ED','LEC'].includes(matrix.access[MODULE_KEYS.PROD_OPERACIONES])
+    ? await readMiningRestrictions(context,matrix.access,mineResult.data??[],receivedProgram,planDate) : null;
   let review:ClosureReview|null=null;
   let history=baseHistory;
   if(role){
@@ -152,7 +155,7 @@ export async function GET(request: NextRequest) {
     extraction: peumo.extraction, program: peumo.program,
     reconciliation: peumo.extraction.dailyTons !== null && peumo.program?.monthlyMineTons !== null && peumo.program && date && date >= peumo.program.periodStart && date <= peumo.program.periodEnd
       ? 'daily_schedule_missing' : 'pending_evidence',
-    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram, review,
+    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram, review, restrictions,
     sourceCutoff: stockDocument?.period_end ?? null,
     historicalPlantBalance: historicalResult.data?.length === 1 ? historicalResult.data[0] : null,
     planConflict: (plansResult.data?.length ?? 0) > 1,

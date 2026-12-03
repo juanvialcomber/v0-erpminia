@@ -11,6 +11,7 @@ export type DailyClosureData = {
     rows?:Array<{key:string;actual:Metric|null;expected:Metric|null;gap:number|null;compliance:number|null}&PlanPace>};
   receivedProgram?:{state:ProgramState;code:string|null;source:string|null;start:string|null;end:string|null};
   planConflict?:boolean;
+  restrictions?:{asOf:string;mines:Array<{key:string;name:string;signals:Array<{key:string;state:string}>}>}|null;
 };
 export type MiningPlanningLink={label:string;href:string;detail:string};
 export type MiningPlanningPriority={key:string;title:string;detail:string;href:string;date?:string};

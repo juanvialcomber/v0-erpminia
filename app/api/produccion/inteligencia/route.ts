@@ -25,7 +25,7 @@ export async function GET(request:NextRequest){
     context.supabase.from('production_metallurgy_deterministic_v2').select('operation_date').eq('organization_id',context.organizationId).order('operation_date',{ascending:false}).limit(1).maybeSingle(),
     context.supabase.from('production_mine_sources').select('id,code,name,normalized_name,status').eq('organization_id',context.organizationId).order('name'),
     context.supabase.from('production_mine_sectors').select('id,mine_source_id,name,normalized_name,status').eq('organization_id',context.organizationId).order('name'),
-    context.supabase.from('production_monthly_plans').select('id,plan_code,period_start,period_end,status,total_mineral_to_plant_tons,target_cu_grade_pct,planned_drilling_m,planned_advance_m').eq('organization_id',context.organizationId).eq('status','active').order('period_start',{ascending:false}).limit(12),
+    context.supabase.from('production_monthly_plans').select('id,plan_code,period_start,period_end,status,total_mineral_to_plant_tons,target_cu_grade_pct,planned_drilling_m,planned_advance_m').eq('organization_id',context.organizationId).in('status',['active','approved']).order('period_start',{ascending:false}).limit(12),
     context.supabase.from('production_monthly_plan_lines').select('id,plan_id,line_type,mine_source_id,mine_name_raw,sector_raw,level_raw,section_raw,planned_tons,planned_grade_pct,planned_advance_m,planned_drilling_m,priority,source_reference').eq('organization_id',context.organizationId).order('priority'),
     context.supabase.from('production_drilling_operational_summary_v1').select('min_date,max_date,report_rows,drilled_meters,holes,rigs,operators').eq('organization_id',context.organizationId).maybeSingle(),
     context.supabase.from('production_source_documents').select('source_file,source_file_sha256,period_start,period_end')
@@ -46,7 +46,7 @@ export async function GET(request:NextRequest){
   const dataThrough=[plantThrough,transportThrough,statsThrough].filter((v):v is string=>Boolean(v)).sort().at(-1)||null;
   const taggedPlans=plan.data||[];
   const latestTaggedPlan=taggedPlans[0]||null;
-  if(!dataThrough) return NextResponse.json({dataThrough:null,transportThrough:null,plantThrough:null,plan:null,planBaseline:{status:'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
+  if(!dataThrough) return NextResponse.json({receivedProgram,sectorReported:[],statsConflict,periodStart:null,mineSourceCutoff:null,sourceCoverage:{transportPlanFraction:0,elapsedTransportDays:0,totalPlanDays:0,policy:'Sin corte operacional comparable.'},attention:{alert:0,watch:0,ok:0,noComparison:0},semantics:{transport:'Sin corte',plan:'Sin comparación',drilling:'Sin corte',plant:'Sin corte'},dataThrough:null,transportThrough:null,plantThrough:null,plan:null,planBaseline:{status:'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
   const matchingPlans=taggedPlans.filter(p=>p.period_start<=dataThrough&&p.period_end>=dataThrough);
   const activePlan=matchingPlans.length===1?matchingPlans[0]:null;
 
