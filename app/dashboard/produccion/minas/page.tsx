@@ -97,6 +97,7 @@ export default function ProduccionDiariaMinasPage() {
   const status = balance && data?.selectedDate ? dayStatus({status:balance.status, adjustment:balance.continuity?.adjustment ?? null}) : null;
   const noAccess = error?.status === 401 || error?.status === 403;
   const chooseDate = (date: string) => { setSelectedDate(date); const url=new URL(window.location.href);url.searchParams.set('date',date);window.history.replaceState(null,'',url);closeRef.current?.scrollIntoView({block:'start',behavior:'instant'}); };
+  const showReview = () => { const element=document.getElementById('revision-ingenieria'); if(element){element.scrollIntoView({block:'start',behavior:'instant'}); element.querySelector<HTMLElement>('h2')?.focus({preventScroll:true});} };
   const showEvidence = () => { if(evidenceRef.current){evidenceRef.current.open=true;evidenceRef.current.scrollIntoView({block:'start',behavior:'instant'});evidenceRef.current.querySelector('summary')?.focus({preventScroll:true});} };
   const dailyMine = (key:string) => data?.mines.find(mine=>mine.key===key)?.extraction.dailyTons ?? null;
   return <div className="min-w-0 space-y-6">
@@ -132,13 +133,13 @@ export default function ProduccionDiariaMinasPage() {
             <div className="min-w-0">
               <div className={cn('flex items-center gap-2 text-sm font-semibold',status?.tone)}>
                 {selected?.needsReview || balance.status!=='source_balanced' || balance.continuity?.requiresReview?<AlertTriangle className="size-4 shrink-0" aria-hidden="true"/>:<CheckCircle2 className="size-4 shrink-0" aria-hidden="true"/>}
-                {status?.label}
+                {status?.label}{selected?.workflowState==='acknowledged'?' · Ajuste revisado':selected?.workflowState==='submitted'?' · En revisión de jefatura':selected?.workflowState==='returned'?' · Devuelto':''}
               </div>
               <p className="mt-2 text-sm text-muted-foreground">{pending.length ? pending.length+' de '+history.length+' días requieren revisión de diferencias o información.' : 'No hay revisiones pendientes; las cifras y salvedades de origen se conservan.'}</p>
               <p className="mt-1 text-xs text-muted-foreground">La recepción física requiere respaldo independiente del transporte informado.</p>
             </div>
-            <Button className="min-h-11 w-full shrink-0 sm:w-auto" onClick={(selected?.workflowPending ?? selected?.needsReview)?showEvidence:nextPending?()=>chooseDate(nextPending.date):showEvidence}>
-              {(selected?.workflowPending ?? selected?.needsReview)?'Revisar respaldo del día':nextPending?'Revisar día pendiente':'Ver respaldo del cierre'}<ArrowRight className="ml-2 size-4" aria-hidden="true"/>
+            <Button className="min-h-11 w-full shrink-0 sm:w-auto" onClick={(selected?.workflowPending ?? selected?.needsReview)?(data.review?.available&&data.review.kind?showReview:showEvidence):nextPending?()=>chooseDate(nextPending.date):showEvidence}>
+              {(selected?.workflowPending ?? selected?.needsReview)?(data.review?.available&&data.review.kind?'Gestionar revisión':'Revisar respaldo del día'):nextPending?'Revisar día pendiente':'Ver respaldo del cierre'}<ArrowRight className="ml-2 size-4" aria-hidden="true"/>
             </Button>
           </div>
           <section aria-label="Flujo de mineral" className="overflow-hidden border-y">

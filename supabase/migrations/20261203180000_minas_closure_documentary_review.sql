@@ -64,7 +64,7 @@ revoke all on function public.read_minas_closure_reviews(uuid,text,date) from pu
 grant execute on function public.read_minas_closure_reviews(uuid,text,date) to service_role;
 
 create function public.record_minas_closure_review(p_org uuid,p_actor uuid,p_document uuid,p_revision text,p_date date,p_kind text,p_action text,p_previous uuid,p_note text,p_reference text)
-returns public.production_mineral_closure_review_events language plpgsql security definer set search_path=pg_catalog,public as $$
+returns jsonb language plpgsql security definer set search_path=pg_catalog,public as $$
 declare actor_cargo text; actor_name_value text; snapshot jsonb; prior public.production_mineral_closure_review_events; receipt public.production_mineral_closure_review_events; next_state text;
 begin
  select c.name,p.full_name into actor_cargo,actor_name_value from public.profiles p join public.cargos c on c.id=p.cargo_id
@@ -87,7 +87,7 @@ begin
  else raise exception using errcode='42501',message='Acción no permitida para este cargo o estado'; end if;
  insert into public.production_mineral_closure_review_events(organization_id,source_document_id,source_revision,closure_date,case_kind,previous_event_id,state,actor_id,actor_name,note,evidence_reference)
  values(p_org,p_document,p_revision,p_date,p_kind,p_previous,next_state,p_actor,actor_name_value,btrim(p_note),btrim(p_reference)) returning * into receipt;
- return receipt;
-end; $$;
+ return to_jsonb(receipt);
+end; $;
 revoke all on function public.record_minas_closure_review(uuid,uuid,uuid,text,date,text,text,uuid,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.record_minas_closure_review(uuid,uuid,uuid,text,date,text,text,uuid,text,text) to service_role;
