@@ -49,8 +49,8 @@ export function PlantMetallurgyDashboard(){
   ].filter(Boolean) as Array<{title:string;detail:string}>;
   return <div className="space-y-6">
     <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Planta</PageHeaderEyebrow><PageHeaderTitle>Planta</PageHeaderTitle><PageHeaderDescription>{p?`Histórico de planta hasta ${date(p.dataThrough)}. La extracción y el stock más recientes se muestran aparte.`:'Tratamiento, ley, recuperación y cobre fino.'}</PageHeaderDescription></PageHeaderContent></PageHeader>
-    <PlantSourceCutoff/>
     <details className="border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver novedades de Planta</summary><WhatsappOperationalUpdates mode="plant"/></details>
+    <PlantSourceCutoff/>
     {error?<StatePanel tone="error" title="No fue posible cargar Planta" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}
     <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3" aria-label="Indicadores de producción fino">{metrics.map(m=>{const Icon=m.icon;return <div key={m.label} className="bg-card px-5 py-4"><div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{m.label}</p><Icon className="h-4 w-4 text-muted-foreground"/></div><p className="mt-2 text-2xl font-semibold tracking-tight">{isLoading?'—':m.value}</p><p className="mt-1 text-xs text-muted-foreground">{m.detail}</p></div>})}</section>
     <section className="overflow-hidden rounded-lg border bg-card">
