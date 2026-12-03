@@ -146,6 +146,7 @@ export default function GanttProgressPage() {
         <div className="divide-y">
           {displayUnits.map((unit) => {
             const progress = unitProgress(unit);
+            const progressLabel = progress == null ? 'N/D' : `${progress}%`;
             const verified = unit.gates.filter((gate) => gate.state === 'verified').length;
             const blocked = unit.gates.some((gate) => gate.state === 'blocked');
             const latest = latestByUnit.get(unit.key);
@@ -153,7 +154,7 @@ export default function GanttProgressPage() {
             return <article key={unit.key} className="space-y-4 px-5 py-5">
               <div className="grid gap-4 lg:grid-cols-[220px_1fr_100px] lg:items-center">
                 <div><div className="flex items-center gap-2"><h3 className="font-semibold">{unit.name}</h3><span className="rounded-full border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{sourceStatusLabel(unit.sourceStatus)}</span></div><p className="mt-1 text-xs text-muted-foreground">{unit.phase}</p><p className="mt-1 text-xs text-muted-foreground">{date.format(new Date(`${unit.startsOn}T12:00:00`))} → {date.format(new Date(`${unit.endsOn}T12:00:00`))}</p></div>
-                <div><div className="mb-2 flex items-center justify-between gap-3 text-xs"><span className="text-muted-foreground">{verified} de 5 revisiones completas</span><span className="font-medium">{progress == null ? 'N/D (Sin revisión)' : `${progress}%`}</span></div><Progress value={progress ?? 0} aria-label={progress == null ? `${unit.name}: sin evaluación` : `${unit.name}: ${progress}%`} /></div>
+                <div><div className="mb-2 flex items-center justify-between gap-3 text-xs"><span className="text-muted-foreground">{verified} de 5 revisiones completas</span><span className="font-medium">{progress == null ? 'Sin revisión' : progressLabel}</span></div><Progress value={progress ?? 0} aria-label={progress == null ? `${unit.name}: sin evaluación` : `${unit.name}: ${progress}%`} /></div>
                 <div className="text-right">{blocked ? <span className="inline-flex items-center gap-1 text-xs font-medium text-destructive"><AlertTriangle className="h-3.5 w-3.5" />Bloqueado</span> : progress == null ? <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"><CircleDashed className="h-3.5 w-3.5" />Sin revisión</span> : progress === 100 ? <span className="inline-flex items-center gap-1 text-xs font-medium"><CheckCircle2 className="h-3.5 w-3.5" />Completo</span> : <span className="inline-flex items-center gap-1 text-xs font-medium"><Clock3 className="h-3.5 w-3.5" />En curso</span>}</div>
               </div>
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{unit.gates.map((gate) => <details key={gate.key} className="rounded-md border bg-muted/10 px-3 py-2"><summary className="cursor-pointer text-xs font-medium">{gate.label}<span className="ml-2 text-[10px] text-muted-foreground">{stateLabel(gate.state)}</span></summary><p className="mt-2 text-xs text-muted-foreground">{gate.evidence || 'Sin evidencia registrada todavía.'}</p></details>)}</div>
