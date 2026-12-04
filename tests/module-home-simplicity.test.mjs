@@ -33,7 +33,6 @@ test('primary summaries stay compact', () => {
   assert.match(files.finanzas, /sm:grid-cols-3/);
 });
 
-
 test('area navigation keeps secondary destinations under More menus', async () => {
   const [maintenanceLayout, purchasesLayout, productionLayout, financeLayout, sustainabilityLayout, legalLayout] = await Promise.all([
     readFile(new URL('../app/dashboard/mantenimiento/layout.tsx', import.meta.url), 'utf8'),
@@ -67,5 +66,5 @@ test('legal keeps key work on the primary navigation', async () => {
   assert.doesNotMatch(primaryMatch[1], /Transportistas/);
   assert.match(legalLayout, /label: 'Contratos y pagos'/);
   assert.match(legalLayout, /label: 'Pendientes'/);
-  assert.match(legalLayout, /secondary\\.map\\(link\\)/);
+  assert.ok(legalLayout.includes('{secondary.map(link)}'));
 });
