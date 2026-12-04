@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api/guard';
 import { hashPortalCredential, LAPATAGUA_ORGANIZATION_ID } from '@/lib/api/lapatagua-eecc-portal';
-import { isAdminRole } from '@/lib/api/module-access';
+import { getModuleAccessLevel, isAdminRole, MODULE_KEYS } from '@/lib/api/module-access';
 import { currentCompliancePeriod, findActivePortalCompany, normalizeRutDigits } from '@/lib/subcontractor-session';
-import { CARPETA_ARRANQUE_DOCUMENTS } from '@/lib/carpeta-arranque';
+import { CARPETA_ARRANQUE_DOCUMENTS, IAS_PORTAL_REVIEWER_EMAIL, IAS_PORTAL_RUT } from '@/lib/carpeta-arranque';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,14 @@ async function loadCompany(request: NextRequest, id: string) {
   if (!auth.authorized || !auth.user) {
     return { response: auth.response || NextResponse.json({ error: 'No autenticado' }, { status: 401 }) } as const;
   }
-  if (auth.organizationId !== LAPATAGUA_ORGANIZATION_ID || !isAdminRole(auth.role)) {
+  const isAdmin = isAdminRole(auth.role);
+  if (auth.organizationId !== LAPATAGUA_ORGANIZATION_ID) {
+    return { response: NextResponse.json({ error: 'Sin permiso para administrar el portal' }, { status: 403 }) } as const;
+  }
+  const canRotateIas = !isAdmin &&
+    auth.user.email?.trim().toLowerCase() === IAS_PORTAL_REVIEWER_EMAIL &&
+    await getModuleAccessLevel(auth.user.id, auth.role, MODULE_KEYS.LEGAL_EECC) === 'ED';
+  if (!isAdmin && !canRotateIas) {
     return { response: NextResponse.json({ error: 'Sin permiso para administrar el portal' }, { status: 403 }) } as const;
   }
   const supabase = getSupabaseServerClient();
@@ -25,10 +32,13 @@ async function loadCompany(request: NextRequest, id: string) {
     return { response: NextResponse.json({ error: 'Empresa activa no encontrada' }, { status: 404 }) } as const;
   }
   const rut = normalizeRutDigits(company.rut);
+  if (!isAdmin && rut !== IAS_PORTAL_RUT) {
+    return { response: NextResponse.json({ error: 'Sin permiso para administrar el portal' }, { status: 403 }) } as const;
+  }
   if (!/^[0-9]{1,8}[0-9K]$/.test(rut)) {
     return { response: NextResponse.json({ error: 'La empresa necesita un RUT válido' }, { status: 409 }) } as const;
   }
-  return { supabase, rut, actorId: auth.user.id };
+  return { supabase, rut, actorId: auth.user.id, isAdmin };
 }
 
 async function loadSettings(supabase: ReturnType<typeof getSupabaseServerClient>, id: string, rut: string) {
@@ -54,7 +64,11 @@ export async function GET(request: NextRequest, { params }: Params) {
     const { id } = await params;
     const context = await loadCompany(request, id);
     if (context.response) return context.response;
-    return NextResponse.json(await loadSettings(context.supabase, id, context.rut));
+    const settings = await loadSettings(context.supabase, id, context.rut);
+    if (!context.isAdmin && (!settings.account?.enabled || settings.account.requires_password)) {
+      return NextResponse.json({ error: 'La cuenta de IAS debe estar habilitada para cambiar su clave' }, { status: 409 });
+    }
+    return NextResponse.json({ ...settings, canManageAccount: context.isAdmin });
   } catch (error) {
     console.error('[eecc-portal-access] read error:', error);
     return NextResponse.json({ error: 'No se pudo consultar el acceso al portal' }, { status: 503 });
@@ -69,6 +83,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const { id } = await params;
     const context = await loadCompany(request, id);
     if (context.response) return context.response;
+    if (!context.isAdmin) return NextResponse.json({ error: 'Sin permiso para crear carpetas' }, { status: 403 });
     const { supabase, actorId } = context;
     const { data, error } = await supabase.rpc('eecc_portal_prepare_folder', {
       p_eecc_id: id, p_organization_id: LAPATAGUA_ORGANIZATION_ID, p_actor: actorId,
@@ -103,9 +118,28 @@ export async function PUT(request: NextRequest, { params }: Params) {
     if (body.revision !== (account?.revision ?? null)) {
       return NextResponse.json({ error: 'El acceso cambió. Vuelve a abrir la configuración.' }, { status: 409 });
     }
-    if (!body.enabled && !account) return NextResponse.json({ success: true });
-
     const password: string = body.password ?? '';
+    if (!context.isAdmin) {
+      if (!body.enabled || !account?.enabled || account.requires_password || body.folderId !== account.folder_id) {
+        return NextResponse.json({ error: 'Legal solo puede cambiar la clave de la cuenta activa de IAS' }, { status: 403 });
+      }
+      if (password.length < 16 || password.length > 512 || !password.trim()) {
+        return NextResponse.json({ error: 'La clave debe tener entre 16 y 512 caracteres' }, { status: 400 });
+      }
+      const result = await supabase.from('eecc_portal_accounts')
+        .update({ password_hash: await hashPortalCredential(password), revision: randomUUID() })
+        .eq('eecc_id', id)
+        .eq('rut', rut)
+        .eq('enabled', true)
+        .eq('revision', account.revision)
+        .select('eecc_id')
+        .maybeSingle();
+      if (result.error) throw result.error;
+      if (!result.data) return NextResponse.json({ error: 'El acceso cambió. Vuelve a abrir la configuración.' }, { status: 409 });
+      return NextResponse.json({ success: true });
+    }
+
+    if (!body.enabled && !account) return NextResponse.json({ success: true });
     const needsPassword = body.enabled && (!account || account.requires_password);
     if ((needsPassword || password.length > 0) && (password.length < 16 || password.length > 512 || !password.trim())) {
       return NextResponse.json({ error: 'La clave debe tener entre 16 y 512 caracteres' }, { status: 400 });
