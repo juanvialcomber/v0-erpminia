@@ -1,3 +1,4 @@
+
 'use client';
 
 import type { ReactNode } from 'react';
@@ -7,13 +8,13 @@ import { cn } from '@/lib/utils';
 
 const primary = [
   { href: '/dashboard/legal', label: 'Hoy' },
-  { href: '/dashboard/legal/inbox', label: 'Pendientes' },
+  { href: '/dashboard/legal/avances-pagos', label: 'Contratos y pagos' },
   { href: '/dashboard/legal/contratistas-documentos', label: 'Proveedores' },
-  { href: '/dashboard/legal/aplicabilidad-eecc', label: 'Requisitos EECC' },
-  { href: '/dashboard/legal/documentos', label: 'Archivo Legal' },
 ];
 const secondary = [
-  { href: '/dashboard/legal/avances-pagos', label: 'Contratos y pagos' },
+  { href: '/dashboard/legal/inbox', label: 'Pendientes' },
+  { href: '/dashboard/legal/aplicabilidad-eecc', label: 'Requisitos EECC' },
+  { href: '/dashboard/legal/documentos', label: 'Archivo Legal' },
   { href: '/dashboard/legal/pagos-facturas', label: 'Pagos y facturas' },
   { href: '/dashboard/legal/transportistas', label: 'Transportistas' },
   { href: '/dashboard/legal/control-contractual', label: 'Control contractual' },
