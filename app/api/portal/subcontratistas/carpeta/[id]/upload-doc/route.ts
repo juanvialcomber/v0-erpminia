@@ -90,7 +90,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       file_name: normalizeText(file.name),
       file_path: uploadData.path,
       file_size_bytes: file.size,
-      uploaded_by: session.user.session_id,
+      // External uploads are attributed to the contractor through the authorized folder.
+      // uploaded_by references internal profiles, not external session IDs.
+      uploaded_by: null,
       uploaded_at: new Date().toISOString(),
       l1_status: null,
       l2_status: null,
