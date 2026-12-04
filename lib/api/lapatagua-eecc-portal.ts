@@ -1,32 +1,30 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { NextRequest } from 'next/server';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import type { NextRequest } from 'next/server';
 
 export const LAPATAGUA_ORGANIZATION_ID = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
 
-export function normalizePortalRut(value: unknown) {
-  return String(value ?? '').trim().replace(/[.\s]/g, '').toUpperCase();
+const deriveKey = promisify(scrypt);
+const emptyHash = '0'.repeat(96);
+const portalHashPattern = /^[0-9a-f]{96}$/;
+
+export async function hashPortalCredential(password: string) {
+  const salt = randomBytes(16);
+  const key = await deriveKey(password, salt, 32) as Buffer;
+  return salt.toString('hex') + key.toString('hex');
 }
 
-// The pilot is explicitly bound to a canonical company and folder. No default access.
-export function getPortalPilot() {
-  const eeccId = process.env.LAPATAGUA_EECC_PILOT_COMPANY_ID?.trim();
-  const folderId = process.env.LAPATAGUA_EECC_PILOT_FOLDER_ID?.trim();
-  const digest = process.env.LAPATAGUA_EECC_PILOT_CREDENTIAL_SHA256?.trim();
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!eeccId || !folderId || !digest || !uuid.test(eeccId) || !uuid.test(folderId) || !/^[0-9a-f]{64}$/i.test(digest)) return null;
-  return { eeccId, folderId, digest };
-}
-
-export function verifyPortalCredential(value: string, digest: string) {
-  if (!value || value.length > 512 || !/^[0-9a-f]{64}$/i.test(digest)) return false;
-  return timingSafeEqual(createHash('sha256').update(value).digest(), Buffer.from(digest, 'hex'));
+export async function verifyPortalCredential(password: string, hash?: string | null) {
+  if (!password || password.length > 512) return false;
+  const validHash = typeof hash === 'string' && portalHashPattern.test(hash);
+  const value = validHash ? hash : emptyHash;
+  const key = await deriveKey(password, Buffer.from(value.slice(0, 32), 'hex'), 32) as Buffer;
+  return timingSafeEqual(key, Buffer.from(value.slice(32), 'hex')) && validHash;
 }
 
 export function getPortalAttemptKey(rut: string, request: NextRequest) {
-  const ip = request.headers.get('x-real-ip')
-    || request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()
-    || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+  const ip = request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()
+    || request.headers.get('x-real-ip')
     || 'unknown';
-  return createHash('sha256').update(`${normalizePortalRut(rut)}|${ip}`).digest('hex');
+  return createHash('sha256').update(`${rut}|${ip}`).digest('hex');
 }
-
