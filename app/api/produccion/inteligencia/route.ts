@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
+import { compareReportedExtraction, extractionMonthEnd } from '@/lib/production/engineering-plan-period.mjs';
 
 const norm=(value:string|null|undefined)=>(value||'').trim().toLocaleLowerCase('es-CL').replace(/\s+/g,' ');
 const entityKey=(value:string|null|undefined)=>norm(value).replace(/^mina\s+/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'');
@@ -24,13 +25,13 @@ export async function GET(request:NextRequest){
     context.supabase.from('production_metallurgy_deterministic_v2').select('operation_date').eq('organization_id',context.organizationId).order('operation_date',{ascending:false}).limit(1).maybeSingle(),
     context.supabase.from('production_mine_sources').select('id,code,name,normalized_name,status').eq('organization_id',context.organizationId).order('name'),
     context.supabase.from('production_mine_sectors').select('id,mine_source_id,name,normalized_name,status').eq('organization_id',context.organizationId).order('name'),
-    context.supabase.from('production_monthly_plans').select('id,plan_code,period_start,period_end,status,total_mineral_to_plant_tons,target_cu_grade_pct,planned_drilling_m,planned_advance_m').eq('organization_id',context.organizationId).eq('status','active').order('period_start',{ascending:false}).limit(12),
+    context.supabase.from('production_monthly_plans').select('id,plan_code,period_start,period_end,status,total_mineral_to_plant_tons,target_cu_grade_pct,planned_drilling_m,planned_advance_m').eq('organization_id',context.organizationId).in('status',['active','approved']).order('period_start',{ascending:false}).limit(12),
     context.supabase.from('production_monthly_plan_lines').select('id,plan_id,line_type,mine_source_id,mine_name_raw,sector_raw,level_raw,section_raw,planned_tons,planned_grade_pct,planned_advance_m,planned_drilling_m,priority,source_reference').eq('organization_id',context.organizationId).order('priority'),
     context.supabase.from('production_drilling_operational_summary_v1').select('min_date,max_date,report_rows,drilled_meters,holes,rigs,operators').eq('organization_id',context.organizationId).maybeSingle(),
-    context.supabase.from('production_source_documents').select('source_file,source_file_sha256,period_end')
-      .eq('organization_id',context.organizationId).eq('canonical_role','canonical')
-      .ilike('source_file','ESTADISTICAS DE PRODUCCION %.xlsx')
-      .order('period_end',{ascending:false}).limit(1).maybeSingle(),
+    context.supabase.from('production_source_documents').select('source_file,source_file_sha256,period_start,period_end')
+      .eq('organization_id',context.organizationId).eq('canonical_role','canonical').eq('source_kind','actual')
+      .ilike('source_file','ESTADISTICAS DE PRODUCCION %.xlsx').not('period_end','is',null).lte('period_end',chileToday())
+      .order('period_end',{ascending:false}).limit(2),
     readDocumentedProgram(context),
   ]);
   const baseError=latestMovement.error||latestPlant.error||mines.error||sectors.error||plan.error||planLines.error||drillingSummary.error||latestStatsDoc.error;
@@ -38,13 +39,16 @@ export async function GET(request:NextRequest){
 
   const plantThrough=latestPlant.data?.operation_date||null;
   const transportThrough=latestMovement.data?.movement_date||null;
-  const statsDoc=latestStatsDoc.data||null;
+  const statsDocs=latestStatsDoc.data??[];
+  const statsConflict=statsDocs.length>1&&statsDocs[0].period_end===statsDocs[1].period_end;
+  const statsDoc=statsConflict?null:statsDocs[0]??null;
   const statsThrough=statsDoc?.period_end||null;
   const dataThrough=[plantThrough,transportThrough,statsThrough].filter((v):v is string=>Boolean(v)).sort().at(-1)||null;
   const taggedPlans=plan.data||[];
   const latestTaggedPlan=taggedPlans[0]||null;
-  if(!dataThrough) return NextResponse.json({dataThrough:null,transportThrough:null,plantThrough:null,plan:null,planBaseline:{status:'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
-  const activePlan=taggedPlans.find(p=>p.period_start<=dataThrough&&p.period_end>=dataThrough)||null;
+  if(!dataThrough) return NextResponse.json({receivedProgram,sectorReported:[],statsConflict,periodStart:null,mineSourceCutoff:null,sourceCoverage:{transportPlanFraction:0,elapsedTransportDays:0,totalPlanDays:0,policy:'Sin corte operacional comparable.'},attention:{alert:0,watch:0,ok:0,noComparison:0},semantics:{transport:'Sin corte',plan:'Sin comparación',drilling:'Sin corte',plant:'Sin corte'},dataThrough:null,transportThrough:null,plantThrough:null,plan:null,planBaseline:{status:'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},mines:[],sectors:[],plantContext:null,drillingFreshness:drillingSummary.data||null});
+  const matchingPlans=taggedPlans.filter(p=>p.period_start<=dataThrough&&p.period_end>=dataThrough);
+  const activePlan=matchingPlans.length===1?matchingPlans[0]:null;
 
   const planStart=activePlan?.period_start||`${dataThrough.slice(0,7)}-01`;
   const planEnd=activePlan?.period_end||dataThrough;
@@ -86,7 +90,7 @@ export async function GET(request:NextRequest){
   const mineAgg=new Map<string,any>();
   const ensureMine=(mineId:string|null,mineName:string)=>{
     const key=mineId||norm(mineName)||'sin-mina';
-    if(!mineAgg.has(key)) mineAgg.set(key,{key,mineId,mineName:mineName||'Sin mina',actualTons:0,movements:0,plannedTons:0,expectedTonsToCutoff:0,plannedGradePct:null,sourceUnit:'t',comparable:true,observedVsExpectedPct:null as number|null,attention:'no_comparison' as Attention});
+    if(!mineAgg.has(key)) mineAgg.set(key,{key,mineId,mineName:mineName||'Sin mina',actualTons:0,movements:0,plannedTons:null,expectedTonsToCutoff:null,plannedGradePct:null,sourceUnit:'t',comparable:false,observedVsExpectedPct:null as number|null,attention:'no_comparison' as Attention});
     return mineAgg.get(key);
   };
 
@@ -97,13 +101,8 @@ export async function GET(request:NextRequest){
     item.movements+=1;
   }
 
-  for(const line of activeLines.filter(l=>l.line_type==='mine_total')){
-    const mine=line.mine_source_id?mineById.get(line.mine_source_id):null;
-    const item=ensureMine(line.mine_source_id,mine?.name||line.mine_name_raw||'');
-    item.plannedTons+=num(line.planned_tons);
-    item.expectedTonsToCutoff+=num(line.planned_tons)*transportPlanFraction;
-    if(line.planned_grade_pct!==null) item.plannedGradePct=num(line.planned_grade_pct);
-  }
+  // Without canonical extraction statistics, transport remains historical context.
+  // The documented monthly program is displayed separately; do not blend its totals into transport.
 
   const sourceMetric=(recordType:string,role:string)=>{
     const matches=(sourceStats.data||[]).filter(row=>row.record_type===recordType);
@@ -138,9 +137,10 @@ export async function GET(request:NextRequest){
   }
 
   const mineRows=[...mineAgg.values()].map(item=>{
-    const pace=item.comparable&&item.actualTons!==null&&item.expectedTonsToCutoff>0?(item.actualTons/item.expectedTonsToCutoff)*100:null;
+    const comparison=compareReportedExtraction(statsThrough&&item.actualTons!==null?{amount:item.actualTons,unit:item.sourceUnit}:null,statsThrough&&item.expectedTonsToCutoff!==null?{amount:item.expectedTonsToCutoff,unit:item.expectedUnit??null}:null,statsThrough&&item.plannedTons!==null?{amount:item.plannedTons,unit:item.monthUnit??null}:null,{start:statsDoc?.period_start??null,end:extractionMonthEnd(statsThrough),cutoff:statsThrough});
+    const pace=comparison.compliance;
     const attention:Attention=pace===null?'no_comparison':pace<70?'alert':pace<90?'watch':'ok';
-    return {...item,observedVsExpectedPct:pace,attention};
+    return {...item,observedVsExpectedPct:pace,gapTons:comparison.gap,monthProgress:comparison.monthProgress,remaining:comparison.remaining,projection:comparison.projection,attention};
   }).sort((a,b)=>{
     const rank=(v:Attention)=>v==='alert'?0:v==='watch'?1:v==='ok'?2:3;
     return rank(a.attention)-rank(b.attention)||(b.plannedTons??0)-(a.plannedTons??0)||(b.actualTons??0)-(a.actualTons??0);
@@ -197,20 +197,20 @@ export async function GET(request:NextRequest){
   const sectorReported=(sourceStats.data||[]).filter(row=>row.record_type==='sector_monthly_actual_plan_source').flatMap(row=>{
     const v=(row.normalized_values||{}) as Record<string,unknown>;
     if(v.cutoff!==statsThrough||v.unit!=='t'||v.role!=='source_sector_breakdown'||!row.entity_label||typeof v.mine!=='string')return [];
-    const finite=(x:unknown)=>typeof x==='number'&&Number.isFinite(x)?x:null;
+    const finite=(x:unknown)=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null;
     const actual=finite(v.actual_to_cutoff_t),expected=finite(v.plan_to_cutoff_t),target=finite(v.monthly_plan_t);
+    const unit=typeof v.reported_unit==='string'?v.reported_unit:'t (base sin confirmar)';
+    const comparison=compareReportedExtraction(actual===null?null:{amount:actual,unit},expected===null?null:{amount:expected,unit},target===null?null:{amount:target,unit});
     return [{key:row.source_sheet+':'+row.source_row,mine:v.mine,sector:row.entity_label,section:typeof v.section==='string'?v.section:null,
-      actual,expected,target,gap:actual!==null&&expected!==null?actual-expected:null,
-      compliance:actual!==null&&expected!==null&&expected>0?actual/expected*100:null,
-      sheet:row.source_sheet,row:row.source_row,source:statsDoc?.source_file??null,
-      unit:typeof v.reported_unit==='string'?v.reported_unit:'t (base sin confirmar)'}];
+      actual,expected,target,gap:comparison.gap,compliance:comparison.compliance,
+      sheet:row.source_sheet,row:row.source_row,source:statsDoc?.source_file??null,unit}];
   });
   const asOfToday=chileToday();
   return NextResponse.json({
-    receivedProgram,sectorReported,periodStart:planStart,dataThrough,plantThrough,transportThrough,mineSourceCutoff:statsThrough,plan:activePlan,planBaseline:{status:activePlan?'current':'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},freshness:{asOf:asOfToday,operationalCutoff:dataThrough,extraction:{through:statsThrough,lagDays:daysBetween(dataThrough,statsThrough),ageDays:daysBetween(asOfToday,statsThrough)},transport:{through:transportThrough,lagDays:daysBetween(dataThrough,transportThrough),ageDays:daysBetween(asOfToday,transportThrough)},plant:{through:plantThrough,lagDays:daysBetween(dataThrough,plantThrough),ageDays:daysBetween(asOfToday,plantThrough)}},mines:mineRows.map(row=>({...row,gapTons:row.comparable&&row.actualTons!==null&&row.expectedTonsToCutoff!==null?row.actualTons-row.expectedTonsToCutoff:null})),sectors:sectorRows,
+    receivedProgram,sectorReported,statsConflict,periodStart:planStart,dataThrough,plantThrough,transportThrough,mineSourceCutoff:statsThrough,plan:activePlan,planBaseline:{status:activePlan?'current':'no_current_plan',latestTaggedPlan:latestTaggedPlan?{planCode:latestTaggedPlan.plan_code,periodStart:latestTaggedPlan.period_start,periodEnd:latestTaggedPlan.period_end,status:latestTaggedPlan.status}:null},freshness:{asOf:asOfToday,operationalCutoff:dataThrough,extraction:{through:statsThrough,lagDays:daysBetween(dataThrough,statsThrough),ageDays:daysBetween(asOfToday,statsThrough)},transport:{through:transportThrough,lagDays:daysBetween(dataThrough,transportThrough),ageDays:daysBetween(asOfToday,transportThrough)},plant:{through:plantThrough,lagDays:daysBetween(dataThrough,plantThrough),ageDays:daysBetween(asOfToday,plantThrough)}},mines:mineRows,sectors:sectorRows,
     sourceCoverage:{transportPlanFraction,elapsedTransportDays,totalPlanDays,policy:statsThrough
       ? 'El ritmo por mina prioriza la estadística canónica de extracción al corte. TM detallado permanece como trazabilidad histórica y no reemplaza el acumulado canónico más reciente.'
-      : 'El ritmo compara transporte observado sólo contra líneas mine_total del plan mensual, prorrateadas hasta el corte real de TM. Líneas chamber, preparation y development no se suman porque son vistas solapadas del mismo plan.'},
+      : statsConflict?'Estadísticas del mismo corte en conflicto; no se calcula cumplimiento.':'El transporte detallado permanece como contexto. Sin una estadística de extracción comparable no se calcula cumplimiento ni se prorratea el plan mensual.'},
     attention:{alert:attentionCounts.alert||0,watch:attentionCounts.watch||0,ok:attentionCounts.ok||0,noComparison:attentionCounts.no_comparison||0},
     plantContext:{scope:'global_plant_only',treatedTons,avgHeadGradePct:weighted('head_grade'),avgRecoveryPct:weighted('recovery'),shifts:met.length,assayed,assayCoveragePct:met.length?(assayed/met.length)*100:0,note:'Planta permanece como contexto global: no se atribuye ley ni recuperación a una mina o sector sin linaje directo de alimentación.'},
     drillingFreshness:drillingSummary.data||null,

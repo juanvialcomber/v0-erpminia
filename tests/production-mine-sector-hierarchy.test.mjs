@@ -42,7 +42,8 @@ test('mine intelligence rejects historical active plans outside the operational 
     readFile(new URL('../components/production/mine-sector-intelligence.tsx', import.meta.url), 'utf8'),
   ]);
 
-  assert.match(api, /taggedPlans\.find\(p=>p\.period_start<=dataThrough&&p\.period_end>=dataThrough\)/);
+  assert.match(api, /taggedPlans\.filter\(p=>p\.period_start<=dataThrough&&p\.period_end>=dataThrough\)/);
+  assert.match(api, /matchingPlans\.length===1\?matchingPlans\[0\]:null/);
   assert.match(api, /activePlan\?\(planLines\.data\|\|\[\]\)\.filter\(l=>l\.plan_id===activePlan\.id\):\[\]/);
   assert.match(api, /status:activePlan\?'current':'no_current_plan'/);
   assert.match(api, /no se reutilizan líneas sectoriales de un plan histórico marcado active/);
@@ -59,7 +60,8 @@ test('mine decisions expose freshness, real deviation and a prioritized exceptio
   ]);
 
   assert.match(api, /freshness:\{asOf:asOfToday,operationalCutoff:dataThrough/);
-  assert.match(api, /gapTons:row\.comparable&&row\.actualTons!==null&&row\.expectedTonsToCutoff!==null\?row\.actualTons-row\.expectedTonsToCutoff:null/);
+  assert.match(api, /gapTons:comparison\.gap/);
+  assert.match(api, /const comparison=compareReportedExtraction\(/);
   assert.match(api, /item\.comparable=Boolean\(actual\?\.unit&&actual\.unit===expected\?\.unit\)/);
   assert.match(api, /item\.actualTons=actual\?\.amount\?\?null/);
   assert.match(component, /No existe plan mensual vigente/);
@@ -78,7 +80,8 @@ test('mine exceptions expose accountable owner, hold state and source-based clos
   assert.match(component, /source\.key==='extraction'\?'JEFE ING\. PLA MINA':'Gerente de Operaciones'/);
   assert.match(component, /JEFE MINA DON JAIME/);
   assert.match(component, /JEFE MINA PEUMO/);
-  assert.match(component, /status:extractionStale\?'HOLD':'ACTIONABLE'/);
+  assert.match(component, /status:'HOLD'/);
+  assert.match(component, /Contrastar la referencia reportada con el programa autorizado/);
   assert.match(component, /Responsable:/);
   assert.match(component, /Estado:/);
   assert.match(component, /Cierre:/);

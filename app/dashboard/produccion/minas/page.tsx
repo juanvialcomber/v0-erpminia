@@ -5,6 +5,7 @@ import { MinasClosureReview } from '@/components/production/minas-closure-review
 import type { ClosureReview, ClosureReviewState } from '@/lib/production/minas-closure-review.mjs';
 import { DocumentedProgramSummary } from '@/components/production/documented-program';
 import type { DocumentedProgram } from '@/lib/production/documented-program';
+import type { MiningRestrictions } from '@/lib/production/mining-restrictions';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import useSWR from 'swr';
 import { AlertTriangle, ArrowDown, ArrowRight, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
@@ -18,10 +19,13 @@ type Mine = { key: string; name: string; extraction: { dailyTons: number | null;
 type BalanceStatus = 'source_balanced' | 'difference' | 'pending_evidence';
 type Day = { date: string; peumoTons: number | null; donJaimeTons: number | null; closingTons: number | null; status: BalanceStatus; adjustment: number | null; needsReview: boolean; workflowPending?:boolean; workflowState?:ClosureReviewState|null };
 type Metric = { amount: number; unit:string; sheet: string | null; row: number | null };
-type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: Metric | null; target: Metric | null; gap: number | null; compliance: number | null };
+type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: Metric | null; target: Metric | null; gap: number | null; compliance: number | null; monthProgress?:number|null; remaining?:number|null; projection?:{amount:number;unit:string;elapsedDays:number;totalDays:number}|null; closureCoverage?:{through:string|null;days:number;expectedDays:number|null} };
 type DailyResponse = {
   receivedProgram?:DocumentedProgram;
+  selectedProgram?:DocumentedProgram;
+  selectedProgramDate?:string;
   review?:ClosureReview|null;
+  restrictions?:MiningRestrictions|null;
   selectedDate: string | null; availableDates: string[]; sourceCutoff: string | null; planDate: string;
   mines: Mine[]; planConflict: boolean; history: Day[];
   monthlySummary: { status: 'reported' | 'missing' | 'conflict' | 'unavailable'; cutoff: string | null; sourceFile: string | null; rows: MonthlyRow[] };
@@ -99,6 +103,7 @@ export default function ProduccionDiariaMinasPage() {
   const chooseDate = (date: string) => { setSelectedDate(date); const url=new URL(window.location.href);url.searchParams.set('date',date);window.history.replaceState(null,'',url);closeRef.current?.scrollIntoView({block:'start',behavior:'instant'}); };
   const showReview = () => { const element=document.getElementById('revision-ingenieria'); if(element){element.scrollIntoView({block:'start',behavior:'instant'}); element.querySelector<HTMLElement>('h2')?.focus({preventScroll:true});} };
   const showEvidence = () => { if(evidenceRef.current){evidenceRef.current.open=true;evidenceRef.current.scrollIntoView({block:'start',behavior:'instant'});evidenceRef.current.querySelector('summary')?.focus({preventScroll:true});} };
+  const restrictions = data?.restrictions;
   const dailyMine = (key:string) => data?.mines.find(mine=>mine.key===key)?.extraction.dailyTons ?? null;
   return <div className="min-w-0 space-y-6">
     <header className="space-y-1">
@@ -191,19 +196,24 @@ export default function ProduccionDiariaMinasPage() {
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="monthly-heading" className="text-lg font-semibold">Producción y programa mensual</h2><Link href="/dashboard/produccion/inteligencia" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline">Ver Mina / Sector <ArrowRight className="size-4" aria-hidden="true"/></Link></div>
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] xl:gap-8">
           <div className="min-w-0 space-y-4">
-            <div><h3 className="text-base font-semibold">Avance informado al corte</h3><p className="mt-1 text-xs text-muted-foreground">{data.monthlySummary.cutoff?dayLabel(data.monthlySummary.cutoff)+' · Estadísticas de extracción del mismo período.':'No hay estadísticas disponibles para el día seleccionado.'}</p></div>
+            <div><h3 className="text-base font-semibold">Avance frente a la referencia informada</h3><p className="mt-1 text-xs text-muted-foreground">{data.monthlySummary.cutoff?dayLabel(data.monthlySummary.cutoff)+' · Estadísticas de extracción del mismo período.':'No hay estadísticas disponibles para el día seleccionado.'}</p></div>
             {data.monthlySummary.status==='reported'?data.monthlySummary.rows.map(row=><div key={row.key} className="space-y-2">
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{row.name}</span><span className={cn('font-semibold tabular-nums',row.compliance===null?'text-muted-foreground':row.compliance>=100?'text-secondary':'text-primary')}>{row.compliance===null?'Sin comparación':percentages.format(row.compliance)+'%'}</span></div>
               {row.compliance!==null?<div role="meter" aria-label={'Cumplimiento al corte '+row.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,Math.max(0,row.compliance))} aria-valuetext={percentages.format(row.compliance)+' por ciento del plan al corte'} className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn('h-full rounded-full',row.compliance>=100?'bg-secondary':'bg-primary')} style={{width:Math.min(100,Math.max(0,row.compliance))+'%'}}/></div>:null}
               <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm"><span>Real <strong className="tabular-nums">{metricQuantity(row.actual)}</strong></span><span className="text-muted-foreground">Esperado al corte {metricQuantity(row.expected)}</span></div>
               <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>Meta mensual de la estadística: {metricQuantity(row.target)}</span><span>Desviación: {row.gap===null?'Sin comparación':(row.gap>0?'+':'')+tons.format(row.gap)+' '+(row.actual?.unit??'t')}</span></div>
+               {row.monthProgress!=null||row.remaining!=null?<p className="text-xs text-muted-foreground">Avance mensual de referencia: {row.monthProgress==null?'Sin comparación':percentages.format(row.monthProgress)+'%'} · Pendiente: {row.remaining==null?'Sin dato':tons.format(row.remaining)+' '+(row.actual?.unit??'')}</p>:null}
+               {row.projection?<p className="text-xs text-muted-foreground">Escenario de cierre al ritmo calendario: {tons.format(row.projection.amount)} {row.projection.unit} ({row.projection.elapsedDays}/{row.projection.totalDays} días). No es un plan aprobado.</p>:null}
+               {row.closureCoverage?.expectedDays!=null?<p className="text-xs text-muted-foreground">Cierres diarios con extracción: {row.closureCoverage.days}/{row.closureCoverage.expectedDays} días al {dayLabel(row.closureCoverage.through)}. No se suman nuevamente al acumulado.</p>:null}
             </div>):<p className="text-sm text-muted-foreground">{data.monthlySummary.status==='conflict'?'Hay dos estadísticas del mismo corte. Se necesita identificar la versión vigente.':data.monthlySummary.status==='unavailable'?'No fue posible consultar las estadísticas; el cierre diario sigue disponible.':'Falta una estadística del mismo período con fecha igual o anterior al día elegido.'}</p>}
           </div>
           <div className="min-w-0 space-y-4 border-t pt-4 xl:border-t-0 xl:border-l xl:pl-6 xl:pt-0">
-            <DocumentedProgramSummary program={data.receivedProgram} mode="mines" showDetails={false}/>
+            <p className="text-xs text-muted-foreground">Programa del período del cierre: {dayLabel(data.selectedProgramDate ?? data.selectedDate)}.</p>
+            <DocumentedProgramSummary program={data.selectedProgram} mode="mines" showDetails={false}/>
           </div>
         </div>
       </section>
+      {restrictions?<section id="restricciones" aria-label="Restricciones del programa" className="space-y-3 border-t pt-5"><div><h2 className="text-lg font-semibold">Restricciones del programa</h2><p className="text-xs text-muted-foreground">{dayLabel(restrictions.periodStart)} a {dayLabel(restrictions.asOf)} · Señales para revisión, no causas acreditadas de desviaciones.</p></div>{restrictions.mines.map(mine=><div key={mine.key} className="space-y-2 border-b pb-3"><h3 className="font-medium">{mine.name}</h3>{data.monthlySummary.cutoff?.slice(0,7)===restrictions.periodStart.slice(0,7)?(()=>{const row=data.monthlySummary.rows.find(r=>r.key===mine.key);return row?.gap!=null&&row.gap<0?<p className="text-sm">Brecha frente a referencia informada: {tons.format(row.gap)} {row.actual?.unit??''} al {dayLabel(data.monthlySummary.cutoff)}. Contrastar con las señales siguientes.</p>:null})():<p className="text-xs text-muted-foreground">El avance histórico no se compara con restricciones del mes actual.</p>}<div className="divide-y">{mine.signals.map(signal=><div key={signal.key} className="py-2 text-sm"><p className="font-medium">{signal.title}</p><p className="text-xs text-muted-foreground break-words">{signal.detail}</p>{signal.href?<Link href={signal.href} className="inline-block py-1 text-xs font-medium text-primary hover:underline">Consultar fuente</Link>:null}</div>)}</div></div>)}</section>:null}
       {history.length?<Disclosure title="Historial de cierres" subtitle={history.length+' días disponibles · '+pending.length+' por revisar'}>
         <div className="hidden grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] gap-3 border-b pb-2 text-xs font-medium text-muted-foreground lg:grid"><span>Fecha</span><span>Peumo</span><span>Don Jaime</span><span>Stock final</span><span>Estado</span></div>
         <ul className="divide-y">{[...history].reverse().map(day=><li key={day.date}><button type="button" aria-current={day.date===data.selectedDate?'date':undefined} onClick={()=>chooseDate(day.date)} className={cn('grid min-h-12 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:grid-cols-[1.15fr_1fr_1fr_1fr_1.4fr] lg:gap-3',day.date===data.selectedDate&&'bg-muted/50')}>
