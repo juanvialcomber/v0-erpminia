@@ -2,10 +2,10 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { getPortalPilot, getPortalAttemptKey, verifyPortalCredential } from '@/lib/api/lapatagua-eecc-portal';
 import {
   buildSubcontractorSessionPayload,
   createSubcontractorCookieValue,
-  deriveSubcontractorPassword,
   ensurePortalCarpeta,
   findMatchingEeccRecords,
   normalizeRutDigits,
@@ -22,12 +22,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'El RUT es obligatorio' }, { status: 400 });
     }
 
-    const expectedPassword = deriveSubcontractorPassword(rut);
-    if (!expectedPassword || password !== expectedPassword) {
-      return NextResponse.json({ error: 'Credenciales invalidas' }, { status: 401 });
-    }
-
+    const pilot = getPortalPilot();
+    if (!pilot) return NextResponse.json({ error: 'Portal no habilitado' }, { status: 503 });
     const supabase = getSupabaseServerClient();
+    const attemptKey = getPortalAttemptKey(rut, request);
+    const { data: attempts, error: attemptError } = await supabase.rpc('eecc_portal_login_attempt', {
+      p_attempt_key: attemptKey, p_success: false,
+    });
+    if (attemptError) return NextResponse.json({ error: 'Acceso no disponible' }, { status: 503 });
+    const attempt = Array.isArray(attempts) ? attempts[0] : attempts;
+    if (!attempt?.allowed) return NextResponse.json({ error: 'Demasiados intentos' }, {
+      status: 429, headers: { 'Retry-After': String(attempt?.retry_after_seconds || 1800) },
+    });
+    if (!verifyPortalCredential(password, pilot.digest)) {
+      return NextResponse.json({ error: 'Credenciales inválidas' }, { status: 401 });
+    }
     const eeccList = await findMatchingEeccRecords(supabase, rut);
 
     if (eeccList.length === 0) {
@@ -39,12 +48,18 @@ export async function POST(request: NextRequest) {
 
     const eecc = eeccList.find((item) => item.is_active) || eeccList[0];
     const carpetaResult = await ensurePortalCarpeta(supabase, eecc, rut);
+    if (!carpetaResult.carpeta) return NextResponse.json({ error: 'Carpeta piloto no habilitada' }, { status: 403 });
+    const { error: resetError } = await supabase.rpc('eecc_portal_login_attempt', {
+      p_attempt_key: attemptKey, p_success: true,
+    });
+    if (resetError) return NextResponse.json({ error: 'Acceso no disponible' }, { status: 503 });
 
     const sessionPayload = buildSubcontractorSessionPayload({
       rut,
       eeccId: eecc.id,
       eeccName: eecc.name,
       contactoEmail: eecc.email || undefined,
+      maxAgeSeconds: 8 * 60 * 60,
     });
 
     const cookieValue = await createSubcontractorCookieValue(sessionPayload);
@@ -75,7 +90,7 @@ export async function POST(request: NextRequest) {
       secure: isProduction,
       sameSite: 'lax',
       path: '/',
-      maxAge: 86400 * 7,
+      maxAge: 8 * 60 * 60,
     });
 
     return response;

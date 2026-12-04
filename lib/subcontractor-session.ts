@@ -1,9 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getPortalPilot, LAPATAGUA_ORGANIZATION_ID } from '@/lib/api/lapatagua-eecc-portal';
 import {
   CARPETA_ARRANQUE_DOCUMENTS,
-  ensureDocumentSlots,
   formatRutDisplay,
-  normalizeText,
   normalizeRutDigits,
 } from '@/lib/carpeta-arranque';
 
@@ -88,12 +87,11 @@ export interface PortalSessionState {
 }
 
 function getSessionSecret() {
-  return (
-    process.env.SUBCONTRACTOR_SESSION_SECRET ||
-    process.env.AUTH_COOKIE_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    null
-  );
+  const pilot = getPortalPilot();
+  const secret = process.env.SUBCONTRACTOR_SESSION_SECRET ||
+    process.env.AUTH_COOKIE_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!pilot || !secret) return null;
+  return `motil:eecc-pilot:v2:${secret}:${pilot.eeccId}:${pilot.folderId}:${pilot.digest}`;
 }
 
 function toBase64Url(bytes: Uint8Array) {
@@ -204,7 +202,7 @@ export async function verifySubcontractorCookieValue(token?: string | null) {
     if (!valid) return null;
 
     const parsed = safeJsonParse<unknown>(new TextDecoder().decode(payloadBytes));
-    if (!isSessionPayload(parsed)) return null;
+    if (!isSessionPayload(parsed) || parsed.user.eecc_id !== getPortalPilot()?.eeccId) return null;
 
     if (parsed.expires_at <= Date.now()) {
       return null;
@@ -221,12 +219,16 @@ export async function findMatchingEeccRecords(
   rutValue: string
 ): Promise<PortalEeccRecord[]> {
   const targetRut = normalizeRutDigits(rutValue);
-  if (!targetRut) return [];
+  const pilot = getPortalPilot();
+  if (!targetRut || !pilot) return [];
 
   const { data, error } = await supabase
     .from('eecc')
     .select('id, name, rut, representative, email, phone, is_active, notes, created_by, created_at, updated_at')
-    .order('name', { ascending: true });
+    .eq('organization_id', LAPATAGUA_ORGANIZATION_ID)
+    .eq('id', pilot.eeccId)
+    .eq('is_active', true)
+    .limit(1);
 
   if (error) {
     throw error;
@@ -264,7 +266,8 @@ export async function loadPortalCarpetaByRut(
   compliancePeriod = currentCompliancePeriod()
 ): Promise<PortalCarpetaRecord | null> {
   const targetRut = normalizeRutDigits(rutValue);
-  if (!targetRut) return null;
+  const pilot = getPortalPilot();
+  if (!targetRut || !pilot) return null;
 
   const { data, error } = await supabase
     .from('carpetas_arranque')
@@ -275,8 +278,9 @@ export async function loadPortalCarpetaByRut(
         uploaded_at, l1_status, l1_observaciones, l1_reviewed_at, l2_status, l2_observaciones, l2_reviewed_at
       )
     `)
+    .eq('id', pilot.folderId)
     .eq('compliance_period', compliancePeriod)
-    .order('created_at', { ascending: false });
+    .limit(1);
 
   if (error) {
     throw error;
@@ -313,85 +317,22 @@ export async function loadPortalCarpetaByRut(
   };
 }
 
-async function createPortalCarpeta(
-  supabase: SupabaseClient,
-  eecc: PortalEeccRecord,
-  rutValue: string
-) {
-  const contactEmail = normalizeText(eecc.email);
-  if (!contactEmail) {
-    return null;
-  }
-
-  const { data: carpeta, error } = await supabase
-    .from('carpetas_arranque')
-    .insert({
-      empresa_nombre: normalizeText(eecc.name),
-      empresa_rut: normalizeRutDigits(rutValue),
-      contacto_email: contactEmail,
-      created_by: eecc.created_by || null,
-      status: 'pendiente',
-      compliance_period: currentCompliancePeriod(),
-    })
-    .select('id, empresa_nombre, empresa_rut, contacto_email, status, submitted_at, created_at, updated_at, compliance_period')
-    .single();
-
-  if (error) {
-    throw error;
-  }
-
-  await ensureDocumentSlots(supabase, carpeta.id);
-
-  return {
-    id: carpeta.id,
-    empresa_nombre: carpeta.empresa_nombre || '',
-    empresa_rut: carpeta.empresa_rut || null,
-    contacto_email: carpeta.contacto_email || null,
-    status: carpeta.status || 'pendiente',
-    submitted_at: carpeta.submitted_at || null,
-    created_at: carpeta.created_at,
-    updated_at: carpeta.updated_at || null,
-    compliance_period: carpeta.compliance_period || null,
-  } satisfies Omit<PortalCarpetaRecord, 'carpeta_documentos'>;
-}
-
+// A pilot login never creates a folder or mutates document requirements.
 export async function ensurePortalCarpeta(
   supabase: SupabaseClient,
   eecc: PortalEeccRecord,
   rutValue: string
 ) {
+  const pilot = getPortalPilot();
   const targetRut = normalizeRutDigits(rutValue);
-  const existing = await loadPortalCarpetaByRut(supabase, targetRut);
-  if (existing) {
-    const slotsResult = await ensureDocumentSlots(supabase, existing.id);
-    const refreshed = await loadPortalCarpetaByRut(supabase, targetRut);
-    return {
-      carpeta: refreshed || existing,
-      created: false,
-      slotsInserted: slotsResult.inserted,
-      warning: null as string | null,
-    };
-  }
-
-  const created = await createPortalCarpeta(supabase, eecc, targetRut);
-  if (!created) {
-    return {
-      carpeta: null,
-      created: false,
-      slotsInserted: 0,
-      warning: 'La EECC no tiene correo de contacto, por eso no se pudo crear la carpeta todavia.',
-    };
-  }
-
-  const refreshed = await loadPortalCarpetaByRut(supabase, targetRut);
+  const allowed = Boolean(pilot && eecc.is_active && eecc.id === pilot.eeccId &&
+    targetRut && normalizeRutDigits(eecc.rut) === targetRut);
+  const carpeta = allowed ? await loadPortalCarpetaByRut(supabase, targetRut) : null;
   return {
-    carpeta: refreshed || {
-      ...created,
-      carpeta_documentos: [],
-    },
-    created: true,
-    slotsInserted: CARPETA_ARRANQUE_DOCUMENTS.length,
-    warning: null as string | null,
+    carpeta,
+    created: false,
+    slotsInserted: 0,
+    warning: carpeta ? null : 'No hay una carpeta piloto habilitada para el período actual.',
   };
 }
 
