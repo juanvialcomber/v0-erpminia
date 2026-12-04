@@ -62,9 +62,10 @@ test('legal keeps key work on the primary navigation', async () => {
   const primaryMatch = legalLayout.match(/const primary = \[([\s\S]*?)\];/);
   assert.ok(primaryMatch);
   assert.match(primaryMatch[1], /Hoy/);
-  assert.match(primaryMatch[1], /Pendientes/);
   assert.match(primaryMatch[1], /Proveedores/);
   assert.doesNotMatch(primaryMatch[1], /Pagos y facturas/);
   assert.doesNotMatch(primaryMatch[1], /Transportistas/);
   assert.match(legalLayout, /label: 'Contratos y pagos'/);
+  assert.match(legalLayout, /label: 'Pendientes'/);
+  assert.match(legalLayout, /secondary\\.map\\(link\\)/);
 });
