@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess, getUserModuleAccess } from '@/lib/api/module-access';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
-import { compareReportedExtraction, extractionMonthEnd } from '@/lib/production/engineering-plan-period.mjs';
+import { compareReportedExtraction, extractionMonthEnd, currentChileDate, resolveDailyProgramDates } from '@/lib/production/engineering-plan-period.mjs';
 import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory } from '@/lib/production/stock-reconciliation.mjs';
 import { readMinasStockSource } from '@/lib/production/minas-stock-source';
 import { readMiningRestrictions } from '@/lib/production/mining-restrictions';
@@ -34,17 +34,19 @@ export async function GET(request: NextRequest) {
   const stockDocument=stock.document;
   const daily=reconcileStockDay(stock.rows,stockDocument,requestedDate);
   const date = daily.date;
-  const planDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const { currentDate: planDate, selectedDate: selectedProgramDate } = resolveDailyProgramDates(date, currentChileDate());
+  const currentProgramPromise = readDocumentedProgram(context, planDate);
+  const selectedProgramPromise = selectedProgramDate === planDate ? currentProgramPromise : readDocumentedProgram(context, selectedProgramDate);
   const plansResult = await context.supabase.from('production_monthly_plans')
     .select('id,plan_code,period_start,period_end,status,source_document_id,approved_by')
     .eq('organization_id', context.organizationId).in('status', ['approved', 'active'])
-    .lte('period_start', planDate).gte('period_end', planDate).limit(2);
+    .lte('period_start', selectedProgramDate).gte('period_end', selectedProgramDate).limit(2);
   if (plansResult.error) {
     return NextResponse.json({ error: 'No fue posible consultar el programa aprobado de las minas.' }, { status: 503 });
   }
   // Overlapping approved plans are ambiguous; never silently pick a version.
   const activePlan = plansResult.data?.length === 1 ? plansResult.data[0] : null;
-  const [planLinesResult, planDocumentResult, historicalResult, statsDocumentResult, receivedProgram] = await Promise.all([
+  const [planLinesResult, planDocumentResult, historicalResult, statsDocumentResult, receivedProgram, selectedProgram] = await Promise.all([
     activePlan ? context.supabase.from('production_monthly_plan_lines')
       .select('mine_source_id,mine_name_raw,planned_tons,source_reference')
       .eq('organization_id', context.organizationId).eq('plan_id', activePlan.id)
@@ -64,7 +66,8 @@ export async function GET(request: NextRequest) {
       .gte('period_end', date.slice(0,7) + '-01').lte('period_end',date)
       .order('period_end',{ascending:false}).limit(2)
       : Promise.resolve({data:[],error:null}),
-    readDocumentedProgram(context,planDate),
+    currentProgramPromise,
+    selectedProgramPromise,
   ]);
   if (planLinesResult.error || planDocumentResult.error || historicalResult.error || (planLinesResult.data?.length ?? 0) >= 100) {
     return NextResponse.json({ error: 'No fue posible verificar los respaldos del cierre y programa.' }, { status: 503 });
@@ -79,7 +82,7 @@ export async function GET(request: NextRequest) {
     return {
       key: mine.key, name: mine.name,
       extraction: { dailyTons: mine.dailyTons, status: mine.dailyTons === null ? 'missing' : 'source_reported', source: mine.source },
-      program: activePlan && planLine ? {
+      program: activePlan && planLine && selectedProgram.state === 'approved' && selectedProgram.code === activePlan.plan_code ? {
         code: activePlan.plan_code, status: activePlan.status, approvedBy: activePlan.approved_by,
         periodStart: activePlan.period_start, periodEnd: activePlan.period_end,
         dailyTons: null, monthlyMineTons: asNumber(planLine.planned_tons),
@@ -155,10 +158,11 @@ export async function GET(request: NextRequest) {
     extraction: peumo.extraction, program: peumo.program,
     reconciliation: peumo.extraction.dailyTons !== null && peumo.program?.monthlyMineTons !== null && peumo.program && date && date >= peumo.program.periodStart && date <= peumo.program.periodEnd
       ? 'daily_schedule_missing' : 'pending_evidence',
-    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram, review, restrictions,
+    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram, selectedProgram, selectedProgramDate, review, restrictions,
     sourceCutoff: stockDocument?.period_end ?? null,
     historicalPlantBalance: historicalResult.data?.length === 1 ? historicalResult.data[0] : null,
-    planConflict: (plansResult.data?.length ?? 0) > 1,
-    note: 'El balance reproduce la planilla original; transporte reportado no acredita recepción independiente. Los cambios de saldo entre semanas quedan separados del consumo. El programa vigente corresponde al mes actual, no necesariamente al día histórico elegido.',
+    planConflict: receivedProgram.state === 'conflict',
+    selectedPlanConflict: selectedProgram.state === 'conflict' || (plansResult.data?.length ?? 0) > 1,
+    note: 'El balance reproduce la planilla original; transporte reportado no acredita recepción independiente. Los cambios de saldo entre semanas quedan separados del consumo. El programa del cierre corresponde al día seleccionado; Mi trabajo y restricciones conservan el programa vigente del mes actual.',
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

@@ -22,6 +22,8 @@ type Metric = { amount: number; unit:string; sheet: string | null; row: number |
 type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: Metric | null; target: Metric | null; gap: number | null; compliance: number | null; monthProgress?:number|null; remaining?:number|null; projection?:{amount:number;unit:string;elapsedDays:number;totalDays:number}|null; closureCoverage?:{through:string|null;days:number;expectedDays:number|null} };
 type DailyResponse = {
   receivedProgram?:DocumentedProgram;
+  selectedProgram?:DocumentedProgram;
+  selectedProgramDate?:string;
   review?:ClosureReview|null;
   restrictions?:MiningRestrictions|null;
   selectedDate: string | null; availableDates: string[]; sourceCutoff: string | null; planDate: string;
@@ -205,7 +207,8 @@ export default function ProduccionDiariaMinasPage() {
             </div>):<p className="text-sm text-muted-foreground">{data.monthlySummary.status==='conflict'?'Hay dos estadísticas del mismo corte. Se necesita identificar la versión vigente.':data.monthlySummary.status==='unavailable'?'No fue posible consultar las estadísticas; el cierre diario sigue disponible.':'Falta una estadística del mismo período con fecha igual o anterior al día elegido.'}</p>}
           </div>
           <div className="min-w-0 space-y-4 border-t pt-4 xl:border-t-0 xl:border-l xl:pl-6 xl:pt-0">
-            <DocumentedProgramSummary program={data.receivedProgram} mode="mines" showDetails={false}/>
+            <p className="text-xs text-muted-foreground">Programa del período del cierre: {dayLabel(data.selectedProgramDate ?? data.selectedDate)}.</p>
+            <DocumentedProgramSummary program={data.selectedProgram} mode="mines" showDetails={false}/>
           </div>
         </div>
       </section>

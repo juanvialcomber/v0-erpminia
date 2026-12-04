@@ -40,7 +40,7 @@ test('daily planning keeps the original period, reported stock, adjustments and 
   assert.equal(lead.programState,'received');
   assert.match(lead.priorities[1].title,/pendiente de validación/);
   assert.equal(lead.receiptVerified,false);
-  assert.equal(lead.monthlyRows[0].compliance,110);
+  assert.ok(Math.abs(lead.monthlyRows[0].compliance - 110) < 1e-10, 'compliance must be 110% within floating-point tolerance');
   assert.equal(lead.monthlyRows[1].compliance,null);
   assert.equal(lead.monthlyRows[1].gap,null);
 });
