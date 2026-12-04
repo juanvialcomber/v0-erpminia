@@ -15,11 +15,10 @@ test('three work groups retain all seven authorized warehouse workflows exactly 
 test('home and navigation reuse the same grouping, expand only one workflow and preserve legacy permissions',()=>{
  const workspace=read('components/bodega/warehouse-workspace.tsx');
  const layout=read('app/dashboard/bodega/layout.tsx');
- assert.match(workspace,/const primaryTasks = warehousePrimaryTasks/);
- assert.match(workspace,/Más tareas de Bodega/);
- assert.match(workspace,/primaryTasks\.map/);
- assert.match(workspace,/secondaryTasks\.map/);
- assert.doesNotMatch(workspace,/openGroup===group\.key/);
+ assert.match(workspace,/openGroup===group\.key/);
+ assert.match(workspace,/setOpenGroup\(expanded\?null:group\.key\)/);
+ assert.match(workspace,/hidden=\{!expanded\}/);
+ assert.match(workspace,/warehouseWorkGroups\.map/);
  assert.match(layout,/warehouseWorkGroups\.map/);
  assert.match(layout,/ready && canView\('bodega_inventario'\) && isWarehouseChief\(cargoName\)/);
  assert.match(layout,/ready && canEdit\('bodega_inventario'\)/);
