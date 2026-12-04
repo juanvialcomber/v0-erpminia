@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Building2,
   CheckCircle,
+  KeyRound,
   Mail,
   Pencil,
   Plus,
@@ -38,6 +39,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { EeccFormDialog, type EeccRow } from '@/components/eecc/eecc-form-dialog';
+import { EeccPortalAccessDialog } from '@/components/eecc/eecc-portal-access-dialog';
 import { EeccImportXls } from '@/components/eecc/eecc-import-xls';
 import { useModuleAccess } from '@/hooks/use-module-access';
 import { useAuth } from '@/hooks/use-auth';
@@ -60,6 +62,7 @@ export default function EeccPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [editing, setEditing] = useState<EeccRow | null>(null);
+  const [portalTarget, setPortalTarget] = useState<EeccRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EeccRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -263,6 +266,11 @@ export default function EeccPage() {
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
+                            {isAdmin && item.is_active && item.rut && (
+                              <Button variant="ghost" size="sm" title="Acceso al portal" aria-label="Acceso al portal" onClick={() => setPortalTarget(item)}>
+                                <KeyRound className="h-4 w-4" />
+                              </Button>
+                            )}
                             {canDelete ? <Button
                               variant="ghost"
                               size="sm"
@@ -289,6 +297,8 @@ export default function EeccPage() {
         eecc={editing}
         onSaved={() => mutate()}
       />
+
+      {portalTarget && <EeccPortalAccessDialog company={portalTarget} onClose={() => setPortalTarget(null)} />}
 
       <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>

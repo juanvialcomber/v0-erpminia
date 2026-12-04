@@ -3,9 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import {
-  ensurePortalCarpeta,
-  findMatchingEeccRecords,
-  normalizeRutDigits,
+  resolvePortalSession,
   verifySubcontractorCookieValue,
 } from '@/lib/subcontractor-session';
 
@@ -19,19 +17,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id: carpetaId } = await params;
   const supabase = getSupabaseServerClient();
-  const rut = normalizeRutDigits(session.user.rut);
-  const eeccList = await findMatchingEeccRecords(supabase, rut);
-  const eecc = eeccList.find((item) => item.is_active) || eeccList[0];
-  const carpetaResult = await ensurePortalCarpeta(supabase, eecc, rut);
-
-  if (!carpetaResult.carpeta) {
-    return NextResponse.json(
-      { error: carpetaResult.warning || 'No se pudo preparar la carpeta' },
-      { status: 409 }
-    );
+  const access = await resolvePortalSession(supabase, session.user);
+  if (!access) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+  if (!access.carpeta) {
+    return NextResponse.json({ error: access.warning }, { status: 409 });
   }
 
-  if (carpetaResult.carpeta.id !== carpetaId) {
+  if (access.carpeta.id !== carpetaId) {
     return NextResponse.json({ error: 'Carpeta no autorizada' }, { status: 403 });
   }
 
