@@ -43,6 +43,7 @@ import { EeccPortalAccessDialog } from '@/components/eecc/eecc-portal-access-dia
 import { EeccImportXls } from '@/components/eecc/eecc-import-xls';
 import { useModuleAccess } from '@/hooks/use-module-access';
 import { useAuth } from '@/hooks/use-auth';
+import { IAS_PORTAL_REVIEWER_EMAIL, IAS_PORTAL_RUT, normalizeRutDigits } from '@/lib/carpeta-arranque';
 
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
@@ -56,6 +57,7 @@ export default function EeccPage() {
   const { user } = useAuth();
   const email = String(user?.email || '').trim().toLowerCase();
   const canManage = isAdmin || canEdit('legal_eecc') || canEdit('contratos_visualizacion') || email === 'ariellopez@lapatagua.cl';
+  const canRotateIas = email === IAS_PORTAL_REVIEWER_EMAIL && canEdit('legal_eecc');
   const canDelete = isAdmin || canEdit('contratos_visualizacion');
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -266,9 +268,10 @@ export default function EeccPage() {
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            {isAdmin && item.is_active && item.rut && (
-                              <Button variant="ghost" size="sm" title="Acceso al portal" aria-label="Acceso al portal" onClick={() => setPortalTarget(item)}>
-                                <KeyRound className="h-4 w-4" />
+                            {item.is_active && item.rut && (isAdmin || (canRotateIas && normalizeRutDigits(item.rut) === IAS_PORTAL_RUT)) && (
+                              <Button variant="ghost" size="sm" title={isAdmin ? 'Acceso al portal' : 'Cambiar clave'} onClick={() => setPortalTarget(item)}>
+                                <KeyRound className="mr-1 h-4 w-4" />
+                                {isAdmin ? 'Acceso al portal' : 'Cambiar clave'}
                               </Button>
                             )}
                             {canDelete ? <Button

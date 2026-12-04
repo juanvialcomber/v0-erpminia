@@ -14,6 +14,7 @@ import type { EeccRow } from './eecc-form-dialog';
 
 interface Settings {
   period: string;
+  canManageAccount: boolean;
   folders: { id: string; empresa_nombre: string }[];
   account: { folder_id: string; enabled: boolean; revision: string; requires_password: boolean } | null;
 }
@@ -31,7 +32,10 @@ export function EeccPortalAccessDialog({ company, onClose }: { company: EeccRow;
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
-  const folderId = selectedFolder ?? data?.folders.find((folder) => folder.id === data.account?.folder_id)?.id ?? data?.folders[0]?.id ?? '';
+  const canManageAccount = data?.canManageAccount ?? false;
+  const folderId = canManageAccount
+    ? selectedFolder ?? data?.folders.find((folder) => folder.id === data.account?.folder_id)?.id ?? data?.folders[0]?.id ?? ''
+    : data?.account?.folder_id ?? '';
 
   async function save(enabled: boolean) {
     if (!data) return;
@@ -47,7 +51,9 @@ export function EeccPortalAccessDialog({ company, onClose }: { company: EeccRow;
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo guardar el acceso');
-      toast.success(enabled ? 'Acceso al portal guardado' : 'Acceso al portal revocado');
+      toast.success(canManageAccount
+        ? enabled ? 'Acceso al portal guardado' : 'Acceso al portal revocado'
+        : 'Clave de IAS actualizada');
       onClose();
     } catch (failure) {
       toast.error(failure instanceof Error ? failure.message : 'No se pudo guardar el acceso');
@@ -84,7 +90,7 @@ export function EeccPortalAccessDialog({ company, onClose }: { company: EeccRow;
         {data && (
           <form onSubmit={(event) => { event.preventDefault(); void save(true); }} className="space-y-4">
             <p className="text-sm">{data.account?.enabled ? 'Acceso habilitado' : 'Acceso sin habilitar'}</p>
-            {data.folders.length > 0 ? (
+            {canManageAccount && (data.folders.length > 0 ? (
               <div className="grid gap-2">
                 <Label htmlFor="portal-folder">Carpeta del período {data.period.slice(0, 7)}</Label>
                 <select id="portal-folder" className="rounded-md border bg-background p-2 text-sm" value={folderId} onChange={(event) => setSelectedFolder(event.target.value)}>
@@ -96,18 +102,24 @@ export function EeccPortalAccessDialog({ company, onClose }: { company: EeccRow;
                 <p className="text-sm">La empresa aún no tiene carpeta para este período.</p>
                 <Button type="button" variant="outline" disabled={saving} onClick={() => void prepareFolder()}>Crear carpeta del período</Button>
               </div>
-            )}
+            ))}
             <div className="grid gap-2">
-              <Label htmlFor="portal-new-password">{data.account && !data.account.requires_password ? 'Nueva clave (opcional)' : 'Clave de acceso'}</Label>
+              <Label htmlFor="portal-new-password">{!canManageAccount ? 'Nueva clave' : data.account && !data.account.requires_password ? 'Nueva clave (opcional)' : 'Clave de acceso'}</Label>
               <Input
                 id="portal-new-password" type="password" autoComplete="new-password"
-                minLength={16} maxLength={512} required={!data.account || data.account.requires_password}
+                minLength={16} maxLength={512} required={!canManageAccount || !data.account || data.account.requires_password}
                 value={password} onChange={(event) => setPassword(event.target.value)}
+                aria-describedby="portal-password-help"
               />
+              <p id="portal-password-help" className="text-sm text-muted-foreground">
+                Puedes usar una frase de al menos 16 caracteres. Al cambiarla, se cierran las sesiones del contratista.
+              </p>
             </div>
             <DialogFooter>
-              {data.account?.enabled && <Button type="button" variant="outline" disabled={saving} onClick={() => void save(false)}>Revocar acceso</Button>}
-              <Button type="submit" disabled={saving || !folderId}>Guardar acceso</Button>
+              {canManageAccount && data.account?.enabled && <Button type="button" variant="outline" disabled={saving} onClick={() => void save(false)}>Revocar acceso</Button>}
+              <Button type="submit" disabled={saving || !folderId || (!canManageAccount && !password.trim())}>
+                {canManageAccount ? 'Guardar acceso' : 'Cambiar clave'}
+              </Button>
             </DialogFooter>
           </form>
         )}

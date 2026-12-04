@@ -19,7 +19,12 @@ test('production portal checks company, folder and account revision', async () =
   assert.ok(sessions.includes(".eq('id', folderId)"));
   assert.ok(sessions.includes(".eq('revision', session.account_revision)"));
   assert.ok(sessions.includes(".eq('enabled', true)"));
-  assert.ok(admin.includes('auth.organizationId !== LAPATAGUA_ORGANIZATION_ID || !isAdminRole(auth.role)'));
+  assert.match(admin, /auth\.organizationId !== LAPATAGUA_ORGANIZATION_ID/);
+  assert.match(admin, /auth\.user\.email\?\.trim\(\)\.toLowerCase\(\) === IAS_PORTAL_REVIEWER_EMAIL/);
+  assert.match(admin, /getModuleAccessLevel\(auth\.user\.id, auth\.role, MODULE_KEYS\.LEGAL_EECC\) === 'ED'/);
+  assert.match(admin, /!isAdmin && rut !== IAS_PORTAL_RUT/);
+  assert.match(admin, /!context\.isAdmin\) return NextResponse\.json\(\{ error: 'Sin permiso para crear carpetas'/);
+  assert.match(admin, /\.update\(\{ password_hash: await hashPortalCredential\(password\), revision: randomUUID\(\) \}\)/);
   assert.ok(admin.includes('folders.some((folder) => folder.id === body.folderId)'));
   for (const route of ['session', 'carpeta/[id]/upload-doc', 'carpeta/[id]/submit']) {
     const handler = await read(`app/api/portal/subcontratistas/${route}/route.ts`);
