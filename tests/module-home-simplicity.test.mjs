@@ -35,12 +35,13 @@ test('primary summaries stay compact', () => {
 
 
 test('area navigation keeps secondary destinations under More menus', async () => {
-  const [maintenanceLayout, purchasesLayout, productionLayout, financeLayout, sustainabilityLayout] = await Promise.all([
+  const [maintenanceLayout, purchasesLayout, productionLayout, financeLayout, sustainabilityLayout, legalLayout] = await Promise.all([
     readFile(new URL('../app/dashboard/mantenimiento/layout.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../app/dashboard/compras/layout.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../app/dashboard/produccion/layout.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../app/dashboard/finanzas/layout.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../app/dashboard/sostenibilidad/layout.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../app/dashboard/legal/layout.tsx', import.meta.url), 'utf8'),
   ]);
 
   assert.match(maintenanceLayout, /Más opciones de Mantenimiento/);
@@ -52,16 +53,18 @@ test('area navigation keeps secondary destinations under More menus', async () =
   assert.match(purchasesLayout, /DropdownMenuContent/);
   assert.match(productionLayout, /DropdownMenuContent/);
   assert.match(sustainabilityLayout, /DropdownMenuContent/);
+  assert.match(legalLayout, /Más áreas/);
+  assert.match(legalLayout, /secondary\.map\(link\)/);
 });
 
-
-test('legal keeps only three primary destinations before More', async () => {
+test('legal keeps key work on the primary navigation', async () => {
   const legalLayout = await readFile(new URL('../app/dashboard/legal/layout.tsx', import.meta.url), 'utf8');
   const primaryMatch = legalLayout.match(/const primary = \[([\s\S]*?)\];/);
   assert.ok(primaryMatch);
   assert.match(primaryMatch[1], /Hoy/);
-  assert.match(primaryMatch[1], /Contratos y pagos/);
+  assert.match(primaryMatch[1], /Pendientes/);
   assert.match(primaryMatch[1], /Proveedores/);
   assert.doesNotMatch(primaryMatch[1], /Pagos y facturas/);
   assert.doesNotMatch(primaryMatch[1], /Transportistas/);
+  assert.match(legalLayout, /label: 'Contratos y pagos'/);
 });
