@@ -56,7 +56,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       .limit(1)
       .maybeSingle();
     if (companyError || !company) {
-      return NextResponse.json({ error: 'Carpeta no disponible' }, { status: 404 });
+      return NextResponse.json({ error: 'Carpeta fuera de la organización' }, { status: 403 });
     }
   }
 
