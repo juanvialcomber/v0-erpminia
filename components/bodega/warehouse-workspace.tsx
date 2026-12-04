@@ -11,41 +11,37 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatePanel } from '@/components/ui/state-panel';
-import { warehouseWorkGroups } from '@/lib/bodega/warehouse-workspace.mjs';
+import { warehousePrimaryTasks, warehouseInventoryTasks } from '@/lib/bodega/warehouse-workspace.mjs';
 
 const workIcons = [PackageCheck, Boxes, ClipboardCheck];
 
 export function WarehouseToday() {
-  const [openGroup,setOpenGroup] = useState<string|null>(null);
-  return <section className="max-w-3xl space-y-6">
-    <header className="space-y-2">
-      <h1 className="text-3xl font-semibold tracking-tight">Mi Bodega</h1>
-      <p className="text-sm text-muted-foreground">¿Qué necesitas resolver hoy?</p>
+  const primaryTasks = warehousePrimaryTasks;
+  const secondaryTasks = [
+    ...warehouseInventoryTasks,
+    { href: '/dashboard/bodega/repuestos-criticos', title: 'Repuestos críticos', description: 'Revisa repuestos que afectan la operación.' },
+  ];
+  return <section className="max-w-3xl space-y-5">
+    <header className="space-y-1">
+      <h1 className="text-2xl font-semibold tracking-tight">Mi Bodega</h1>
+      <p className="text-sm text-muted-foreground">Elige qué necesitas resolver.</p>
     </header>
-    <div className="divide-y overflow-hidden rounded-lg border bg-card" aria-label="Trabajo diario de Bodega">
-      {warehouseWorkGroups.map((group,index) => {
-        const Icon=workIcons[index];
-        const expanded=openGroup===group.key;
-        return <section key={group.key} aria-label={group.label}>
-          <button type="button" aria-expanded={expanded} aria-controls={'warehouse-group-'+group.key} onClick={()=>setOpenGroup(expanded?null:group.key)} className="flex min-h-20 w-full items-center gap-4 px-4 py-4 text-left hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-            <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden="true"/>
-            <span className="min-w-0 flex-1"><span className="block text-base font-semibold">{group.label}</span><span className="mt-1 block text-sm text-muted-foreground">{group.description}</span></span>
-            <ChevronDown className={'h-4 w-4 shrink-0 text-muted-foreground transition-transform '+(expanded?'rotate-180':'')} aria-hidden="true"/>
-          </button>
-          <div id={'warehouse-group-'+group.key} hidden={!expanded} className="divide-y border-t bg-muted/10">
-            {group.tasks.map(task=><Link key={task.href} href={task.href} prefetch={false} className="flex items-center gap-3 px-4 py-3 pl-12 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-              <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{task.title}</span><span className="mt-1 block text-xs text-muted-foreground">{task.description}</span></span><ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
-            </Link>)}
-          </div>
-        </section>;
-      })}
+    <div className="divide-y overflow-hidden rounded-lg border bg-card" aria-label="Acciones principales de Bodega">
+      {primaryTasks.map(task => <Link key={task.href} href={task.href} prefetch={false} className="group flex min-h-16 items-center gap-3 px-4 py-3 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+        <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{task.title}</span><span className="mt-1 block text-xs text-muted-foreground">{task.description}</span></span>
+        <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" aria-hidden="true"/>
+      </Link>)}
     </div>
     <details className="rounded-lg border">
-      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Más consultas y respaldos</summary>
-      <div className="flex flex-col gap-3 border-t px-4 py-4 text-sm sm:flex-row sm:flex-wrap sm:gap-5">
-        <Link className="underline underline-offset-4" href="/dashboard/bodega/documentos" prefetch={false}>Documentos</Link>
-        <Link className="underline underline-offset-4" href="/dashboard/bodega?detalle=fuentes" prefetch={false}>Estado y respaldo de inventario</Link>
-        <Link className="underline underline-offset-4" href="/dashboard/acciones" prefetch={false}>Mi trabajo</Link>
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Más tareas de Bodega</summary>
+      <div className="divide-y border-t">
+        {secondaryTasks.map(task => <Link key={task.href} href={task.href} prefetch={false} className="group flex items-center gap-3 px-4 py-3 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{task.title}</span><span className="mt-1 block text-xs text-muted-foreground">{task.description}</span></span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
+        </Link>)}
+        <Link href="/dashboard/bodega/documentos" prefetch={false} className="block px-4 py-3 text-sm hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">Documentos</Link>
+        <Link href="/dashboard/bodega?detalle=fuentes" prefetch={false} className="block px-4 py-3 text-sm hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">Estado y respaldo de inventario</Link>
+        <Link href="/dashboard/acciones" prefetch={false} className="block px-4 py-3 text-sm hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">Mi trabajo</Link>
       </div>
     </details>
   </section>;
