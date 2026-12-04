@@ -1,3 +1,7 @@
+-- Historical folders without a verified organization remain unassigned.
+alter table public.carpetas_arranque
+  add column if not exists organization_id uuid references public.organizations(id);
+
 create table public.eecc_portal_accounts (
   eecc_id uuid primary key references public.eecc(id) on delete cascade,
   rut text not null unique check (rut ~ '^[0-9]{1,8}[0-9K]$'),
