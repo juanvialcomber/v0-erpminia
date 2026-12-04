@@ -54,7 +54,7 @@ test('area navigation keeps secondary destinations under More menus', async () =
   assert.match(productionLayout, /DropdownMenuContent/);
   assert.match(sustainabilityLayout, /DropdownMenuContent/);
   assert.match(legalLayout, /Más áreas/);
-  assert.match(legalLayout, /secondary\.map\(link\)/);
+  assert.ok(legalLayout.includes('{secondary.map(link)}'));
 });
 
 test('legal keeps key work on the primary navigation', async () => {
