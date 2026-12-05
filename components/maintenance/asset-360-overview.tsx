@@ -5,6 +5,8 @@ import useSWR from 'swr';
 import type { Locale } from '@/lib/i18n/dictionaries';
 import { AssetCommunications } from '@/components/maintenance/asset-communications';
 import { AssetHealthReadiness } from '@/components/maintenance/asset-health-readiness';
+import type { EquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
+import { hasRecoveryAttention } from '@/components/maintenance/asset-360/attention-card';
 import {
   Activity,
   AlertTriangle,
@@ -230,6 +232,7 @@ type Asset360Response = {
   maintenancePlanning?: Asset360MaintenancePlanningRow[];
   canEdit?: boolean;
   closeReadiness?: Asset360ActionableWorkOrder[];
+  recovery?: EquipmentRecovery;
 };
 
 const fetcher = async (url: string): Promise<Asset360Response> => {
@@ -291,6 +294,7 @@ export function Asset360Overview({
   }
 
   const asset = data.asset;
+  const recoveryFocused = hasRecoveryAttention(data.recovery);
   const summary = data.summary || {
     activeWorkOrders: 0,
     criticalOpen: 0,
@@ -523,9 +527,21 @@ export function Asset360Overview({
         metrics={metrics}
       />
 
+      <Asset360AttentionCard
+        recovery={data.recovery}
+        criticalOpen={summary.criticalOpen}
+        overduePreventives={summary.overduePreventives}
+        operationalBlockers={summary.operationalBlockers}
+        pendingPlanSteps={summary.pendingPlanSteps}
+        planningPriorityText={planningPriorityText}
+        actionableWorkOrder={actionableWorkOrder}
+        maintenancePriority={maintenancePriority}
+      />
+
       <AssetCommunications assetId={asset.id} locale={locale} />
 
       <AssetHealthReadiness
+        recoveryFocused={recoveryFocused}
         assetId={asset.id}
         operationalStatus={displayStatus}
         operationalStatusAt={asset.operational_status_evidence_at}
@@ -544,16 +560,6 @@ export function Asset360Overview({
         latestEvidenceAt={latestEvidence?.value || null}
         unavailableSources={data.unavailableSources || []}
         planningAction={maintenancePriority?.recommended_action || null}
-      />
-
-      <Asset360AttentionCard
-        criticalOpen={summary.criticalOpen}
-        overduePreventives={summary.overduePreventives}
-        operationalBlockers={summary.operationalBlockers}
-        pendingPlanSteps={summary.pendingPlanSteps}
-        planningPriorityText={planningPriorityText}
-        actionableWorkOrder={actionableWorkOrder}
-        maintenancePriority={maintenancePriority}
       />
 
       <Asset360MaintenanceSection
@@ -582,6 +588,7 @@ export function Asset360Overview({
       />
 
       <Asset360PurchaseSection
+        recoveryFocused={recoveryFocused}
         hasPurchaseEvidence={hasPurchaseEvidence}
         supplyChain={supplyChain}
         procurementOrders={procurementOrders}
