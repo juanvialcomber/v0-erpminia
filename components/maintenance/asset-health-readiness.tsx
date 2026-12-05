@@ -67,6 +67,7 @@ export function AssetHealthReadiness({
   latestEvidenceAt,
   unavailableSources,
   planningAction,
+  recoveryFocused = false,
 }: {
   assetId: string;
   operationalStatus?: string | null;
@@ -86,6 +87,7 @@ export function AssetHealthReadiness({
   latestEvidenceAt?: string | null;
   unavailableSources?: string[];
   planningAction?: string | null;
+  recoveryFocused?: boolean;
 }) {
   const { data: conditionData, error: conditionError } = useSWR<ConditionResponse>(
     assetId ? `/api/maintenance/condition-intelligence?assetId=${encodeURIComponent(assetId)}` : null,
@@ -169,11 +171,13 @@ export function AssetHealthReadiness({
           <p className="mt-2 text-sm font-medium">{meterText}</p>
           <p className="mt-1 text-xs text-muted-foreground">{lastMeterAt ? `Registrado: ${date(lastMeterAt)}` : 'Sin lectura reciente defendible'}</p>
         </div>
+        {!recoveryFocused && (
         <div className="bg-card p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><PackageSearch className="h-4 w-4" />Repuestos por resolver</div>
           <p className="mt-2 text-sm font-medium">{materialShortageCount + pendingPartsCount}</p>
           <p className="mt-1 text-xs text-muted-foreground">No se infiere criticidad sin evidencia explícita.</p>
         </div>
+        )}
       </div>
 
       <div className="grid gap-px border-t border-border bg-border lg:grid-cols-3">
@@ -189,11 +193,13 @@ export function AssetHealthReadiness({
           <p className="mt-2 text-sm font-medium">{conditionLabel}</p>
           <p className="mt-1 text-xs text-muted-foreground">{conditionDetail}</p>
         </div>
+        {!recoveryFocused && (
         <div className="bg-card p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><ClipboardCheck className="h-4 w-4" />Próxima acción</div>
           <p className="mt-2 text-sm font-medium">{nextAction}</p>
           <p className="mt-1 text-xs text-muted-foreground">Una sola acción priorizada; la ejecución sigue bajo autoridad humana.</p>
         </div>
+        )}
       </div>
     </section>
   );
