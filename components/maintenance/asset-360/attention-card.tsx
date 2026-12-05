@@ -7,6 +7,7 @@ import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { date, number } from './format';
+import { useModuleAccess } from '@/hooks/use-module-access';
 import type { Asset360MaintenancePriority } from './planning-section';
 import type { EquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
 
@@ -48,6 +49,8 @@ export function Asset360AttentionCard({
   maintenancePriority: Asset360MaintenancePriority | undefined;
   recovery?: EquipmentRecovery;
 }) {
+  const { ready: accessReady, canView } = useModuleAccess();
+  const canOpenMaterials = accessReady && canView('bodega_inventario');
   const attention: Asset360Attention = criticalOpen > 0
     ? { tone: 'border-destructive/40 bg-destructive/5', title: 'OT crítica abierta', detail: 'Revisar la orden crítica y su siguiente acción.' }
     : overduePreventives > 0
@@ -111,7 +114,12 @@ export function Asset360AttentionCard({
                       <div><dt className="text-xs text-muted-foreground">Faltantes registrados</dt><dd className="font-medium">{order.materials === 'not_required' ? 'No aplica' : countLabel(order.shortageLines)}{order.shortageLines !== null ? ' líneas' : ''}</dd></div>
                       <div><dt className="text-xs text-muted-foreground">Compras</dt><dd className="font-medium">{order.openRequests === null ? 'Solicitudes sin base' : order.openRequests + ' solicitudes abiertas'}</dd><dd className="text-xs text-muted-foreground">{order.pendingOrders === null ? 'OC sin base' : order.pendingOrders + ' OC pendientes'}</dd></div>
                     </dl>
-                    <p className="text-sm"><span className="font-medium">{order.owner}:</span> {order.nextAction}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm"><span className="font-medium">{order.owner}:</span> {order.nextAction}</p>
+                      {canOpenMaterials && order.requirementLines !== null && order.requirementLines > 0 ? (
+                        <Button asChild size="sm" variant="outline"><Link href={`/dashboard/bodega/materiales-mantenimiento?workOrderId=${encodeURIComponent(order.id)}`}>Revisar materiales en Bodega <ArrowRight className="ml-1 h-4 w-4" /></Link></Button>
+                      ) : null}
+                    </div>
                   </div>
                 ))}
               </div>

@@ -8,12 +8,14 @@ import typescript from 'typescript';
 const source = readFileSync(resolve(process.cwd(), 'app/api/bodega/maintenance-supply/route.ts'), 'utf8');
 const ORG = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
 const PRODUCT = '22222222-2222-4222-8222-222222222222';
+const ORDER = '11111111-1111-4111-8111-111111111111';
+const OTHER = '33333333-3333-4333-8333-333333333333';
 
-function buildCase(stock) {
+function buildCase(stock, options = {}) {
   const calls = [];
   const data = {
     work_order_material_requirements: [{
-      id: 'req-1', work_order_id: 'ot-1', canonical_product_id: PRODUCT,
+      id: 'req-1', work_order_id: ORDER, canonical_product_id: PRODUCT,
       quantity_required: 4, quantity_available: 10, quantity_shortage: 0,
       status: 'open', required_date: null, notes: null,
     }],
@@ -22,7 +24,7 @@ function buildCase(stock) {
       latest_laudus_stock_sync: null, latest_laudus_stock_date: null,
     }],
     maintenance_work_orders: [{
-      id: 'ot-1', work_order_number: 'OT-1', title: 'Cambiar repuesto',
+      id: ORDER, work_order_number: 'OT-1', title: 'Cambiar repuesto',
       status: 'open', priority: 'high', scheduled_date: null,
     }],
     canonical_products_v1: [{ id: PRODUCT, product_code: 'ABC', name: 'Repuesto ABC', unit: 'UD' }],
@@ -37,17 +39,22 @@ function buildCase(stock) {
   };
   function from(table, schema = 'public') {
     calls.push({ table, schema });
-    const rowSet = data[table];
+    let rowSet = data[table];
     if (!rowSet) throw new Error('Unexpected query: ' + table);
     const query = {
       select() { return this; },
-      eq(column, value) { if (column === 'organization_id') assert.equal(value, ORG); return this; },
+      eq(column, value) {
+        calls.push({ table, column, value });
+        if (column === 'organization_id') assert.equal(value, ORG);
+        else rowSet = rowSet.filter(row => row[column] === value);
+        return this;
+      },
       neq() { return this; },
       order() { return this; },
       limit() { return this; },
       in(column, values) { assert.ok(['id', 'canonical_product_id', 'requirement_id'].includes(column)); assert.ok(values.length > 0); return this; },
       maybeSingle: async () => ({ data: rowSet[0] || null, error: null }),
-      then(ok, fail) { return Promise.resolve({ data: rowSet, error: null }).then(ok, fail); },
+      then(ok, fail) { return Promise.resolve({ data: rowSet, count: rowSet.length + (table === 'work_order_material_requirements' && options.truncated ? 1 : 0), error: null }).then(ok, fail); },
     };
     return query;
   }
@@ -62,14 +69,14 @@ function buildCase(stock) {
   const modules = {
     'next/server': { NextResponse: { json(body, options = {}) { return { body, status: options.status || 200 }; } } },
     '@/lib/api/organization-context': { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: 'operator-1', supabase }) },
-    '@/lib/api/module-access': { MODULE_KEYS: { BODEGA_INVENTARIO: 'bodega_inventario' }, requireModuleAccess: async () => ({ authorized: true }) },
+    '@/lib/api/module-access': { MODULE_KEYS: { BODEGA_INVENTARIO: 'bodega_inventario' }, requireModuleAccess: async () => options.denied ? { authorized: false, response: { status: 403 } } : ({ authorized: true, organizationId: options.otherTenant ? OTHER : ORG, user: { id: 'operator-1' } }) },
   };
   runInNewContext(output.outputText, {
     module, exports: module.exports,
     require(name) { if (!modules[name]) throw new Error('Unexpected module ' + name); return modules[name]; },
     console,
   }, { filename: 'maintenance-supply.js' });
-  return { GET: module.exports.GET, calls };
+  return { GET: request => module.exports.GET({ nextUrl: new URL('https://example.test/api/bodega/maintenance-supply'), ...request }), calls };
 }
 
 test('an ambiguous Laudus-to-MOTIL product mapping is not presented as available OT stock', async () => {
@@ -146,4 +153,30 @@ test('an unconfirmed OT requirement is not shown as an installed or issued mater
   assert.equal(result.body.rows[0].installationReconciliationStatus, null);
   assert.match(result.body.installationQuantityMeaning, /No representa retiro, vale ni descuento/);
   assert.equal(calls.some((call) => call.table === 'work_order_material_approval_installations'), true);
+});
+
+test('focused Bodega handoff returns only the exact authorized OT and validates coverage', async () => {
+  const { GET, calls } = buildCase('matched');
+  const result = await GET({ nextUrl: new URL('https://example.test/?workOrderId=' + ORDER) });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.workOrder.id, ORDER);
+  assert.equal(result.body.rows.length, 1);
+  assert.equal(result.body.rows[0].workOrderId, ORDER);
+  assert.ok(calls.some(c => c.table === 'work_order_material_requirements' && c.column === 'work_order_id' && c.value === ORDER));
+  const incomplete = await buildCase('matched', { truncated: true }).GET({ nextUrl: new URL('https://example.test/?workOrderId=' + ORDER) });
+  assert.equal(incomplete.status, 503);
+});
+
+test('focused Bodega handoff denies unauthorized, cross-tenant, missing and invalid OT scope', async () => {
+  for (const options of [{ denied: true }, { otherTenant: true }]) {
+    const { GET, calls } = buildCase('matched', options);
+    assert.equal((await GET({ nextUrl: new URL('https://example.test/?workOrderId=' + ORDER) })).status, 403);
+    assert.equal(calls.length, 0);
+  }
+  const { GET, calls } = buildCase('matched');
+  assert.equal((await GET({ nextUrl: new URL('https://example.test/?workOrderId=invalid') })).status, 400);
+  assert.equal((await GET({ nextUrl: new URL('https://example.test/?workOrderId=' + ORDER + '&workOrderId=' + OTHER) })).status, 400);
+  assert.equal(calls.length, 0);
+  assert.equal((await GET({ nextUrl: new URL('https://example.test/?workOrderId=' + OTHER) })).status, 404);
+  assert.ok(!calls.some(c => c.table === 'work_order_material_requirements'));
 });

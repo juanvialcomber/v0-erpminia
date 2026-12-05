@@ -48,16 +48,31 @@ export async function GET(request: NextRequest) {
 
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if (access.organizationId !== context.organizationId || access.user?.id !== context.userId) {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+  }
+  const scope = request.nextUrl.searchParams.getAll('workOrderId');
+  if (scope.length > 1 || (scope.length === 1 && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(scope[0]))) {
+    return NextResponse.json({ error: 'Identificador de OT inválido' }, { status: 400 });
+  }
+  const workOrderId = scope[0]?.toLowerCase() || null;
 
   try {
+    let selectedOrder: WorkOrderRow | null = null;
+    if (workOrderId) {
+      const { data, error } = await context.supabase.from('maintenance_work_orders')
+        .select('id,work_order_number,title,status,priority,scheduled_date')
+        .eq('organization_id', context.organizationId).eq('id', workOrderId).maybeSingle();
+      if (error) throw error;
+      if (!data || data.id !== workOrderId) return NextResponse.json({ error: 'OT no encontrada' }, { status: 404 });
+      selectedOrder = data;
+    }
+    let requirementsQuery = context.supabase.from('work_order_material_requirements')
+      .select('id,work_order_id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,required_date,notes', { count: 'exact' })
+      .eq('organization_id', context.organizationId).neq('status', 'cancelled');
+    if (workOrderId) requirementsQuery = requirementsQuery.eq('work_order_id', workOrderId);
     const [requirementsResult, authorityResult] = await Promise.all([
-      context.supabase
-        .from('work_order_material_requirements')
-        .select('id,work_order_id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,required_date,notes')
-        .eq('organization_id', context.organizationId)
-        .neq('status', 'cancelled')
-        .order('required_date', { ascending: true, nullsFirst: false })
-        .limit(500),
+      requirementsQuery.order('required_date', { ascending: true, nullsFirst: false }).limit(500),
       context.supabase
         .from('bodega_stock_source_authority_service_v1')
         .select('authority_state,authority_reason,latest_laudus_stock_sync,latest_laudus_stock_date')
@@ -69,12 +84,15 @@ export async function GET(request: NextRequest) {
     if (authorityResult.error) throw authorityResult.error;
 
     const requirements = (requirementsResult.data || []) as RequirementRow[];
+    if (workOrderId && (requirementsResult.count !== requirements.length || requirements.some(row => row.work_order_id !== workOrderId))) {
+      return NextResponse.json({ error: 'No fue posible comprobar todos los materiales de esta OT' }, { status: 503 });
+    }
     const requirementIds = [...new Set(requirements.map((row) => row.id).filter(Boolean))];
     const workOrderIds = [...new Set(requirements.map((row) => row.work_order_id).filter(Boolean))];
     const productIds = [...new Set(requirements.map((row) => row.canonical_product_id).filter(Boolean))];
 
     const [workOrdersResult, productsResult, stockResult] = await Promise.all([
-      workOrderIds.length
+      selectedOrder ? Promise.resolve({ data: [selectedOrder], error: null }) : workOrderIds.length
         ? context.supabase
             .from('maintenance_work_orders')
             .select('id,work_order_number,title,status,priority,scheduled_date')
@@ -169,7 +187,11 @@ export async function GET(request: NextRequest) {
       }];
     });
 
+    if (workOrderId && rows.length !== requirements.length) {
+      return NextResponse.json({ error: 'Hay materiales de esta OT cuya identidad requiere conciliación' }, { status: 503 });
+    }
     return NextResponse.json({
+      workOrder: selectedOrder ? { id: selectedOrder.id, number: selectedOrder.work_order_number, title: selectedOrder.title, status: selectedOrder.status } : null,
       sourceAuthority: authorityResult.data || null,
       rows,
       rowCount: rows.length,

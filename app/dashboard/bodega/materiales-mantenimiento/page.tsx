@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { AlertTriangle, Boxes, RefreshCw } from 'lucide-react';
@@ -38,6 +39,7 @@ type Row = {
 };
 
 type ResponseData = {
+  workOrder?: { id: string; number: string | null; title: string | null; status: string | null } | null;
   sourceAuthority?: {
     authority_state?: string | null;
     authority_reason?: string | null;
@@ -88,27 +90,42 @@ function timeLabel(value: string | null | undefined) {
 }
 
 export default function BodegaMaintenanceSupplyPage() {
-  const { data, error, isLoading, mutate } = useSWR('/api/bodega/maintenance-supply', fetcher, { revalidateOnFocus: false });
+  return <Suspense fallback={<StatePanel title="Cargando materiales de OT" />}><BodegaMaintenanceSupplyContent /></Suspense>;
+}
+
+function BodegaMaintenanceSupplyContent() {
+  const searchParams = useSearchParams();
+  const scope = searchParams.getAll('workOrderId');
+  const workOrderId = scope[0] || null;
+  const invalidScope = scope.length > 1 || (scope.length === 1 && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(scope[0]));
   const [showHistorical, setShowHistorical] = useState(false);
-  const { ready: accessReady, canView } = useModuleAccess();
+  const { ready: accessReady, canView, error: accessError } = useModuleAccess();
   const canOpenOrders = accessReady && canView('mant_operaciones');
+  const canViewMaterials = accessReady && canView('bodega_inventario');
+  const endpoint = workOrderId ? `/api/bodega/maintenance-supply?workOrderId=${encodeURIComponent(workOrderId)}` : '/api/bodega/maintenance-supply';
+  const { data, error, isLoading, mutate } = useSWR(canViewMaterials && !invalidScope ? endpoint : null, fetcher, { revalidateOnFocus: false });
+  if (accessError) return <StatePanel tone="error" title="No se pudieron verificar tus permisos" />;
+  if (!accessReady) return <StatePanel title="Verificando acceso a Bodega" />;
+  if (!canViewMaterials) return <StatePanel title="Sin acceso a Materiales de OT" />;
+  if (invalidScope) return <StatePanel title="Identificador de OT inválido" actions={<Button asChild variant="outline"><Link href="/dashboard/bodega/materiales-mantenimiento">Ver materiales de OT</Link></Button>} />;
 
   const sourceAuthority = data?.sourceAuthority;
   const rows = data?.rows || [];
   const activeRows = rows.filter((row) => !isHistoricalOrder(row.workOrderStatus));
   const historicalRows = rows.filter((row) => isHistoricalOrder(row.workOrderStatus));
-  const visibleRows = showHistorical ? [...activeRows, ...historicalRows] : activeRows;
+  const visibleRows = workOrderId || showHistorical ? [...activeRows, ...historicalRows] : activeRows;
   const authorityCurrent = sourceAuthority?.authority_state === 'laudus_primary';
 
   return <div className="space-y-6">
     <PageHeader>
       <PageHeaderContent>
         <PageHeaderEyebrow>Bodega · Mantención</PageHeaderEyebrow>
-        <PageHeaderTitle>Materiales de OT</PageHeaderTitle>
+        <PageHeaderTitle>Materiales de OT{data?.workOrder?.number ? ` · ${data.workOrder.number}` : ''}</PageHeaderTitle>
         <PageHeaderDescription>Consulta materiales registrados en órdenes de trabajo y compáralos con Bodega Central (002). Esta vista no modifica entregas ni existencias.</PageHeaderDescription>
       </PageHeaderContent>
       <PageHeaderActions>
-        {canOpenOrders ? <Button asChild variant="outline"><Link href="/dashboard/mantenimiento/ordenes-trabajo">Ver órdenes de trabajo</Link></Button> : null}
+        {canOpenOrders ? <Button asChild variant="outline"><Link href={workOrderId ? `/dashboard/mantenimiento/ordenes-trabajo/${encodeURIComponent(workOrderId)}#materiales-ot` : '/dashboard/mantenimiento/ordenes-trabajo'}>{workOrderId ? 'Volver a OT' : 'Ver órdenes de trabajo'}</Link></Button> : null}
+        {workOrderId ? <Button asChild variant="outline"><Link href="/dashboard/bodega/materiales-mantenimiento">Ver todas las OT</Link></Button> : null}
         <Button variant="outline" onClick={() => void mutate()} disabled={isLoading}><RefreshCw className="h-4 w-4" />Actualizar</Button>
       </PageHeaderActions>
     </PageHeader>
@@ -132,7 +149,7 @@ export default function BodegaMaintenanceSupplyPage() {
 
     {error ? <StatePanel title="No se pudo cargar la relación" description={error.message} /> : null}
     {isLoading ? <StatePanel title="Cargando materiales de OT" description="Consultando requerimientos y la fuente de stock." /> : null}
-    {!isLoading && !error && rows.length === 0 ? <StatePanel title="Aún no hay materiales registrados para estas OT" description="Abre una OT vigente y registra sus materiales necesarios. No se crean solicitudes automáticamente." /> : null}
+    {!isLoading && !error && rows.length === 0 ? <StatePanel title={workOrderId ? 'Sin materiales registrados en esta OT' : 'Aún no hay materiales registrados para estas OT'} description="La ausencia de líneas no confirma disponibilidad de repuestos. Mantenimiento define si corresponde registrar materiales; no se crean solicitudes automáticamente." /> : null}
     {!isLoading && !error && rows.length > 0 && activeRows.length === 0 ? (
       <StatePanel title="Sin materiales solicitados en OT activas" description="Los materiales registrados pertenecen a OT finalizadas. Para nuevas solicitudes, Planificación debe registrar los materiales en una OT vigente; el historial no representa entregas pendientes." actions={canOpenOrders ? <Button asChild variant="outline" size="sm"><Link href="/dashboard/mantenimiento/ordenes-trabajo">Revisar OT activas</Link></Button> : undefined} />
     ) : null}
@@ -142,7 +159,7 @@ export default function BodegaMaintenanceSupplyPage() {
         <h2 className="text-sm font-semibold">Materiales solicitados · OT activas</h2>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{activeRows.length} actuales</Badge>
-          {historicalRows.length > 0 ? (
+          {!workOrderId && historicalRows.length > 0 ? (
             <Button type="button" size="sm" variant="outline" onClick={() => setShowHistorical((current) => !current)}>
               {showHistorical ? 'Ocultar historial' : `Ver ${historicalRows.length} históricos`}
             </Button>
