@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { StatePanel } from '@/components/ui/state-panel';
 import {
   number,
+  supplyTotal,
 } from '@/components/maintenance/asset-360/format';
 import {
   Asset360ActionableWorkOrder,
@@ -403,14 +404,11 @@ export function Asset360Overview({
   const procurementOrders = data.procurementOrders || [];
   const costCenterPurchaseHistory = data.costCenterPurchaseHistory || [];
   const purchaseHistorySummary = data.purchaseHistorySummary;
-  const openSupplyNeedsCount = supplyChain.reduce(
-    (sum, row) => sum + Number(row.open_supply_need_count || 0),
-    0,
-  );
-  const materialShortageCount = supplyChain.reduce(
-    (sum, row) => sum + Number(row.material_shortage_count || 0),
-    0,
-  );
+  // The historical supplyChain is limited to ten rows. Only the complete,
+  // identity-scoped recovery contract can support totals for active orders.
+  const recoveryOrders = data.recovery?.orderState === 'available' ? data.recovery.orders : null;
+  const openSupplyNeedsCount = supplyTotal(recoveryOrders?.map(row => row.openSupplyNeeds) ?? null);
+  const materialShortageCount = supplyTotal(recoveryOrders?.map(row => row.materials === 'not_required' ? 0 : row.materials === 'conflict' ? null : row.shortageLines) ?? null);
   const economicHistory = data.economicHistory || [];
   const drillingHistory = data.drillingHistory || [];
   const drillEconomics = data.drillEconomics;

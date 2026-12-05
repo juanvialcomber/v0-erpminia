@@ -3,7 +3,7 @@
 // compartidos del mismo directorio.
 
 import { Building2, ChevronDown, Coins, PackageCheck } from 'lucide-react';
-import { date, money, number } from './format';
+import { date, money, number, supplyLabel, supplyNumber } from './format';
 import { IdentityItem, SectionSummary } from './primitives';
 
 export type Asset360SupplyChainRow = {
@@ -121,31 +121,33 @@ export function Asset360PurchaseSection({
   procurementOrders: Asset360ProcurementOrder[];
   costCenterPurchaseHistory: Asset360CostCenterPurchaseLine[];
   purchaseHistorySummary?: Asset360PurchaseHistorySummary;
-  openSupplyNeedsCount: number;
-  materialShortageCount: number;
+  openSupplyNeedsCount: number | null;
+  materialShortageCount: number | null;
   costCenterCode?: string | null;
   recoveryFocused?: boolean;
 }) {
-  if (!hasPurchaseEvidence && supplyChain.length === 0) return null;
+  if (!hasPurchaseEvidence && supplyChain.length === 0 && openSupplyNeedsCount === 0 && materialShortageCount === 0) return null;
 
   return (
     <details className="group rounded-lg border border-border bg-card">
       <SectionSummary
         title="Compras y abastecimiento"
-        hint={recoveryFocused ? 'Historial de abastecimiento y proveedores' : openSupplyNeedsCount > 0
-          ? `${openSupplyNeedsCount} necesidades abiertas`
-          : purchaseHistorySummary?.lastSupplier
-            ? `Última compra: ${purchaseHistorySummary.lastSupplier}`
-            : 'Sin pendientes de abastecimiento'}
+        hint={recoveryFocused ? 'Historial de abastecimiento y proveedores' : openSupplyNeedsCount === null || materialShortageCount === null
+          ? 'Abastecimiento por verificar'
+          : openSupplyNeedsCount > 0
+            ? `${openSupplyNeedsCount} necesidades abiertas en OT activas`
+            : purchaseHistorySummary?.lastSupplier
+              ? `Última compra: ${purchaseHistorySummary.lastSupplier}`
+              : 'Sin necesidades abiertas registradas en OT activas'}
       />
       <div className="border-t border-border">
         <div className="grid gap-4 p-4 sm:grid-cols-3">
           {!recoveryFocused && (
           <IdentityItem
             icon={PackageCheck}
-            label="Necesidades abiertas"
-            value={openSupplyNeedsCount}
-            meta={materialShortageCount > 0 ? `${materialShortageCount} quiebres de material` : 'Sin quiebres registrados'}
+            label="Necesidades abiertas · OT activas"
+            value={openSupplyNeedsCount ?? 'Sin dato'}
+            meta={materialShortageCount === null ? 'Faltantes por verificar' : materialShortageCount > 0 ? `${materialShortageCount} líneas con faltantes` : 'Sin faltantes registrados en OT revisadas'}
           />
           )}
           <IdentityItem
@@ -182,7 +184,7 @@ export function Asset360PurchaseSection({
           {supplyChain.length > 0 ? (
             <div className="mt-4 border-t border-border pt-4">
               <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
-                Abastecimiento por OT
+                Abastecimiento por OT · muestra histórica
               </p>
               <div className="mt-3 divide-y divide-border">
                 {supplyChain.slice(0, 5).map((row) => (
@@ -194,17 +196,17 @@ export function Asset360PurchaseSection({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{row.title || 'Mantención'}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {row.supply_chain_status || 'Sin estado'} · {number(row.material_shortage_count || 0)} quiebres · {number(row.open_supply_need_count || 0)} necesidades abiertas
+                        {row.supply_chain_status || 'Sin estado'} · {supplyLabel(supplyNumber(row.material_requirement_count, true) !== null && supplyNumber(row.material_requirement_count, true)! > 0 ? row.material_shortage_count : null, 'faltantes')} · {supplyLabel(row.open_supply_need_count, 'necesidades abiertas')}
                       </p>
                     </div>
                     <div>
                       <p className="text-xs text-muted-foreground">Compras</p>
-                      <p className="mt-1 text-sm font-medium">{number(row.procurement_order_count || 0)} OC</p>
+                      <p className="mt-1 text-sm font-medium">{supplyLabel(row.procurement_order_count, 'OC')}</p>
                       <p className="mt-1 text-xs text-muted-foreground">{money(row.procurement_order_amount)}</p>
                     </div>
                     <div className="lg:text-right">
                       <p className="text-xs text-muted-foreground">Materiales</p>
-                      <p className="mt-1 text-sm font-medium">{number(row.parts_installed || 0)} instalados</p>
+                      <p className="mt-1 text-sm font-medium">{supplyLabel(row.parts_installed, 'instalados', false)}</p>
                       <p className="mt-1 text-xs text-muted-foreground">{money(row.parts_cost)}</p>
                     </div>
                   </div>

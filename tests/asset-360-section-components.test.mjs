@@ -337,7 +337,7 @@ test('asset 360 purchase section owns the purchase and supply chain types', () =
 
 test('asset 360 purchase section renders the purchase and supply evidence', () => {
   assert.match(purchaseSection, /export function Asset360PurchaseSection\(/);
-  assert.match(purchaseSection, /if \(!hasPurchaseEvidence && supplyChain\.length === 0\) return null;/);
+  assert.match(purchaseSection, /if \(!hasPurchaseEvidence && supplyChain\.length === 0 && openSupplyNeedsCount === 0 && materialShortageCount === 0\) return null;/);
   assert.match(purchaseSection, /title="Compras y abastecimiento"/);
   assert.match(purchaseSection, /Abastecimiento por OT/);
   assert.match(purchaseSection, /Detalle de abastecimiento y compras/);
@@ -579,4 +579,14 @@ test('asset 360 module keeps single sources of truth after cohesion cleanup', ()
   assert.match(overview, /closeReadiness\?: Asset360ActionableWorkOrder\[\];/);
   assert.match(overview, /Asset360ActionableWorkOrder,\n  Asset360AttentionCard,\n\} from '@\/components\/maintenance\/asset-360\/attention-card';/);
   assert.doesNotMatch(overview, /type LucideIcon,/);
+});
+
+
+test('supply counts do not convert incomplete evidence or historical samples into current zero', () => {
+  assert.match(overview, /data\.recovery\?\.orderState === 'available'/);
+  assert.match(overview, /supplyTotal\(recoveryOrders\?\.map\(row => row\.openSupplyNeeds\) \?\? null\)/);
+  assert.doesNotMatch(overview, /supplyChain\.reduce/);
+  assert.match(purchaseSection, /openSupplyNeedsCount === null \|\| materialShortageCount === null/);
+  assert.match(purchaseSection, /supplyLabel\(row\.parts_installed, 'instalados', false\)/);
+  assert.doesNotMatch(purchaseSection, /row\.(material_shortage_count|open_supply_need_count|procurement_order_count|parts_installed) \|\| 0/);
 });

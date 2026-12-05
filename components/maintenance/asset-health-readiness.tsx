@@ -81,7 +81,7 @@ export function AssetHealthReadiness({
   lastMeterAt?: string | null;
   lastMaintenanceAt?: string | null;
   pendingPartsCount: number;
-  materialShortageCount: number;
+  materialShortageCount: number | null;
   coverageAvailable: number;
   coverageTotal: number;
   latestEvidenceAt?: string | null;
@@ -121,9 +121,11 @@ export function AssetHealthReadiness({
         ? 'Programar o resolver el preventivo vencido.'
         : conditionSignal?.nextAction
           ? conditionSignal.nextAction
-          : materialShortageCount > 0 || pendingPartsCount > 0
+          : (materialShortageCount !== null && materialShortageCount > 0) || pendingPartsCount > 0
             ? 'Revisar los repuestos pendientes antes de comprometer la siguiente intervención.'
-            : freshnessState.label === 'Evidencia antigua' || freshnessState.label === 'Sin evidencia reciente'
+            : materialShortageCount === null
+              ? 'Verificar la definición de materiales y la evidencia de abastecimiento de las OT activas.'
+              : freshnessState.label === 'Evidencia antigua' || freshnessState.label === 'Sin evidencia reciente'
               ? 'Actualizar la evidencia operacional o el horómetro antes de recomendar una intervención.'
               : !operationalStatus
                 ? 'Validar el estado operacional del activo.'
@@ -174,7 +176,7 @@ export function AssetHealthReadiness({
         {!recoveryFocused && (
         <div className="bg-card p-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground"><PackageSearch className="h-4 w-4" />Repuestos por resolver</div>
-          <p className="mt-2 text-sm font-medium">{materialShortageCount + pendingPartsCount}</p>
+          <p className="mt-2 text-sm font-medium">{materialShortageCount === null ? 'Faltantes por verificar' : `${materialShortageCount} líneas con faltantes`} · {pendingPartsCount} repuestos pendientes registrados</p>
           <p className="mt-1 text-xs text-muted-foreground">No se infiere criticidad sin evidencia explícita.</p>
         </div>
         )}

@@ -35,3 +35,23 @@ export const cleanEvidenceText = (value: unknown) => {
   if (['#ERROR!', 'NO REGISTRADO', 'N/A', 'SIN ASIGNAR', 'NO ASIGNADO', 'DESCONOCIDO', '-'].includes(normalized)) return null;
   return text;
 };
+
+// Supply evidence: an absent or invalid value is not a measured zero.
+export const supplyNumber = (value: unknown, integer = false): number | null => {
+  if (value == null || (typeof value !== 'number' && (typeof value !== 'string' || !/^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?$/i.test(value.trim())))) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && (!integer || Number.isSafeInteger(n)) ? n : null;
+};
+
+export const supplyTotal = (values: unknown[] | null): number | null => {
+  if (values === null) return null;
+  const counts = values.map(value => supplyNumber(value, true));
+  if (counts.some(value => value === null)) return null;
+  const total = counts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  return Number.isSafeInteger(total) ? total : null;
+};
+
+export const supplyLabel = (value: unknown, noun: string, integer = true): string => {
+  const n = supplyNumber(value, integer);
+  return n === null ? noun + ': sin dato' : number(n, integer ? 0 : 20) + ' ' + noun;
+};
