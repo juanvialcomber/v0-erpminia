@@ -4,9 +4,10 @@ export const maxDuration = 60;
 import { NextRequest, NextResponse } from 'next/server';
 import { greenDb, GREEN_NO_STORE } from '@/lib/messages/greenapi';
 import { syncGreenApiGroupHistory } from '@/lib/messages/greenapi-history-sync';
+import { runMinasMailIntake } from '@/lib/production/minas-mail-intake';
 
-// Twice-daily source reconciliation. Email is deliberately read-only here:
-// Gmail catch-up must be connected to an authenticated cursor-based worker.
+// Existing twice-daily reconciliation: Gmail prepares source evidence only.
+// Operational promotion remains behind the existing authenticated importer.
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || secret.length < 24 || request.headers.get('authorization') !== 'Bearer ' + secret)
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest) {
   }
 
   const db = greenDb();
+  const intake = await runMinasMailIntake(db);
   const [email, whatsapp, attachments] = await Promise.all([
     db.from('motil_email_source_manifest').select('email_sent_at,ingest_state,download_state')
       .order('email_sent_at', { ascending: false }).limit(1),
@@ -54,16 +56,18 @@ export async function GET(request: NextRequest) {
   const whatsappLagHours = ageHours(latestWhatsapp);
   const staleEmail = emailLagHours === null || emailLagHours > 36;
   const staleWhatsapp = whatsappLagHours === null || whatsappLagHours > 36;
-  const ok = !staleEmail && !staleWhatsapp && !recoveryError && recovery?.failures === 0;
+  const mailChecked = intake.status === 'checked' || intake.status === 'review_required';
+  const ok = !staleEmail && !staleWhatsapp && !recoveryError && recovery?.failures === 0 && mailChecked;
   const result = {
     ok, checked_at: new Date(now).toISOString(),
     email: { latest_source_at: latestEmail, lag_hours: emailLagHours,
       status: staleEmail ? 'stale_manifest_requires_gmail_backfill' : 'fresh_manifest' },
+    minas_mail_intake: intake,
     whatsapp: { latest_event_at: latestWhatsapp, lag_hours: whatsappLagHours,
       status: staleWhatsapp ? 'stale' : 'fresh', recovery },
     attachments: { unavailable_or_unsupported: attachments.count ?? null },
     recovery_error: recoveryError,
-    note: 'This reconciles source freshness and recovers WhatsApp history; it does not import Gmail or promote canonical operational records.',
+    note: 'This reconciles freshness, prepares verified Minas Gmail originals and recovers WhatsApp history; it does not promote canonical operational records.',
   };
   if (!ok) console.error('[patagua-reconcile] degraded', JSON.stringify(result));
   return NextResponse.json(result, { status: ok ? 200 : 503, headers: GREEN_NO_STORE });
