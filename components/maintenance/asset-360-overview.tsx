@@ -6,6 +6,7 @@ import type { Locale } from '@/lib/i18n/dictionaries';
 import { AssetCommunications } from '@/components/maintenance/asset-communications';
 import { AssetHealthReadiness } from '@/components/maintenance/asset-health-readiness';
 import type { EquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
+import type { AssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
 import { hasRecoveryAttention } from '@/components/maintenance/asset-360/attention-card';
 import {
   Activity,
@@ -173,6 +174,7 @@ type Asset360Response = {
     created_at?: string | null;
   }>;
   installedParts?: Asset360PartsRow[];
+  installationEvidence?: AssetInstallationEvidence;
   pendingParts?: Asset360PartsRow[];
   economicHistory?: Asset360EconomicHistoryRow[];
   drillEconomics?: Asset360DrillEconomics;
@@ -464,7 +466,7 @@ export function Asset360Overview({
 
   const hasPurchaseEvidence = Number(purchaseHistorySummary?.purchaseLines || 0) > 0 || procurementOrders.length > 0;
   const hasMaintenanceEvidence = auditedInterventions.length > 0 || Number(operationalState?.work_order_count || 0) > 0;
-  const hasMaterialEvidence = installedParts.length > 0 || pendingParts.length > 0 || supplyChain.length > 0;
+  const hasMaterialEvidence = installedParts.length > 0 || pendingParts.length > 0 || supplyChain.length > 0 || Boolean(data.installationEvidence?.rows.length) || data.installationEvidence?.state === 'unavailable';
   const hasProductionEvidence = drillingHistory.length > 0 || Number(operationalState?.drilling_report_count || 0) > 0;
   const hasRuntimeEvidence =
     meterHistory.length > 0 ||
@@ -645,6 +647,7 @@ export function Asset360Overview({
         hasMaterialEvidence={hasMaterialEvidence}
         pendingParts={pendingParts}
         installedParts={installedParts}
+        installationEvidence={data.installationEvidence}
         latestPlanPartsStatus={latestPlan?.parts_status_raw}
       />
 

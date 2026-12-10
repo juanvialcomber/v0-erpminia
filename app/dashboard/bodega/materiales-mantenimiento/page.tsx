@@ -28,6 +28,7 @@ type Row = {
   reportedInstalledQuantity: number | null;
   installationReconciliationStatus: string | null;
   installedReportDate: string | null;
+  historicalLaudusConsumption?: boolean;
   requiredDate: string | null;
   notes: string | null;
   observedLaudusQuantity: number | null;
@@ -98,6 +99,7 @@ export default function BodegaMaintenanceSupplyPage() {
   const activeRows = rows.filter((row) => !isHistoricalOrder(row.workOrderStatus));
   const historicalRows = rows.filter((row) => isHistoricalOrder(row.workOrderStatus));
   const visibleRows = showHistorical ? [...activeRows, ...historicalRows] : activeRows;
+  const historicalLaudusCount = historicalRows.filter((row) => row.historicalLaudusConsumption).length;
   const authorityCurrent = sourceAuthority?.authority_state === 'laudus_primary';
 
   return <div className="space-y-6">
@@ -142,6 +144,7 @@ export default function BodegaMaintenanceSupplyPage() {
         <h2 className="text-sm font-semibold">Materiales solicitados · OT activas</h2>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{activeRows.length} actuales</Badge>
+          {historicalLaudusCount > 0 ? <Badge variant="outline">{historicalLaudusCount} consumos históricos Laudus</Badge> : null}
           {historicalRows.length > 0 ? (
             <Button type="button" size="sm" variant="outline" onClick={() => setShowHistorical((current) => !current)}>
               {showHistorical ? 'Ocultar historial' : `Ver ${historicalRows.length} históricos`}
@@ -151,7 +154,7 @@ export default function BodegaMaintenanceSupplyPage() {
       </div>
       {visibleRows.map((row) => {
         const historical = isHistoricalOrder(row.workOrderStatus);
-        const stateLabel = reconciliationLabel[row.stockReconciliationState] || 'Revisar fuente';
+        const stateLabel = row.historicalLaudusConsumption ? 'Histórico Laudus' : reconciliationLabel[row.stockReconciliationState] || 'Revisar fuente';
         return <article key={row.requirementId} className="rounded-lg border bg-card p-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0">
@@ -167,18 +170,20 @@ export default function BodegaMaintenanceSupplyPage() {
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Cantidad solicitada</p><p className="mt-1 font-medium">{quantity(row.quantityRequired, row.unit)}</p></div>
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Existencia observada · Laudus Central (002)</p><p className="mt-1 font-medium">{quantity(row.observedLaudusQuantity, row.unit)}</p></div>
-            <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Estado del requerimiento</p><p className="mt-1 font-medium">{row.requirementStatus === 'procurement_needed' ? 'Compra por revisar' : row.requirementStatus === 'fulfilled' ? 'Atendido' : row.requirementStatus === 'pending' ? 'Pendiente de revisión' : 'Estado sin confirmar'}</p></div>
+            <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Estado del requerimiento</p><p className="mt-1 font-medium">{row.historicalLaudusConsumption ? 'Consumo histórico considerado en Laudus' : historical ? 'Histórico · sin compra pendiente' : row.requirementStatus === 'procurement_needed' ? 'Compra por revisar' : row.requirementStatus === 'fulfilled' ? 'Atendido' : row.requirementStatus === 'pending' ? 'Pendiente de revisión' : 'Estado sin confirmar'}</p></div>
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Último dato de stock</p><p className="mt-1 font-medium">{timeLabel(row.stockSyncedAt)}</p></div>
           </div>
           {row.reportedInstalledQuantity !== null ? (
             <p className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
               Supervisión declaró {quantity(row.reportedInstalledQuantity, row.unit)} como instalados.
-              {row.installationReconciliationStatus === 'reconciled'
+              {row.historicalLaudusConsumption
+                ? ' Consumo considerado en el saldo histórico Laudus; no requiere otro descuento ni acredita un movimiento individual.'
+                : row.installationReconciliationStatus === 'reconciled'
                 ? ' La conciliación está registrada.'
                 : ' Pendiente de conciliar con Bodega. Esto no es una entrega verificada ni descuenta existencias.'}
             </p>
           ) : null}
-          {historical ? <p className="mt-3 text-xs text-muted-foreground">Requerimiento asociado a una OT histórica; se muestra para conciliación y no se presenta como trabajo pendiente.</p> : null}
+          {historical ? <p className="mt-3 text-xs text-muted-foreground">OT histórica: no genera obligaciones de compra ni de entrega.</p> : null}
           {row.notes ? <p className="mt-3 text-sm text-muted-foreground">{row.notes}</p> : null}
         </article>;
       })}
