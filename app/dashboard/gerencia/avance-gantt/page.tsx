@@ -59,8 +59,11 @@ const purchaseStateLabels: Record<string,string> = { awaiting_quote:'Por cotizar
 function cutoffLabel(value:string|null) {
   return value ? date.format(new Date(value+'T12:00:00')) : 'Sin fecha';
 }
+const evidenceNumber=new Intl.NumberFormat('es-CL',{maximumFractionDigits:3});
+const amountLabel=(value:number|null|undefined)=>typeof value==='number'&&Number.isFinite(value)?evidenceNumber.format(value):'Sin respaldo';
+
 function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLiveEvidence|null}) {
-  if(unitKey!=='minas'&&unitKey!=='compras')return null;
+  if(!['minas','compras','planta','finanzas'].includes(unitKey))return null;
   if(!evidence)return <p className="text-xs text-muted-foreground">No se pudo consultar el respaldo operacional de esta revisión.</p>;
   if(unitKey==='minas'){
     const m=evidence.minas;
@@ -71,7 +74,34 @@ function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLi
         {([['Stock Minas–Planta',m.stock],['Estadísticas de producción',m.statistics]] as const).map(([label,source])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 font-medium">{source.state==='available'?cutoffLabel(source.end):sourceStateLabels[source.state]??'No disponible'}</dd>{source.file?<p className="mt-1 break-words text-xs text-muted-foreground">{source.file}</p>:null}{source.end&&source.end<evidence.day?<p className="text-xs text-muted-foreground">Corte anterior a la jornada.</p>:null}</div>)}
         <div><dt className="text-xs text-muted-foreground">Programa vigente al día</dt><dd className="mt-1 font-medium">{programStateLabels[m.program.state]??'No disponible'}</dd>{m.program.start&&m.program.end?<p className="mt-1 text-xs text-muted-foreground">{cutoffLabel(m.program.start)} – {cutoffLabel(m.program.end)}</p>:null}{m.program.source?<p className="break-words text-xs text-muted-foreground">{m.program.source}</p>:null}</div>
       </dl>
+      {m.balance?<details className="rounded-md border px-3 py-2">
+        <summary className="cursor-pointer font-medium">Balance Minas–Planta · {m.balance.balancedDays}/{m.balance.expectedDays} días con balance de fuente</summary>
+        <p className="mt-2 text-xs text-muted-foreground">{cutoffLabel(m.balance.start)} – {cutoffLabel(m.balance.end)} · toneladas</p>
+        <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {([['Stock inicial',m.balance.openingTons],['Extracción Peumo',m.balance.peumoTons],['Extracción Don Jaime',m.balance.donJaimeTons],['Transporte informado',m.balance.transportTons],['Consumo',m.balance.consumptionTons],['Ajustes de apertura',m.balance.adjustmentsTons],['Stock final informado',m.balance.closingTons],['Diferencia residual',m.balance.residualTons]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{amountLabel(value)}</dd></div>)}
+        </dl>
+        {m.balance.exceptions.length>0?<div className="mt-3 border-t pt-2"><p className="font-medium">Excepciones del período ({m.balance.exceptions.length})</p><ul className="mt-1 space-y-1 text-xs">{m.balance.exceptions.map(item=><li key={item.date}>{cutoffLabel(item.date)} · {item.status==='source_balanced'?'Ajuste de apertura':item.status==='difference'?'Diferencia de balance':'Respaldo incompleto'}{item.adjustmentTons!==null&&item.adjustmentTons!==0?' · '+amountLabel(item.adjustmentTons)+' t':''}</li>)}</ul></div>:null}
+        <p className="mt-2 text-xs text-muted-foreground">Conciliación documental, no recepción física independiente ni aprobación del ajuste.</p>
+      </details>:null}
       <p className="text-xs text-muted-foreground">El corte y el programa son respaldo de revisión. Un borrador no habilita una comparación con plan aprobado ni acredita cumplimiento.</p>
+    </div>;
+  }
+  if(unitKey==='planta'){
+    const p=evidence.planta;
+    if(!p)return <p className="text-xs text-muted-foreground">Los respaldos de Planta requieren acceso a Producción.</p>;
+    return <div className="space-y-2 border-t pt-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Planta</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/produccion/planta-metalurgia">Revisar metalurgia</Link></div>
+      {p.state==='available'?<><p>Último corte metalúrgico: <strong>{cutoffLabel(p.cutoff)}</strong>.</p><p>{amountLabel(p.days)} días con registros en el mes del corte · {amountLabel(p.shifts)} turnos identificados · {amountLabel(p.assayed)} con análisis reportado.</p>{p.cutoff&&p.cutoff<evidence.day?<p className="text-xs text-muted-foreground">Fuente anterior a la jornada. Actualizar reportes y conciliar consumo con Minas–Planta.</p>:null}</>:<p className="text-muted-foreground">{p.state==='missing'?'Sin corte metalúrgico registrado.':'Cobertura metalúrgica no verificable.'}</p>}
+      <p className="text-xs text-muted-foreground">Los turnos con análisis no certifican el cierre de producción.</p>
+    </div>;
+  }
+  if(unitKey==='finanzas'){
+    const p=evidence.finanzas;
+    if(!p)return <p className="text-xs text-muted-foreground">Los respaldos financieros requieren acceso a Finanzas.</p>;
+    return <div className="space-y-2 border-t pt-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Finanzas</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/finanzas/pagos">Revisar cuentas por pagar</Link></div>
+      {p.state==='available'?<p><strong>{amountLabel(p.observedRows)}</strong> registros de facturas Laudus con saldo pendiente en CLP, al momento de consulta.</p>:<p className="text-muted-foreground">No se pudo comprobar la exposición financiera observada.</p>}
+      <p className="text-xs text-muted-foreground">Lectura de Laudus. No constituye una cuenta por pagar aprobada en MOTIL ni autoriza pagos. Conciliar factura, OC, recepción y pago.</p>
     </div>;
   }
   const p=evidence.compras;

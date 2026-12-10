@@ -214,7 +214,7 @@ export const ganttUnits: GanttUnit[] = [
     reviewedAt: null,
     sourceStatus: 'N/D',
     gates: gates('pending','pending','pending','pending','pending'),
-    nextDelivery: 'Definir baseline de ingreso y control operacional de planta.',
+    nextDelivery: 'Actualizar el corte de turnos y leyes; conciliar tratamiento y stock Minas–Planta con fuentes del mismo período.',
   },
   {
     key: 'finanzas',
@@ -232,7 +232,7 @@ export const ganttUnits: GanttUnit[] = [
       acceptance: 'Validación formal de Finanzas/Gerencia pendiente.',
     }),
     blocker: 'Validación operacional con Daniel/Gerencia pendiente.',
-    nextDelivery: 'Cerrar cola de conciliación y validación de Finanzas.',
+    nextDelivery: 'Conciliar la exposición observada en Laudus con OC, recepción, factura y pago; separar excepciones para revisión de Finanzas.',
   },
   {
     key: 'laboratorio',

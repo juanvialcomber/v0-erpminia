@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { summarizeGanttPurchases, summarizeGanttSource, canReadGanttEvidence } from '../lib/gerencia/gantt-live-evidence.mjs';
+import { summarizeGanttPurchases, summarizeGanttSource, canReadGanttEvidence, summarizeGanttPlant, summarizeObservedPayables } from '../lib/gerencia/gantt-live-evidence.mjs';
 
 test('procurement aggregates canonical request identities, not joined rows',()=>{
   const rows=[{intake_request_id:'a',pipeline_status:'ready_for_issue'},{intake_request_id:'a',pipeline_status:'ready_for_issue'},{intake_request_id:'b',pipeline_status:'closed'}];
@@ -28,5 +28,30 @@ test('gantt approval is not a source-module read grant; existing read scope rema
   assert.match(loader,/canReadGanttEvidence\(matrix\[MODULE_KEYS\.PROD_OPERACIONES\]\)/);
   assert.match(loader,/canReadGanttEvidence\(matrix\[MODULE_KEYS\.FIN_COMPRAS\]\)/);
   assert.match(loader,/eq\('organization_id',context\.organizationId\)/);
+  assert.doesNotMatch(loader,/\.insert\(|\.update\(|\.delete\(/);
+});
+
+test('plant baseline counts unique shifts and retains the real historical cutoff',()=>{
+  const a={plant_shift_id:'a',operation_date:'2026-08-18',metallurgy_state:'assayed'};
+  const b={plant_shift_id:'b',operation_date:'2026-08-17',metallurgy_state:'partial'};
+  assert.deepEqual(summarizeGanttPlant([a,a,b],3,null,'2026-08-18'),{state:'available',cutoff:'2026-08-18',days:2,shifts:2,assayed:1});
+  assert.equal(summarizeGanttPlant([a],2,null,'2026-08-18').shifts,null);
+  assert.equal(summarizeGanttPlant([a,{...a,metallurgy_state:'partial'}],2,null,'2026-08-18').state,'conflict');
+  assert.equal(summarizeGanttPlant([],0,null,null).state,'missing');
+  assert.equal(summarizeGanttPlant([a],1,null,'2026-12-10').state,'conflict');
+});
+test('Laudus exposure distinguishes exact zero from failed counts without approval semantics',()=>{
+  assert.deepEqual(summarizeObservedPayables(1183,null),{state:'available',observedRows:1183});
+  assert.deepEqual(summarizeObservedPayables(0,null),{state:'available',observedRows:0});
+  for(const r of [summarizeObservedPayables(null,null),summarizeObservedPayables(0,true),summarizeObservedPayables(-1,null)]) {
+    assert.equal(r.state,'unavailable');assert.equal(r.observedRows,null);
+  }
+});
+test('balance reuses the canonical period engine and finance stays behind the finance permission',()=>{
+  const loader=readFileSync(new URL('../lib/gerencia/gantt-live-evidence.ts',import.meta.url),'utf8');
+  assert.match(loader,/summarizeStockPeriod\(stock\.value\.rows,d\)/);
+  assert.match(loader,/canReadGanttEvidence\(matrix\[MODULE_KEYS\.FIN_FINANZAS\]\) \? readFinance/);
+  assert.match(loader,/canReadGanttEvidence\(matrix\[MODULE_KEYS\.PROD_OPERACIONES\]\) \? readPlant/);
+  assert.match(loader,/\.eq\('currency','CLP'\)[\s\S]*\.in\('payment_status',\['unpaid','partially_paid'\]\)\.gt\('outstanding_amount',0\)/);
   assert.doesNotMatch(loader,/\.insert\(|\.update\(|\.delete\(/);
 });

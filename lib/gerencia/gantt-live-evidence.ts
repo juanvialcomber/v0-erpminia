@@ -4,7 +4,8 @@ import { MODULE_KEYS, isAdminRole, type ModuleAccessMap } from '@/lib/api/module
 import { readMinasStockSource } from '@/lib/production/minas-stock-source';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
-import { canReadGanttEvidence, summarizeGanttPurchases, summarizeGanttSource } from './gantt-live-evidence.mjs';
+import { canReadGanttEvidence, summarizeGanttPurchases, summarizeGanttSource, summarizeGanttPlant, summarizeObservedPayables } from './gantt-live-evidence.mjs';
+import { summarizeStockPeriod } from '@/lib/production/stock-reconciliation.mjs';
 
 type SourceEvidence = { state: string; file: string|null; start: string|null; end: string|null };
 type ProgramEvidence = { state: string; code: string|null; start: string|null; end: string|null; source: string|null };
@@ -12,8 +13,10 @@ type PurchaseEvidence = { state: string; total: number|null; stages: { status: s
 export type GanttLiveEvidence = {
   asOf: string;
   day: string;
-  minas: { stock: SourceEvidence; statistics: SourceEvidence; program: ProgramEvidence } | null;
+  minas: { stock: SourceEvidence; statistics: SourceEvidence; program: ProgramEvidence; balance: Omit<ReturnType<typeof summarizeStockPeriod>,'daily'> | null } | null;
   compras: PurchaseEvidence | null;
+  planta: ReturnType<typeof summarizeGanttPlant> | null;
+  finanzas: ReturnType<typeof summarizeObservedPayables> | null;
 };
 
 const missingSource = (state: string): SourceEvidence => ({ state, file: null, start: null, end: null });
@@ -33,7 +36,12 @@ async function readMines(context: OrganizationSuccessContext, day: string): Prom
   const statistical=statistics.status==='fulfilled'
     ? summarizeGanttSource(statistics.value.data,statistics.value.error) : missingSource('unavailable');
   const p=program.status==='fulfilled'?program.value:null;
-  return { stock:source, statistics:statistical, program:p?{state:p.state,code:p.code,start:p.start,end:p.end,source:p.source}
+  let balance: NonNullable<GanttLiveEvidence['minas']>['balance']=null;
+  if(stock.status==='fulfilled'&&stock.value.state==='available'&&d&&source.state==='available'&&d.period_end&&d.period_end<=day){
+    const {daily: _daily, ...summary}=summarizeStockPeriod(stock.value.rows,d);
+    balance=summary;
+  }
+  return { stock:source, statistics:statistical, balance, program:p?{state:p.state,code:p.code,start:p.start,end:p.end,source:p.source}
     : {state:'unavailable',code:null,start:null,end:null,source:null} };
 }
 
@@ -48,14 +56,48 @@ async function readPurchases(context: OrganizationSuccessContext): Promise<Purch
   }
 }
 
+async function readPlant(context: OrganizationSuccessContext, day: string) {
+  try {
+    const latest=await context.supabase.from('production_metallurgy_deterministic_v2')
+      .select('operation_date').eq('organization_id',context.organizationId).lte('operation_date',day)
+      .order('operation_date',{ascending:false}).limit(1).maybeSingle();
+    if(latest.error)return summarizeGanttPlant(null,null,latest.error,null);
+    const cutoff=latest.data?.operation_date??null;
+    if(!cutoff)return summarizeGanttPlant([],0,null,null);
+    const {data,count,error}=await context.supabase.from('production_metallurgy_deterministic_v2')
+      .select('plant_shift_id,operation_date,metallurgy_state',{count:'exact'})
+      .eq('organization_id',context.organizationId).gte('operation_date',cutoff.slice(0,7)+'-01').lte('operation_date',cutoff)
+      .order('operation_date').order('plant_shift_id').limit(501);
+    return summarizeGanttPlant(data,count,error,cutoff);
+  } catch {
+    return summarizeGanttPlant(null,null,true,null);
+  }
+}
+
+async function readFinance(context: OrganizationSuccessContext) {
+  try {
+    // Same read-only exposure criteria as Finance / Payables. Count source
+    // records, not approved MOTIL payables, payments or monetary amounts.
+    const {count,error}=await context.supabase.from('laudus_purchase_invoice_payment_status_service_v1')
+      .select('purchase_invoice_external_id',{count:'exact',head:true})
+      .eq('organization_id',context.organizationId).eq('currency','CLP')
+      .in('payment_status',['unpaid','partially_paid']).gt('outstanding_amount',0);
+    return summarizeObservedPayables(count,error);
+  } catch {
+    return summarizeObservedPayables(null,true);
+  }
+}
+
 // The Gantt reviewer capability does not grant access to source modules.
 // Only the same ED/LEC (or existing admin bypass) as the operational endpoints.
 export async function readGanttLiveEvidence(context: OrganizationSuccessContext, matrix: ModuleAccessMap): Promise<GanttLiveEvidence> {
   const day=currentChileDate();
   const admin=isAdminRole(context.role);
-  const [minas,compras]=await Promise.all([
+  const [minas,compras,planta,finanzas]=await Promise.all([
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.PROD_OPERACIONES]) ? readMines(context,day) : Promise.resolve(null),
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.FIN_COMPRAS]) ? readPurchases(context) : Promise.resolve(null),
+    admin||canReadGanttEvidence(matrix[MODULE_KEYS.PROD_OPERACIONES]) ? readPlant(context,day) : Promise.resolve(null),
+    admin||canReadGanttEvidence(matrix[MODULE_KEYS.FIN_FINANZAS]) ? readFinance(context) : Promise.resolve(null),
   ]);
-  return {asOf:new Date().toISOString(),day,minas,compras};
+  return {asOf:new Date().toISOString(),day,minas,compras,planta,finanzas};
 }
