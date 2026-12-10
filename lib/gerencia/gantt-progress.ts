@@ -1,3 +1,5 @@
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
+
 export type GanttGateState = 'verified' | 'pending' | 'blocked';
 
 export type GanttGate = {
@@ -361,7 +363,7 @@ export function overallProgress(units: GanttUnit[] = ganttUnits): number | null 
 }
 
 export function currentPhase(now = new Date()): string {
-  const iso = now.toISOString().slice(0, 10);
+  const iso = currentChileDate(now);
   const active = ganttUnits.find((unit) => unit.phase !== 'Transversal' && unit.startsOn <= iso && unit.endsOn >= iso);
   return active?.phase ?? 'Fuera del rango planificado';
 }

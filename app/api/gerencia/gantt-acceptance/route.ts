@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getUserModuleAccess, MODULE_KEYS } from '@/lib/api/module-access';
+import { readGanttLiveEvidence } from '@/lib/gerencia/gantt-live-evidence';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     reviews: data || [],
+    operationalEvidence: await readGanttLiveEvidence(context, moduleAccess.access),
     canReview: reviewer,
     reviewableUnitKeys: reviewer ? REVIEWABLE_UNIT_KEYS : [],
   }, { headers: { 'Cache-Control': 'private, no-store' } });
