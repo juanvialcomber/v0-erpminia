@@ -53,11 +53,21 @@ begin
       and (p.id is null or nullif(trim(p.unit),'') is null))
   then raise exception 'Producto o unidad sin conciliar' using errcode='55000'; end if;
 
+  -- Serialize numbering across different OTs in this organization. The
+  -- legacy count+1 alone can allocate the same number in concurrent calls
+  -- (or reuse a number after deletion). Keep the established SCI format.
+  perform pg_advisory_xact_lock(hashtextextended('motil:procurement-intake-number:'||v_org::text,0));
   select count(*)+1 into v_count
   from public.procurement_intake_requests
-  where organization_id=v_need.organization_id;
-
-  v_request_number := 'SCI-'||to_char(current_date,'YYYY')||'-'||lpad(v_count::text,5,'0');
+  where organization_id=v_org;
+  loop
+    v_request_number := 'SCI-'||to_char(current_date,'YYYY')||'-'||lpad(v_count::text,greatest(5,length(v_count::text)),'0');
+    exit when not exists (
+      select 1 from public.procurement_intake_requests
+      where organization_id=v_org and request_number=v_request_number
+    );
+    v_count:=v_count+1;
+  end loop;
 
   insert into public.procurement_intake_requests(
     organization_id,request_number,source_supply_need_id,work_order_id,canonical_asset_id,

@@ -5,3 +5,7 @@ Reconciliación de los PR históricos #69 y #119: se reutiliza el componente del
 Planta reutiliza readMinasStockSource y summarizeStockPeriod, el mismo snapshot versionado del cierre de Minas. Conserva cortes separados de estadística y stock, e identifica el último cierre con enlace al flujo existente. No afirma recepción física, tratamiento ni Cu fino desde el balance. El 30-11 es el último corte del balance y el 18-08 el último corte de metalurgia observado al preparar este candidato. No modifica la Gantt ni registra aceptación humana.
 
 Pruebas de elegibilidad aisladas aprobadas 6/6. Preflight de repositorio, migración aislada, QA de permisos y publicación siguen pendientes. No aplicar la migración en producción ni actualizar rama hasta completar los gates.
+
+
+## Validación transaccional de Compras
+El CI original del SHA 138d267 completó 2.995/2.995 pruebas, build y TypeScript. Se incorpora una prueba de la migración exacta en el mismo clúster PostgreSQL efímero existente, con fixtures sintéticos y dos conexiones independientes. Comprueba ejecución restringida, pertenencia al tenant, bloqueo al cerrar una OT, idempotencia, cantidades decimales y rollback. Se corrige además el riesgo de numeración SCI repetida mediante bloqueo transaccional por organización y verificación de número disponible. El test no ejecuta la función de cierre productiva ni utiliza Supabase de producción. El nuevo SHA requiere su propio CI. No se autoriza aplicar la migración ni publicar por este cambio.
