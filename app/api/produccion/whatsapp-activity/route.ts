@@ -6,6 +6,8 @@ import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { projectWhatsappActivity, groupPermittedForMode, validSourceMode } from
   '@/lib/messages/whatsapp-operational-projection.mjs';
 import type {WhatsappActivityMode} from '@/lib/messages/whatsapp-operational-projection.mjs';
+import {readPlantReportReview} from '@/lib/production/read-plant-report-review';
+import {chileDate} from '@/lib/production/plant-report-review.mjs';
 
 const noStore={ 'Cache-Control':'private, no-store' };
 
@@ -14,6 +16,10 @@ export async function GET(request:NextRequest){
   if(!validSourceMode(rawMode)) return NextResponse.json({error:'Área inválida'},
     {status:400,headers:noStore});
   const mode:WhatsappActivityMode=rawMode;
+  const documentReview=request.nextUrl.searchParams.get('review')==='documents';
+  const reviewScope=request.nextUrl.searchParams.get('scope')||'plant';
+  const month=request.nextUrl.searchParams.get('month')||chileDate(new Date().toISOString())?.slice(0,7)||'';
+  if(documentReview&&(mode!=='plant'||!['plant','chemistry'].includes(reviewScope)||!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)))return NextResponse.json({error:'Período o ámbito inválido'},{status:400,headers:noStore});
   const moduleKey=mode==='drilling'
     ? MODULE_KEYS.PROD_SONDAJE_PRODUCCION
     : mode==='maintenance'
@@ -23,6 +29,12 @@ export async function GET(request:NextRequest){
   if(!auth.authorized)return auth.response;
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
+  if(documentReview&&(auth.organizationId!==ctx.organizationId||auth.user.id!==ctx.userId))return NextResponse.json({error:'Organización no verificable'},{status:403,headers:noStore});
+  if(documentReview&&reviewScope==='chemistry'){
+    const chemistry=await requireModuleAccess(request,MODULE_KEYS.PROD_QUIMICA);
+    if(!chemistry.authorized)return chemistry.response;
+    if(chemistry.organizationId!==ctx.organizationId||chemistry.user.id!==ctx.userId)return NextResponse.json({error:'Organización no verificable'},{status:403,headers:noStore});
+  }
   const db=ctx.supabase;
 
   const {data:groups,error:groupError}=await db.from('motil_whatsapp_groups')
@@ -32,6 +44,15 @@ export async function GET(request:NextRequest){
     error:'No se pudieron comprobar las fuentes autorizadas'},
     {status:503,headers:noStore});
   const selected=groups.filter(g=>groupPermittedForMode(g,mode));
+  if(documentReview){
+    try{
+      const review=await readPlantReportReview(ctx,selected.map(g=>g.id),month,reviewScope==='chemistry'?'chemistry':'plant');
+      return NextResponse.json(review,{headers:noStore});
+    }catch(error){
+      console.error('[plant-document-review]',error instanceof Error?error.message:'source_unavailable');
+      return NextResponse.json({error:'No se pudo comprobar la cobertura de los reportes de Planta. No se publican cifras parciales.'},{status:503,headers:noStore});
+    }
+  }
   if(!selected.length) return NextResponse.json(projectWhatsappActivity({mode}),
     {headers:noStore});
   const ids=selected.map(g=>g.id);
