@@ -50,7 +50,7 @@ export function PlantMetallurgyDashboard(){
   ].filter(Boolean) as Array<{title:string;detail:string}>;
   return <div className="space-y-6">
     <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Planta</PageHeaderEyebrow><PageHeaderTitle>Planta</PageHeaderTitle><PageHeaderDescription>{p?`Histórico de planta hasta ${date(p.dataThrough)}. La extracción y el stock más recientes se muestran aparte.`:'Tratamiento, ley, recuperación y cobre fino.'}</PageHeaderDescription></PageHeaderContent></PageHeader>
-    <PlantReportReview/>
+    <PlantReportReview officialCutoff={p?.dataThrough}/>
     <details className="border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver novedades de Planta</summary><WhatsappOperationalUpdates mode="plant"/></details>
     <PlantSourceCutoff/>
     {error?<StatePanel tone="error" title="No fue posible cargar Planta" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}

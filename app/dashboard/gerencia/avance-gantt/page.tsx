@@ -90,7 +90,7 @@ function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLi
     const p=evidence.planta;
     if(!p)return <p className="text-xs text-muted-foreground">Los respaldos de Planta requieren acceso a Producción.</p>;
     return <div className="space-y-2 border-t pt-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Planta</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/produccion/planta-metalurgia">Revisar metalurgia</Link></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Planta</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/produccion/planta-metalurgia#reportes-planta">Revisar reportes metalúrgicos</Link></div>
       {p.state==='available'?<><p>Último corte metalúrgico: <strong>{cutoffLabel(p.cutoff)}</strong>.</p><p>{amountLabel(p.days)} días con registros en el mes del corte · {amountLabel(p.shifts)} turnos identificados · {amountLabel(p.assayed)} con análisis reportado.</p>{p.cutoff&&p.cutoff<evidence.day?<p className="text-xs text-muted-foreground">Fuente anterior a la jornada. Actualizar reportes y conciliar consumo con Minas–Planta.</p>:null}</>:<p className="text-muted-foreground">{p.state==='missing'?'Sin corte metalúrgico registrado.':'Cobertura metalúrgica no verificable.'}</p>}
       <p className="text-xs text-muted-foreground">Los turnos con análisis no certifican el cierre de producción.</p>
     </div>;
@@ -99,7 +99,7 @@ function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLi
     const p=evidence.finanzas;
     if(!p)return <p className="text-xs text-muted-foreground">Los respaldos financieros requieren acceso a Finanzas.</p>;
     return <div className="space-y-2 border-t pt-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Finanzas</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/finanzas/pagos">Revisar cuentas por pagar</Link></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Finanzas</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/finanzas/compras">Conciliar OC, recepción, factura y pago</Link></div>
       {p.state==='available'?<p><strong>{amountLabel(p.observedRows)}</strong> registros de facturas Laudus con saldo pendiente en CLP, al momento de consulta.</p>:<p className="text-muted-foreground">No se pudo comprobar la exposición financiera observada.</p>}
       <p className="text-xs text-muted-foreground">Lectura de Laudus. No constituye una cuenta por pagar aprobada en MOTIL ni autoriza pagos. Conciliar factura, OC, recepción y pago.</p>
     </div>;

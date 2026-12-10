@@ -33,16 +33,19 @@ function ReportDetail({document}:{document:PlantReviewDocument}){
   </div>;
 }
 
-function MetalBalanceReview({review}:{review:BalanceReview}){
+function MetalBalanceReview({review,officialCutoff}:{review:BalanceReview;officialCutoff?:string|null}){
   const [showVersions,setShowVersions]=useState<string|null>(null);
   const [onlyExceptions,setOnlyExceptions]=useState(true);
   const value=(n:number|null|undefined,precision=2)=>n==null?'—':n.toLocaleString('es-CL',{minimumFractionDigits:precision,maximumFractionDigits:precision});
-  const rows=review.turns.filter(t=>!onlyExceptions||t.issues.length>0);
+  const [afterCutoff,setAfterCutoff]=useState(true);
+  const eligible=review.turns.filter(t=>!officialCutoff||!afterCutoff||t.date>officialCutoff);
+  const rows=eligible.filter(t=>!onlyExceptions||t.issues.length>0);
   if(!review.turns.length&&!review.checks.length&&!review.unresolved.length)return null;
   const statuses={role_review:'Revisar si es subtotal',coverage_review:'Cobertura insuficiente',arithmetic_match:'Cuadra aritméticamente',mismatch:'Diferencia'};
   const src=(id:string)=>'/api/produccion/whatsapp-evidence/'+encodeURIComponent(id)+'?mode=plant';
   return <div className="space-y-3 border-y py-3">
-    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 className="font-medium">Balance por fecha y turno</h3><p className="text-xs text-muted-foreground">{format(review.turns.length)} posiciones candidatas · {format(review.turns.filter(t=>t.issues.length>0).length)} con observaciones. No son turnos oficiales ni se suman al cierre.</p></div>
+    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 className="font-medium">Balance por fecha y turno</h3><p className="text-xs text-muted-foreground">{format(eligible.length)} posiciones candidatas {officialCutoff&&afterCutoff?'posteriores al corte oficial':''} · {format(eligible.filter(t=>t.issues.length>0).length)} con observaciones. No son turnos oficiales ni se suman al cierre.</p></div>
+      {officialCutoff?<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={afterCutoff} onChange={e=>setAfterCutoff(e.target.checked)}/> Posteriores al {date(officialCutoff)}</label>:null}
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={onlyExceptions} onChange={e=>setOnlyExceptions(e.target.checked)}/> Solo excepciones</label></div>
     <div className="overflow-x-auto rounded-md border" tabIndex={0} role="region" aria-label="Conciliación de turnos">
       <table className="w-full text-xs"><thead className="bg-muted/30"><tr>{['Fecha / turno','Tratado (TMS)','Cabeza (%)','Conc. (%)','Relave (%)','Recup. informada / cálculo (%)','Revisión'].map(h=><th key={h} className="px-2 py-2 text-left">{h}</th>)}</tr></thead>
@@ -56,7 +59,7 @@ function MetalBalanceReview({review}:{review:BalanceReview}){
   </div>;
 }
 
-export function PlantReportReview({scope='plant'}:{scope?:PlantReviewScope}){
+export function PlantReportReview({scope='plant',officialCutoff}:{scope?:PlantReviewScope;officialCutoff?:string|null}){
   const [month,setMonth]=useState(()=>chileDate(new Date().toISOString())?.slice(0,7)||'');
   const [family,setFamily]=useState('Leyes y balance');
   const [selected,setSelected]=useState<string|null>(null);
@@ -64,7 +67,17 @@ export function PlantReportReview({scope='plant'}:{scope?:PlantReviewScope}){
   const {data,error,isLoading,mutate}=useSWR<Data>(month?'/api/produccion/whatsapp-activity?mode=plant&review=documents&scope='+scope+'&month='+encodeURIComponent(month):null,fetcher,{revalidateOnFocus:false,refreshInterval:0});
   const filtered=(data?.documents||[]).filter(d=>d.family===family);
   const visible=expanded?filtered:filtered.slice(0,8);
-  return <section className="space-y-3 border-y py-4" aria-label="Reportes de Planta por revisar">
+  const currentMonth=chileDate(new Date().toISOString())?.slice(0,7)||'';
+  const months:string[]=[];
+  if(officialCutoff&&/^20\d\d-\d\d-\d\d$/.test(officialCutoff)&&currentMonth){
+    const start=new Date(officialCutoff.slice(0,7)+'-01T12:00:00Z');
+    const end=new Date(currentMonth+'-01T12:00:00Z');
+    for(let index=0;index<12&&end>=start;index++){
+      months.unshift(end.toISOString().slice(0,7));
+      end.setUTCMonth(end.getUTCMonth()-1);
+    }
+  }
+  return <section id="reportes-planta" className="space-y-3 border-y py-4 scroll-mt-20" aria-label="Reportes de Planta por revisar">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="font-semibold">Reportes de Planta por revisar</h2><p className="text-xs text-muted-foreground">Fotografías y filas extraídas · evidencia no aprobada. No reemplazan el cierre oficial ni los indicadores.</p></div>
       <Button size="sm" variant="outline" disabled={isLoading||!month} onClick={()=>void mutate()}>Actualizar</Button>
@@ -73,11 +86,12 @@ export function PlantReportReview({scope='plant'}:{scope?:PlantReviewScope}){
       <label className="flex items-center gap-2">Mes <input type="month" value={month} onChange={e=>{setMonth(e.target.value);setSelected(null);setExpanded(false)}} className="h-9 rounded-md border bg-background px-2"/></label>
       {scope==='plant'?<label className="flex items-center gap-2">Área <select value={family} onChange={e=>{setFamily(e.target.value);setSelected(null);setExpanded(false)}} className="h-9 rounded-md border bg-background px-2">{['Leyes y balance','Chancado','Molienda','Flotación','Relaves','Filtrado y secado','Cruce de familias'].map(f=><option key={f}>{f}</option>)}</select></label>:null}
     </div>
+    {months.length>0?<div className="space-y-2"><p className="text-xs text-muted-foreground">Recuperación desde el corte oficial {date(officialCutoff??null)}. Meses a consultar, no cobertura confirmada; el selector permite revisar períodos anteriores.</p><div className="flex flex-wrap gap-2">{months.map(value=><Button key={value} size="sm" variant={month===value?'default':'outline'} aria-pressed={month===value} onClick={()=>{setMonth(value);setSelected(null);setExpanded(false)}}>{new Intl.DateTimeFormat('es-CL',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(value+'-01T12:00:00Z'))}</Button>)}</div></div>:null}
     {isLoading?<p role="status" className="text-sm text-muted-foreground">Consultando reportes originales…</p>:null}
     {error?<p role="alert" className="text-sm text-destructive">{error.message}</p>:null}
     {!error&&data?<><p className="text-sm"><strong>{format(data.documents.length)}</strong> documentos candidatos · <strong>{format(data.rows)}</strong> filas extraídas{scope==='plant'?<span className="text-muted-foreground"> · {format(data.counts.unclassified)} fotografías sin clasificación de reporte · {format(data.counts.manual)} pendientes de extracción · {format(data.counts.unavailableMedia)} otros adjuntos no recuperados</span>:null}</p>
       {!data.sourceAvailable?<p className="text-sm text-muted-foreground">No hay una fuente de Planta habilitada.</p>:null}
-      {family==='Leyes y balance'&&data.balanceReview?<MetalBalanceReview review={data.balanceReview}/>:null}
+      {family==='Leyes y balance'&&data.balanceReview?<MetalBalanceReview review={data.balanceReview} officialCutoff={officialCutoff}/>:null}
       {filtered.length?<div className="divide-y border-y">{visible.map(document=><div key={document.id} className="py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0"><p className="text-sm font-medium">{document.family} · {format(document.rows)} filas</p><p className="text-xs text-muted-foreground">Envío {date(document.sentDate)} · Fecha en encabezado: {date(document.documentDateCandidate)}</p></div>
