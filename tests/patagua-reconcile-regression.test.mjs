@@ -16,5 +16,6 @@ test('Patagua reconciliation requires a server-side cron secret and does not pro
   assert.match(route, /process\.env\.CRON_SECRET/);
   assert.match(route, /status: 401/);
   assert.match(route, /syncGreenApiGroupHistory/);
-  assert.match(route, /does not import Gmail or promote canonical operational records/);
+  assert.match(route, /runMinasMailIntake\(db\)/);
+  assert.match(route, /does not promote canonical operational records/);
 });
