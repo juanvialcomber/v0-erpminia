@@ -19,6 +19,7 @@ const date=(d:string|null)=>d?d.split('-').reverse().join('-'):'Sin fecha resuel
 function ReportDetail({document}:{document:PlantReviewDocument}){
   return <div className="space-y-4 border-t py-3">
     <p className="text-xs text-muted-foreground">Fuente #{document.messageId} · {document.duplicate?'Original repetido; conservar evidencia, no sumar.':'Clasificación candidata, pendiente de cotejo con la fotografía.'}</p>
+    {document.partialDueToLimits?<p className="text-xs text-destructive">Extracción parcial: abrir el original para verificar las filas y columnas restantes.</p>:null}
     {document.tables.map(table=>{
       const width=Math.max(table.headers.length,...table.rows.map(row=>row.cells.length),1);
       return <div key={table.tableIndex} className="space-y-1">

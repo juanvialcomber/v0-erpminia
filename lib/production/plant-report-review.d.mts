@@ -4,7 +4,7 @@ export type PlantReviewFamily='Chancado'|'Molienda'|'Flotación'|'Leyes y balanc
 export type PlantReviewMessage={id:number;organization_id:string;group_id:string;occurred_at:string};
 export type PlantReviewAttachment={id:string;message_id:number;organization_id:string;group_id:string;mime_type:string|null;download_status:string;scan_status:string;sha256:string|null;storage_path:string|null;extraction_json:unknown};
 export type PlantReviewRow={rowIndex:number;cells:(string|null)[];candidateDate:string|null;shift:string|null;issues:string[]};
-export type PlantReviewDocument={id:string;messageId:number;family:PlantReviewFamily;sentDate:string;documentDateCandidate:string|null;duplicate:boolean;rows:number;tables:{tableIndex:number;kind:'balance'|'leyes'|'other';headers:string[];rows:PlantReviewRow[]}[]};
+export type PlantReviewDocument={id:string;messageId:number;family:PlantReviewFamily;sentDate:string;documentDateCandidate:string|null;duplicate:boolean;partialDueToLimits?:boolean;rows:number;tables:{tableIndex:number;kind:'balance'|'leyes'|'other';headers:string[];rows:PlantReviewRow[]}[]};
 export type PlantReviewProjection={month:string;scope:PlantReviewScope;sourceMessages:number;counts:{images:number;extracted:number;manual:number;unclassified:number;otherMedia:number;unavailableMedia:number};families:{family:PlantReviewFamily;documents:number;rows:number}[];documents:PlantReviewDocument[];rows:number;balanceReview:BalanceReview;publicationAllowed:false};
 export const plantReviewFamilies:PlantReviewFamily[];
 export function classifyPlantReport(extraction:unknown):PlantReviewFamily|null;
