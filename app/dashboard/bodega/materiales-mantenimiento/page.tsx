@@ -183,7 +183,7 @@ export default function BodegaMaintenanceSupplyPage() {
                 : ' Pendiente de conciliar con Bodega. Esto no es una entrega verificada ni descuenta existencias.'}
             </p>
           ) : null}
-          {historical ? <p className="mt-3 text-xs text-muted-foreground">OT histórica: no genera obligaciones de compra ni de entrega.</p> : null}
+          {historical ? <p className="mt-3 text-xs text-muted-foreground">Requerimiento asociado a una OT histórica: no genera nuevas obligaciones de compra ni de entrega.</p> : null}
           {row.notes ? <p className="mt-3 text-sm text-muted-foreground">{row.notes}</p> : null}
         </article>;
       })}
