@@ -1,0 +1,7 @@
+# Cierre G2 y traspaso a Planta — 10-12-2026
+
+Reconciliación de los PR históricos #69 y #119: se reutiliza el componente del #69 sobre main actual, sin trasladar automáticamente la rama antigua ni las decisiones de compra del #119. No se crean rutas, tablas, necesidades, órdenes de compra ni nuevas pantallas. Las necesidades de OT terminadas no son demanda operativa. Se preservan las tres necesidades y sus quince líneas para revisión de Esteban y Mantención. En la API, sólo estados open/in_progress de OT y necesidad open son accionables; identidades ambiguas requieren revisión. La RPC aplica la misma comprobación bajo bloqueo de OT seguido de necesidad, conserva idempotencia y restringe ejecución a service_role, como producción vigente. La migración requiere validación transaccional y prueba de concurrencia antes de aplicarse.
+
+Planta reutiliza readMinasStockSource y summarizeStockPeriod, el mismo snapshot versionado del cierre de Minas. Conserva cortes separados de estadística y stock, e identifica el último cierre con enlace al flujo existente. No afirma recepción física, tratamiento ni Cu fino desde el balance. El 30-11 es el último corte del balance y el 18-08 el último corte de metalurgia observado al preparar este candidato. No modifica la Gantt ni registra aceptación humana.
+
+Pruebas de elegibilidad aisladas aprobadas 6/6. Preflight de repositorio, migración aislada, QA de permisos y publicación siguen pendientes. No aplicar la migración en producción ni actualizar rama hasta completar los gates.

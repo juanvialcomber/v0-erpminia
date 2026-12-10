@@ -28,6 +28,8 @@ type SupplyNeed = {
 type SupplyNeedsResponse = {
   needs: SupplyNeed[];
   historicalDebt?: SupplyNeed[];
+  reviewRequired?: SupplyNeed[];
+  canEdit?: boolean;
   semantics?: string;
   error?: string;
 };
@@ -55,12 +57,14 @@ export function MaintenanceSupplyHandoffs() {
   });
   const needs = (data?.needs || []).filter((need) => !need.procurement_request_id);
   const historicalDebt = data?.historicalDebt || [];
+  const reviewRequired = data?.reviewRequired || [];
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  if (!isLoading && !error && needs.length === 0 && historicalDebt.length === 0) return null;
+  if (!isLoading && !error && needs.length === 0 && historicalDebt.length === 0 && reviewRequired.length === 0) return null;
 
   async function takeNeed(need: SupplyNeed) {
+    if (data?.canEdit !== true) return;
     setBusyId(need.supply_need_id);
     setActionError(null);
     try {
@@ -85,7 +89,7 @@ export function MaintenanceSupplyHandoffs() {
         <div>
           <CardTitle className="text-base">Necesidades desde Mantención</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Faltantes reales detectados en una OT que todavía no tienen solicitud operativa de Compras.
+            Faltantes registrados en OT activas, pendientes de revisar con Bodega antes de una compra.
           </p>
         </div>
         <Badge variant={needs.length ? 'destructive' : 'secondary'}>{isLoading ? '—' : needs.length} activa(s)</Badge>
@@ -108,7 +112,7 @@ export function MaintenanceSupplyHandoffs() {
 
               <div>
                 <p className="text-xs text-muted-foreground">Faltante</p>
-                <p className="text-sm font-medium">{Number(need.shortage_lines || 0)} línea(s) · {Number(need.total_shortage_units || 0).toLocaleString('es-CL')} un.</p>
+                <p className="text-sm font-medium">{Number(need.shortage_lines || 0)} línea(s)</p>
               </div>
 
               <div>
@@ -125,10 +129,10 @@ export function MaintenanceSupplyHandoffs() {
                     </Link>
                   </Button>
                 ) : null}
-                <Button size="sm" onClick={() => void takeNeed(need)} disabled={busyId === need.supply_need_id}>
+                {data?.canEdit === true ? <Button size="sm" onClick={() => void takeNeed(need)} disabled={busyId !== null}>
                   <ShoppingCart className="mr-2 h-4 w-4" />
                   {busyId === need.supply_need_id ? 'Tomando…' : 'Tomar necesidad'}
-                </Button>
+                </Button> : null}
               </div>
             </div>
           ))}
@@ -136,12 +140,12 @@ export function MaintenanceSupplyHandoffs() {
 
         {historicalDebt.length > 0 ? (
           <div className="rounded-lg border border-dashed p-3">
-            <p className="text-sm font-medium">Deuda histórica · {historicalDebt.length}</p>
+            <p className="text-sm font-medium">Conciliación de OT terminadas · {historicalDebt.length}</p>
             <p className="mt-1 text-xs text-muted-foreground">
               OT cerradas con faltantes heredados. Se muestran para conciliación de datos y nunca habilitan una compra nueva.
             </p>
             <div className="mt-2 space-y-2">
-              {historicalDebt.slice(0, 5).map((need) => (
+              {historicalDebt.map((need) => (
                 <div key={need.supply_need_id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span>{need.work_order_number || 'OT'} · {need.asset_code || need.asset_name || 'Activo'} · {Number(need.shortage_lines || 0)} línea(s)</span>
                   {need.work_order_id ? (
@@ -155,6 +159,11 @@ export function MaintenanceSupplyHandoffs() {
           </div>
         ) : null}
 
+        {reviewRequired.length > 0 ? <div className="rounded-lg border p-3 text-sm">
+          <p className="font-medium">{reviewRequired.length} necesidades por verificar</p>
+          <p className="text-xs text-muted-foreground">Identidad o estado no confirmado; no habilitan compra.</p>
+          {reviewRequired.map(need => <div key={need.supply_need_id} className="mt-2 flex flex-wrap items-center justify-between gap-2"><span>{need.work_order_number || 'OT sin confirmar'}</span>{need.work_order_id ? <Link className="text-primary hover:underline" href={`/dashboard/mantenimiento/ordenes-trabajo/${need.work_order_id}`}>Revisar OT</Link> : null}</div>)}
+        </div> : null}
         <p className="text-xs text-muted-foreground">
           Esta acción crea la solicitud operativa para Compras. No adjudica proveedor, no emite OC y no compra automáticamente.
         </p>

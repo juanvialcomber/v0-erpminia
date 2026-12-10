@@ -7,6 +7,7 @@ import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow
 import { StatePanel } from '@/components/ui/state-panel';
 import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-operational-updates';
 import { PlantSourceCutoff } from '@/components/production/plant-source-cutoff';
+import { PlantReportReview } from '@/components/production/plant-report-review';
 
 type Row = { plant_shift_id:string; operation_date:string; shift_code:string|null; treated_metric_tons:number|null; mineral_moisture_pct:number|null; head_grade:number|null; concentrate_grade:number|null; tailings_grade:number|null; recovery_reported:number|null; recovery_by_grades_pct:number|null; metallurgy_state:string; source_file:string|null; source_row:number|null };
 type Data = {
@@ -49,6 +50,7 @@ export function PlantMetallurgyDashboard(){
   ].filter(Boolean) as Array<{title:string;detail:string}>;
   return <div className="space-y-6">
     <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Planta</PageHeaderEyebrow><PageHeaderTitle>Planta</PageHeaderTitle><PageHeaderDescription>{p?`Histórico de planta hasta ${date(p.dataThrough)}. La extracción y el stock más recientes se muestran aparte.`:'Tratamiento, ley, recuperación y cobre fino.'}</PageHeaderDescription></PageHeaderContent></PageHeader>
+    <PlantReportReview/>
     <details className="border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver novedades de Planta</summary><WhatsappOperationalUpdates mode="plant"/></details>
     <PlantSourceCutoff/>
     {error?<StatePanel tone="error" title="No fue posible cargar Planta" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}

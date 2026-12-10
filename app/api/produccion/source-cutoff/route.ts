@@ -4,6 +4,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
 import {summarizeStockPeriod} from '@/lib/production/stock-reconciliation.mjs';
+import {readMinasStockSource} from '@/lib/production/minas-stock-source';
 
 // This is a partial, source-reported snapshot of mine extraction and mineral
 // stock, NOT a replacement for assayed plant shifts or certified Cu-fine data.
@@ -21,25 +22,21 @@ export async function GET(request:NextRequest){
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
   const db=ctx.supabase;
-  const [statsDocs,stockDocs]=await Promise.all([
+  const [statsDocs,stockSource]=await Promise.all([
     db.from('production_source_documents')
       .select('source_file,source_file_sha256,period_start,period_end')
       .eq('organization_id',ctx.organizationId).eq('canonical_role','canonical').eq('source_kind','actual')
       .ilike('source_file','ESTADISTICAS DE PRODUCCION %.xlsx')
       .not('period_end','is',null).order('period_end',{ascending:false}).limit(2),
-    db.from('production_source_documents')
-      .select('source_file,source_file_sha256,period_start,period_end')
-      .eq('organization_id',ctx.organizationId).eq('canonical_role','canonical').eq('source_kind','actual')
-      .ilike('source_file','Nueva stock %.xlsx')
-      .not('period_end','is',null).order('period_end',{ascending:false}).limit(2),
+    readMinasStockSource(ctx),
   ]);
-  if(statsDocs.error||stockDocs.error)return NextResponse.json({
+  if(statsDocs.error||stockSource.state==='unavailable')return NextResponse.json({
     error:'No fue posible consultar los documentos de origen'},
     {status:503,headers:{'Cache-Control':'private, no-store'}});
   const duplicateCutoff=(docs:SourceDoc[])=>docs.length>1&&docs[0].period_end===docs[1].period_end;
-  if(duplicateCutoff((statsDocs.data??[]) as SourceDoc[])||duplicateCutoff((stockDocs.data??[]) as SourceDoc[]))return NextResponse.json({error:'Hay fuentes canónicas con el mismo corte; revisar la versión antes de comparar.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
+  if(duplicateCutoff((statsDocs.data??[]) as SourceDoc[])||stockSource.state==='conflict')return NextResponse.json({error:'Hay fuentes canónicas con el mismo corte; revisar la versión antes de comparar.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
   const statsDoc=(statsDocs.data?.[0]||null) as SourceDoc|null;
-  const stockDoc=(stockDocs.data?.[0]||null) as SourceDoc|null;
+  const stockDoc=stockSource.document;
   const read=async(doc:SourceDoc|null, extraction=false)=>{
     if(!doc)return {data:[] as NormalizedRecord[],error:null};
     const query=db.from('production_source_normalized_records')
@@ -50,12 +47,18 @@ export async function GET(request:NextRequest){
     if(extraction)query.neq('record_type','sector_monthly_actual_plan_source');
     return query.limit(101);
   };
-  const [statsResult,stockResult]=await Promise.all([read(statsDoc,true),read(stockDoc)]);
-  if(statsResult.error||stockResult.error||(statsResult.data?.length??0)>100||(stockResult.data?.length??0)>100)return NextResponse.json({
+  // Stock rows are read from the exact same snapshot/revision as the daily closure.
+  // The optional total-stock observation is separate from that balance.
+  const [statsResult,totalStockResult]=await Promise.all([read(statsDoc,true),stockDoc
+    ? db.from('production_source_normalized_records').select('record_type,period_start,source_sheet,source_row,normalized_values')
+      .eq('organization_id',ctx.organizationId).eq('source_file',stockDoc.source_file).eq('source_file_sha256',stockDoc.source_file_sha256)
+      .eq('semantic_status','source_reported').eq('normalized_values->>role','snapshot_total').limit(2)
+    : Promise.resolve({data:[],error:null})]);
+  if(statsResult.error||totalStockResult.error||(statsResult.data?.length??0)>100)return NextResponse.json({
     error:'No fue posible verificar los registros normalizados'},
     {status:503,headers:{'Cache-Control':'private, no-store'}});
   const stats=(statsResult.data||[]) as NormalizedRecord[];
-  const stock=(stockResult.data||[]) as NormalizedRecord[];
+  const stock=stockSource.rows;
   const eligibleStats=stats.filter(row=>values(row).cutoff===statsDoc?.period_end);
   const statCounts=new Map<string,number>();
   for(const row of eligibleStats)statCounts.set(row.record_type,(statCounts.get(row.record_type)??0)+1);
@@ -78,7 +81,7 @@ export async function GET(request:NextRequest){
     stockConsumptionDeltaTons:row.consumptionTons===null?null:-row.consumptionTons,
     plantStockTons:row.plantStockTons,adjustmentTons:row.adjustmentTons,status:row.status,
   }));
-  const totalSnapshots=stock.filter(r=>values(r).cutoff===stockDoc?.period_end&&values(r).role==='snapshot_total');
+  const totalSnapshots=((totalStockResult.data??[]) as NormalizedRecord[]).filter(r=>values(r).cutoff===stockDoc?.period_end&&values(r).role==='snapshot_total');
   const totalMineralStockTons=totalSnapshots.length===1?value(totalSnapshots[0]):null;
   const endDay=summary.end?new Date(summary.end+'T12:00:00Z'):null;
   const weekStart=endDay?new Date(endDay.getTime()-((endDay.getUTCDay()+6)%7)*86400000).toISOString().slice(0,10):null;
@@ -96,7 +99,7 @@ export async function GET(request:NextRequest){
       cutoff:stockDoc?.period_end||null,source:stockDoc?.source_file||null,
       plantStockTons:summary.closingTons,
       totalMineralStockTons,transportedWeekTons,
-      daily,summary,
+      daily,summary,closureRevision:stockSource.revision,
     },
     coverage:'partial_source_reported',
     note:'Extracción minera y stock informados; no equivalen a tratamiento real, ley, recuperación ni turnos ensayados.',
