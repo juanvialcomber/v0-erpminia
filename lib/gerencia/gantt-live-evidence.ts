@@ -4,12 +4,12 @@ import { MODULE_KEYS, isAdminRole, type ModuleAccessMap } from '@/lib/api/module
 import { readMinasStockSource } from '@/lib/production/minas-stock-source';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
-import { canReadGanttEvidence, summarizeGanttPurchases, summarizeGanttSource, summarizeGanttPlant, summarizeObservedPayables } from './gantt-live-evidence.mjs';
+import { canReadGanttEvidence, summarizeScopedGanttPurchases, summarizeGanttSource, summarizeGanttPlant, summarizeObservedPayables } from './gantt-live-evidence.mjs';
 import { summarizeStockPeriod } from '@/lib/production/stock-reconciliation.mjs';
 
 type SourceEvidence = { state: string; file: string|null; start: string|null; end: string|null };
 type ProgramEvidence = { state: string; code: string|null; start: string|null; end: string|null; source: string|null };
-type PurchaseEvidence = { state: string; total: number|null; stages: { status: string; count: number }[] };
+type PurchaseEvidence = { state: string; total: number|null; stages: { status: string; count: number }[]; excludedUatRequests:number|null };
 export type GanttLiveEvidence = {
   asOf: string;
   day: string;
@@ -50,9 +50,19 @@ async function readPurchases(context: OrganizationSuccessContext): Promise<Purch
     const {data,count,error}=await context.supabase.from('operational_procurement_pipeline')
       .select('intake_request_id,pipeline_status',{count:'exact'})
       .eq('organization_id',context.organizationId).order('intake_request_id').limit(501);
-    return summarizeGanttPurchases(data,count,error);
+    if(error||!data||count!==data.length||data.length>500)return summarizeScopedGanttPurchases(null,null,true,null);
+    const ids=[...new Set(data.map(row=>row.intake_request_id).filter(Boolean))];
+    const scopes: {id:string;evidence_scope:string|null}[]=[];
+    for(let offset=0;offset<ids.length;offset+=50){
+      const result=await context.supabase.from('procurement_intake_requests')
+        .select('id,evidence_scope',{count:'exact'}).eq('organization_id',context.organizationId)
+        .in('id',ids.slice(offset,offset+50));
+      if(result.error||!result.data||result.count!==result.data.length)return summarizeScopedGanttPurchases(null,null,true,null);
+      scopes.push(...result.data);
+    }
+    return summarizeScopedGanttPurchases(data,count,null,scopes);
   } catch {
-    return summarizeGanttPurchases(null,null,true);
+    return summarizeScopedGanttPurchases(null,null,true,null);
   }
 }
 

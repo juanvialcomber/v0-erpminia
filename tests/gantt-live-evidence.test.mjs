@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { summarizeGanttPurchases, summarizeGanttSource, canReadGanttEvidence, summarizeGanttPlant, summarizeObservedPayables } from '../lib/gerencia/gantt-live-evidence.mjs';
+import { summarizeGanttPurchases, summarizeGanttSource, canReadGanttEvidence, summarizeGanttPlant, summarizeObservedPayables, summarizeScopedGanttPurchases } from '../lib/gerencia/gantt-live-evidence.mjs';
 
 test('procurement aggregates canonical request identities, not joined rows',()=>{
   const rows=[{intake_request_id:'a',pipeline_status:'ready_for_issue'},{intake_request_id:'a',pipeline_status:'ready_for_issue'},{intake_request_id:'b',pipeline_status:'closed'}];
@@ -54,4 +54,17 @@ test('balance reuses the canonical period engine and finance stays behind the fi
   assert.match(loader,/canReadGanttEvidence\(matrix\[MODULE_KEYS\.PROD_OPERACIONES\]\) \? readPlant/);
   assert.match(loader,/\.eq\('currency','CLP'\)[\s\S]*\.in\('payment_status',\['unpaid','partially_paid'\]\)\.gt\('outstanding_amount',0\)/);
   assert.doesNotMatch(loader,/\.insert\(|\.update\(|\.delete\(/);
+});
+
+test('generated operational order numbers never turn UAT intake evidence into production counts',()=>{
+  const pipeline=[{intake_request_id:'uat-a',pipeline_status:'ready_for_issue'},{intake_request_id:'uat-b',pipeline_status:'closed'},{intake_request_id:'uat-a',pipeline_status:'ready_for_issue'},{intake_request_id:'real',pipeline_status:'ready_for_issue'}];
+  const scopes=[{id:'uat-a',evidence_scope:'uat'},{id:'uat-b',evidence_scope:'uat'},{id:'real',evidence_scope:'operational'}];
+  assert.deepEqual(summarizeScopedGanttPurchases(pipeline,4,null,scopes),{state:'available',total:1,stages:[{status:'ready_for_issue',count:1}],excludedUatRequests:2});
+  assert.deepEqual(summarizeScopedGanttPurchases(pipeline.slice(0,3),3,null,scopes.slice(0,2)),{state:'available',total:0,stages:[],excludedUatRequests:2});
+  for(const scope of [scopes.slice(0,2),scopes.concat(scopes[0]),[{...scopes[0],evidence_scope:null},...scopes.slice(1)]]){
+    assert.equal(summarizeScopedGanttPurchases(pipeline,4,null,scope).state,'unavailable');
+  }
+  const route=readFileSync(new URL('../app/api/finance/purchase-trace/route.ts',import.meta.url),'utf8');
+  assert.match(route,/procurement_intake_requests!procurement_operational_orders_intake_request_id_fkey!inner/);
+  assert.match(route,/\.eq\('intake.organization_id',org\)\.eq\('intake.evidence_scope','operational'\)/);
 });
