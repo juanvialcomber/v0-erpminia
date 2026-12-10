@@ -193,7 +193,7 @@ export async function GET(request: NextRequest) {
       rows,
       rowCount: rows.length,
       readOnly: true,
-      installationQuantityMeaning: 'Cantidad declarada instalada por supervisión. El consumo histórico considerado en Laudus no genera una nueva obligación ni acredita un movimiento individual.',
+      installationQuantityMeaning: 'Cantidad declarada instalada por supervisión. No representa retiro, vale ni descuento de inventario. El consumo histórico considerado en Laudus no genera una nueva obligación ni acredita un movimiento individual.',
       stockQuantityMeaning: 'Saldo observado exclusivamente en Laudus Bodega Central (002); no representa una reserva ni disponibilidad para retirar.',
     });
   } catch (error) {
