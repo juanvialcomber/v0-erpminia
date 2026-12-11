@@ -1,201 +1,76 @@
 'use client';
 
-import {useState} from 'react';
+import Link from 'next/link';
 import useSWR from 'swr';
-import {Button} from '@/components/ui/button';
-import type {
-  WhatsappActivityMode,WhatsappActivityFeed,WhatsappActivityEvidence,
-} from '@/lib/messages/whatsapp-operational-projection.mjs';
+import { ChevronDown } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { WhatsappActivityMode, WhatsappActivityFeed } from '@/lib/messages/whatsapp-operational-projection.mjs';
+import type { DailyReportSummary } from '@/lib/maintenance/daily-report-summary';
 
-type Payload=WhatsappActivityFeed & {sourceLimitReached?:boolean};
+type Payload=WhatsappActivityFeed & {sourceLimitReached?:boolean;scopeLimited?:boolean;canViewEvidence?:boolean;mailSummary?:DailyReportSummary|null};
 const titles:Record<WhatsappActivityMode,string>={
-  overview:'Novedades operacionales',
-  plant:'Actividad reportada desde Planta Patagua',
-  mine:'Novedades informadas desde mina',
-  dispatch:'Coordinación de despachos informada',
-  drilling:'Perforación y sondajes informados',
-  maintenance:'Estado de equipos informado desde WhatsApp',
+  overview:'Resumen operacional del día',plant:'Resumen diario de planta',
+  mine:'Resumen diario de mina',dispatch:'Resumen diario de despachos',
+  drilling:'Resumen diario de sondajes',maintenance:'Resumen diario de mantenimiento',
 };
-const when=(date:string|null|undefined)=>{
-  if(!date)return 'Sin fecha informada';
-  const parsed=new Date(date);
-  return Number.isNaN(parsed.getTime())?'Fecha sin resolver':
-    parsed.toLocaleString('es-CL',{timeZone:'America/Santiago',
-      day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
-};
-const reportedStateLabel:Record<string,string>={
-  reported_done:'Reportado como realizado',
-  pending:'Reportado pendiente',
-  planned:'Reportado planificado',
-  unclear:'Estado por corroborar',
-};
+const count=(value:number|null|undefined)=>value==null?'—':value.toLocaleString('es-CL');
+const date=(value:string)=>value.split('-').reverse().join('-');
+const when=(value:string|null|undefined)=>value?new Date(value).toLocaleString('es-CL',{
+  timeZone:'America/Santiago',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'
+}):'Sin fecha informada';
 const fetcher=async(url:string):Promise<Payload>=>{
   const response=await fetch(url,{credentials:'include',cache:'no-store'});
-  const payload=await response.json().catch(()=>null);
-  if(!response.ok||!payload?.updates||!Array.isArray(payload.updates))
-    throw new Error(payload?.error||'No se pudieron consultar las novedades.');
+  if(!response.ok)throw new Error(response.status===403?'Acceso no disponible':'No se pudo consultar el resumen.');
+  const payload=await response.json();
+  if(!payload.dailySummary)throw new Error('No se pudo consultar el resumen.');
   return payload;
 };
-
-function EvidenceLink({file,mode}:{file:WhatsappActivityEvidence;mode:WhatsappActivityMode}){
-  const href='/api/produccion/whatsapp-evidence/'+encodeURIComponent(file.id)+
-    '?mode='+encodeURIComponent(mode);
-  return <a className="inline-flex items-center rounded-md border px-2.5 py-1.5 text-xs underline underline-offset-2 hover:bg-muted"
-      target="_blank" rel="noopener noreferrer" href={href}>
-    {file.label}
-    {file.association==='mismo_remitente_y_intervalo'?' · Cercano al reporte':
-      file.association==='adjunto_de_reporte'?' · Adjunto al reporte':''}
-  </a>;
-}
-
 export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActivityMode}){
-  const [expanded,setExpanded]=useState(false);
   const {data,error,isLoading,mutate}=useSWR<Payload>(
-    '/api/produccion/whatsapp-activity?mode='+encodeURIComponent(mode),
-    fetcher,{refreshInterval:60000,revalidateOnFocus:true,revalidateOnReconnect:true,
-      revalidateIfStale:true,refreshWhenHidden:false,dedupingInterval:15000});
-  const allUpdates=data?.updates||[];
-  const allGroupedUpdates=Array.from(allUpdates.reduce((groups,item)=>{
-    const key=[item.sourceMessageId,item.groupName,item.reportedAt].join('|');
-    const existing=groups.get(key);
-    if(existing)existing.push(item);else groups.set(key,[item]);
-    return groups;
-  },new Map<string,typeof allUpdates>()).values());
-  const groupedUpdates=expanded?allGroupedUpdates:allGroupedUpdates.slice(0,3);
-  return <section aria-label={titles[mode]} className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold">{titles[mode]}</h2>
-        <p className="text-sm text-muted-foreground">
-          Última novedad: <span className="font-medium text-foreground">
-            {isLoading?'Consultando…':when(data?.latestReportedAt)}
-          </span>
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Fuente WhatsApp autorizada · actualización automática cada 60 s · información reportada, no verificada.
-        </p>
-      </div>
-      <Button variant="outline" size="sm" disabled={isLoading}
-        onClick={()=>void mutate()}>Actualizar</Button>
+    '/api/produccion/whatsapp-activity?mode='+encodeURIComponent(mode),fetcher,
+    {refreshInterval:300000,revalidateOnFocus:true,revalidateOnReconnect:true,refreshWhenHidden:false,dedupingInterval:60000});
+  const summary=data?.dailySummary;
+  const mail=data?.mailSummary;
+  const availableMail=mail?.state==='available';
+  return <section aria-label={titles[mode]} className="rounded-lg border border-border bg-card px-4 py-3 sm:px-5">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h2 className="text-base font-semibold">{titles[mode]}</h2>
+      {summary?.date?<span className="text-xs text-muted-foreground">{date(summary.date)}</span>:null}
     </div>
-    {isLoading?<p role="status" className="text-sm text-muted-foreground">Leyendo fuentes de WhatsApp…</p>:null}
-    {error?<p role="alert" className="text-sm text-destructive">{error.message}</p>:null}
-    {!isLoading&&!error&&!data?.updates.length?
-      <p className="text-sm text-muted-foreground">Sin novedades textuales verificables de fuentes autorizadas para esta área.</p>:null}
-    {data?.sourceLimitReached?<p className="text-xs text-muted-foreground">
-      Vista reciente limitada; los mensajes originales permanecen almacenados.
-    </p>:null}
-    {groupedUpdates.length>0?<div className="space-y-3">
-      {groupedUpdates.map((group,groupIndex)=>{
-        const first=group[0];
-        const evidence=Array.from(new Map(
-          group.flatMap(item=>item.sourceEvidence).map(file=>[file.id,file])
-        ).values());
-        const destinations=new Set(group.map(item=>item.destination));
-        const singleDestination=destinations.size===1?first.destination:null;
-        const stateCounts=group.reduce((acc,item)=>{
-          acc[item.reportedState]=(acc[item.reportedState]||0)+1;
-          return acc;
-        },{} as Record<string,number>);
-        const stateSummary=[
-          stateCounts.pending?stateCounts.pending+' pendiente'+(stateCounts.pending>1?'s':''):null,
-          stateCounts.reported_done?stateCounts.reported_done+' realizado'+(stateCounts.reported_done>1?'s':''):null,
-          stateCounts.planned?stateCounts.planned+' planificado'+(stateCounts.planned>1?'s':''):null,
-          stateCounts.unclear?stateCounts.unclear+' por corroborar':null,
-        ].filter(Boolean).join(' · ');
-        const reportBody=<>
-          <div className="overflow-hidden rounded-lg border bg-card">
-            {group.map((item,index)=><div key={item.id}
-              className={index?'border-t px-3 py-3 sm:px-4':'px-3 py-3 sm:px-4'}>
-              {group.length>1&&!singleDestination?<p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                {item.destination}
-              </p>:null}
-              {item.text.length>220?<details className="space-y-2">
-                <summary className="cursor-pointer list-none whitespace-pre-wrap break-words text-sm leading-relaxed">
-                  {item.text.slice(0,150)}…
-                  <span className="ml-1 text-xs font-medium underline underline-offset-2">
-                    Ver mensaje completo
-                  </span>
-                </summary>
-                <p className="whitespace-pre-wrap break-words border-t pt-3 text-sm leading-relaxed">
-                  {item.text}
-                </p>
-              </details>:<p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</p>}
-              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                <span className={"inline-flex rounded-full border px-2 py-0.5 font-medium "+
-                  (item.reportedState==='pending'?'border-destructive/30 text-destructive':
-                   item.reportedState==='reported_done'?'border-border text-foreground':
-                   'border-border')}>
-                  {reportedStateLabel[item.reportedState]||'Estado por corroborar'}
-                </span>
-                {item.partial?<span>Parte de un reporte compuesto</span>:null}
-              </div>
-            </div>)}
-          </div>
-          {group.some(item=>item.partial)?<p className="mt-2 text-[11px] text-muted-foreground">
-            Reporte con varias actividades.
-          </p>:null}
-          <p className="mt-2 text-[11px] text-muted-foreground">Fuente #{first.sourceMessageId}</p>
-          {evidence.length>0?<div className="mt-3">
-            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Evidencia adjunta
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {evidence.map(file=><EvidenceLink key={file.id} file={file} mode={mode}/>)}
-            </div>
-          </div>:null}
-        </>;
-        if(!expanded&&groupIndex>0) return <details key={[first.sourceMessageId,first.groupName,first.reportedAt].join('|')}
-          className="rounded-xl border bg-background/40">
-          <summary className="cursor-pointer list-none px-3 py-3 sm:px-4">
-            <div className="grid gap-1 sm:grid-cols-[1fr_auto] sm:items-start sm:gap-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">{singleDestination||first.destination}</p>
-                <p className="mt-1 truncate text-xs text-muted-foreground">{first.groupName}</p>
-                {stateSummary?<p className="mt-1 text-xs text-muted-foreground">{stateSummary}</p>:null}
-              </div>
-              <time dateTime={first.reportedAt} className="text-[11px] tabular-nums text-muted-foreground">
-                {when(first.reportedAt)}
-              </time>
-            </div>
-          </summary>
-          <div className="border-t p-3 sm:p-4">{reportBody}</div>
-        </details>;
-        return <article key={[first.sourceMessageId,first.groupName,first.reportedAt].join('|')}
-          className="rounded-xl border bg-background/60 p-3 shadow-sm sm:p-4">
-          <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold leading-none">{singleDestination||first.destination}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{first.groupName}</p>
-              {stateSummary?<p className="mt-1 text-xs font-medium text-foreground/80">{stateSummary}</p>:null}
-            </div>
-            <time dateTime={first.reportedAt}
-              className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-              {when(first.reportedAt)}
-            </time>
-          </div>
-          {reportBody}
-        </article>;
-      })}
+    {isLoading?<p role="status" className="mt-2 text-sm text-muted-foreground">Consultando novedades…</p>:null}
+    {error?<div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+      <p role="alert" className="text-sm text-muted-foreground">No se pudo actualizar el resumen.</p>
+      <Button size="sm" variant="ghost" onClick={()=>void mutate()}>Reintentar</Button>
     </div>:null}
-    {allGroupedUpdates.length>3?<Button variant="outline" size="sm"
-      onClick={()=>setExpanded(v=>!v)}>
-      {expanded?'Mostrar menos':'Ver '+allGroupedUpdates.length+' reportes'}
-    </Button>:null}
-    {data?.unassignedVideos?.length?<details className="rounded-md border px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium">
-        Videos del turno sin actividad específica confirmada ({data.unassignedVideos.length})
-      </summary>
-      <p className="my-2 text-xs text-muted-foreground">
-        Se preservan como evidencia del grupo. Coinciden temporalmente con varias
-        novedades; no se atribuyen a una tarea concreta sin confirmación.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {data.unassignedVideos.map(file=><div key={file.id} className="space-y-1 rounded-md border p-2">
-          <p className="text-xs text-muted-foreground">{file.groupName} · {when(file.reportedAt)}</p>
-          <EvidenceLink file={file} mode={mode}/>
-        </div>)}
-      </div>
-    </details>:null}
+    {!error&&summary?<div className="mt-3 space-y-2 text-sm">
+      {availableMail?<><p className="font-medium">{count(mail.reports)} versiones de reportes diarios recibidas</p>
+        <p className="text-muted-foreground">{count(mail.linked)} de {count(mail.observations)} registros vinculados a equipos{(mail.observations??0)>(mail.linked??0)?<> · <span className="text-foreground">{count((mail.observations??0)-(mail.linked??0))} sin vínculo válido</span></>:null}.</p></>:null}
+      {mail?.state==='unavailable'?<p className="text-muted-foreground">No fue posible comprobar los reportes diarios.</p>:null}
+      {!data.scopeLimited?<p>{summary.observations>0?<><span className="font-medium">{count(summary.reports)} reportes con novedades</span>{summary.pending>0?<> · {count(summary.pending)} bloques informados como pendientes</>:null}.</>:<>Sin novedades clasificadas hoy.</>}</p>:null}
+      {data.scopeLimited?<p className="text-xs text-muted-foreground">Se muestran los reportes de tu faena. Las novedades sin faena confirmada no se incluyen.</p>:null}
+      {!data.scopeLimited&&data.sourceLimitReached?<p className="text-xs text-muted-foreground">Resumen de las fuentes recientes disponibles; cobertura no exhaustiva.</p>:null}
+      <p className="text-xs text-muted-foreground">Información reportada; no certifica la ejecución ni reemplaza el estado validado.</p>
+      <details className="group border-t border-border pt-2">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-sm py-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+          Ver más <ChevronDown aria-hidden className="h-4 w-4 transition-transform group-open:rotate-180"/>
+        </summary>
+        <div className="space-y-3 pt-2">
+          {availableMail&&mail.mines.length>0?<div className="divide-y divide-border">
+            {mail.mines.map(mine=><div key={mine.mine} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
+              <span className="font-medium">{mine.mine}</span>
+              <span className="text-xs text-muted-foreground">{count(mine.linked)} de {count(mine.observations)} registros vinculados · {count(mine.reports)} versiones</span>
+            </div>)}
+          </div>:null}
+          {!data.scopeLimited?<><p className="text-xs text-muted-foreground">Última novedad: {when(data.latestReportedAt)}</p>
+            <div className="divide-y divide-border">{summary.categories.map(category=><div key={category.label} className="space-y-1 py-2">
+              <p className="font-medium">{category.label}</p>
+              <p className="text-xs text-muted-foreground">{count(category.observations)} bloques informados · {count(category.pending)} pendientes · {count(category.planned)} planificados · {count(category.reportedDone)} declarados realizados · {count(category.unclear)} por corroborar</p>
+            </div>)}</div>
+          </>:null}
+          {mode==='maintenance'&&availableMail?<Link prefetch={false} href="/dashboard/mantenimiento/disponibilidad" className="text-sm underline underline-offset-2">Consultar disponibilidad</Link>:null}
+          {data.canViewEvidence?<p><Link prefetch={false} href="/dashboard/admin/whatsapp" className="text-sm underline underline-offset-2">Ver respaldo de mensajería</Link></p>:null}
+        </div>
+      </details>
+    </div>:null}
   </section>;
 }
