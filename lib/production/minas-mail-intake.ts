@@ -5,7 +5,7 @@ import { extractionFileLimit, parseExtractionStatistics } from './extraction-sta
 type Db = ReturnType<typeof getSupabaseServerClient>;
 type Header = { name: string; value: string };
 type Part = { partId?: string; filename?: string; mimeType?: string; body?: { attachmentId?: string; data?: string; size?: number }; parts?: Part[] };
-type Message = { id: string; internalDate: string; payload?: Part & { headers?: Header[] } };
+type Message = { id: string; threadId?: string; internalDate: string; payload?: Part & { headers?: Header[] } };
 type Profile = Record<string, unknown>;
 type Manifest = {
   id: string; filename: string; gmail_message_id: string; attachment_index: number;
@@ -16,6 +16,10 @@ type Manifest = {
 
 const BUCKET = 'document-intake';
 const PIPELINE = 'minas_gmail_v1';
+const CATALOG_VERSION = 2;
+const CATALOG_MAX_BYTES = 12 * 1024 * 1024;
+const CATALOG_BATCH = 12;
+const CATALOG_QUERY = 'from:(@lapatagua.cl) newer_than:30d -in:spam -in:trash';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA = /^[0-9a-f]{64}$/;
@@ -105,8 +109,147 @@ async function existingCanonical(db: Db, org: string, hash: string) {
   return result.data ?? [];
 }
 
+
+type CatalogRow = { id: string; gmail_message_id: string; source_profile: Profile | null; updated_at: string };
+type CatalogPart = { part: Part; index: number };
+type CatalogException = { index: number | null; code: string };
+type GmailReader = <T>(path: string) => Promise<T>;
+
+// Keep the historical named-attachment indexes unchanged. Append otherwise
+// unrepresented MIME parts, including externalized reply bodies.
+export function numberedPataguaParts(payload: Part | undefined): CatalogPart[] {
+  const named = numberedAttachments(payload);
+  const extra: Part[] = [];
+  const walk = (part: Part) => {
+    if ((part.filename && !part.body) || (!part.filename && part.body?.attachmentId)) extra.push(part);
+    for (const child of part.parts ?? []) walk(child);
+  };
+  if (payload) walk(payload);
+  return [...named, ...extra.map((part, index) => ({ part, index: named.length + index }))];
+}
+export function classifyPataguaAttachment(filename: string) {
+  return classifyMinasAttachment(filename) ??
+    (/^REPORTE DIARIO MINA (DON JAIME|PEUMO|RAIZ DEL COBRE|SAN PEDRO)(?: |$)/.test(normalized(filename.replace(/_/g, ' ')))
+      ? 'maintenance_daily_report' : 'unclassified');
+}
+export function prioritizePataguaMessages(ids: string[], rows: Array<Pick<CatalogRow,'gmail_message_id'|'source_profile'|'updated_at'>>) {
+  const states = new Map(rows.map(row => [row.gmail_message_id, row]));
+  const complete = (id: string) => {
+    const profile = states.get(id)?.source_profile;
+    return profile?.mail_catalog_version === CATALOG_VERSION && profile.mail_catalog_state === 'complete';
+  };
+  const fresh = ids.filter(id => !states.has(id) || states.get(id)?.source_profile?.mail_catalog_version !== CATALOG_VERSION);
+  const pending = ids.filter(id => !complete(id) && !fresh.includes(id))
+    .sort((a,b) => (states.get(a)?.updated_at ?? '').localeCompare(states.get(b)?.updated_at ?? ''));
+  return { queue: [...fresh, ...pending], complete: ids.filter(complete).length };
+}
+function catalogPath(org: string, hash: string, kind: 'message'|'attachment') {
+  if (!UUID.test(org) || !SHA.test(hash)) throw new IntakeError('invalid_source_identity');
+  return 'gmail-patagua/' + org.toLowerCase() + '/' + kind + '/' + hash + (kind === 'message' ? '.json' : '.bin');
+}
+async function archiveCatalogBytes(db: Db, org: string, bytes: Buffer, kind: 'message'|'attachment') {
+  const hash = sha256(bytes), path = catalogPath(org, hash, kind);
+  const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: 'application/octet-stream', upsert: false });
+  if (error) {
+    const stored = await db.storage.from(BUCKET).download(path);
+    if (stored.error || !stored.data) throw new IntakeError('storage_unavailable');
+    const previous = Buffer.from(await stored.data.arrayBuffer());
+    if (previous.length !== bytes.length || sha256(previous) !== hash) throw new IntakeError('storage_hash_conflict');
+  }
+  return { hash, path };
+}
+async function readCatalogRow(db: Db, org: string, messageId: string) {
+  const result = await db.from('motil_email_source_manifest').select('id,gmail_message_id,source_profile,updated_at')
+    .eq('organization_id',org).eq('gmail_message_id',messageId).eq('attachment_index',-1).maybeSingle();
+  if (result.error) throw new IntakeError('message_manifest_lookup_failed');
+  return result.data as CatalogRow | null;
+}
+async function ensureCatalogRow(db: Db, org: string, message: Message, sender: {email:string;verified:boolean}, received: Date, parts: CatalogPart[]) {
+  const known = await readCatalogRow(db,org,message.id);
+  if (known) return known;
+  const result = await db.from('motil_email_source_manifest').upsert({
+    organization_id:org, gmail_message_id:message.id, attachment_index:-1,
+    email_sent_at:received.toISOString(), email_sender:sender.email,
+    email_subject:message.payload?.headers?.find(h=>h.name.toLowerCase()==='subject')?.value ?? '',
+    gmail_url:'https://mail.google.com/mail/u/0/#all/'+message.id,
+    filename:parts.length ? '[email]' : '[email sin adjuntos]', mime_type:'message/rfc822',
+    domain:'unclassified', download_state:'not_applicable', ingest_state:'needs_review',
+    source_notes:'Correo fuente; clasificación y decisiones operacionales requieren revisión.',
+    source_profile:{mail_catalog_version:CATALOG_VERSION,mail_catalog_state:'pending',sender_verified:sender.verified},
+  },{onConflict:'organization_id,gmail_message_id,attachment_index',ignoreDuplicates:true});
+  if (result.error) throw new IntakeError('message_manifest_insert_failed');
+  const row = await readCatalogRow(db,org,message.id);
+  if (!row) throw new IntakeError('message_manifest_unavailable');
+  return row;
+}
+async function saveCatalogRow(db: Db, org: string, row: CatalogRow, profile: Profile) {
+  const result = await db.from('motil_email_source_manifest').update({
+    source_profile:{...(row.source_profile ?? {}),...profile}, updated_at:new Date().toISOString(),
+  }).eq('organization_id',org).eq('id',row.id).eq('gmail_message_id',row.gmail_message_id)
+    .eq('attachment_index',-1).eq('updated_at',row.updated_at).select('id').maybeSingle();
+  if (result.error || !result.data) throw new IntakeError('message_manifest_state_changed');
+}
+function terminalCatalogError(error: unknown) {
+  if (!(error instanceof IntakeError)) return false;
+  return ['attachment_identity_invalid','manifest_identity_conflict','attachment_bytes_invalid',
+    'attachment_hash_conflict','attachment_too_large','attachment_data_missing'].includes(error.message);
+}
+async function archiveGeneralAttachment(db: Db, org: string, message: Message, received: Date, sender: {email:string;verified:boolean}, source: CatalogPart, gmail: GmailReader) {
+  const {part,index}=source, filename=part.filename || '[parte MIME '+(part.partId ?? String(index))+']';
+  const size=part.body?.size;
+  const validSize=typeof size==='number' && Number.isSafeInteger(size) && size>=0;
+  const identity={gmail_part_id:part.partId ?? null,gmail_attachment_id:part.body?.attachmentId ?? null};
+  const find=()=>db.from('motil_email_source_manifest').select(FIELDS)
+    .eq('organization_id',org).eq('gmail_message_id',message.id).eq('attachment_index',index).maybeSingle();
+  let known=await find();
+  if (known.error) throw new IntakeError('manifest_lookup_failed');
+  if (!known.data) {
+    const result=await db.from('motil_email_source_manifest').upsert({
+      organization_id:org,gmail_message_id:message.id,attachment_index:index,email_sent_at:received.toISOString(),
+      email_sender:sender.email,email_subject:message.payload?.headers?.find(h=>h.name.toLowerCase()==='subject')?.value ?? '',
+      gmail_url:'https://mail.google.com/mail/u/0/#all/'+message.id,filename,mime_type:part.mimeType ?? 'application/octet-stream',
+      source_size_bytes:validSize?size:null,domain:classifyPataguaAttachment(filename),download_state:'pending',ingest_state:'source_only',
+      source_profile:{pipeline:'patagua_gmail_v2',...identity,sender_verified:true,original_gmail_attachment_hash_verified:false},
+    },{onConflict:'organization_id,gmail_message_id,attachment_index',ignoreDuplicates:true});
+    if(result.error) throw new IntakeError('manifest_insert_failed');
+    known=await find();
+  }
+  if(known.error || !known.data) throw new IntakeError('manifest_unavailable');
+  const row=known.data as Manifest, prior=row.source_profile ?? {};
+  if(row.filename!==filename || (row.source_size_bytes!==null && row.source_size_bytes!==size) ||
+     (prior.gmail_part_id!==undefined && (prior.gmail_part_id!==identity.gmail_part_id || prior.gmail_attachment_id!==identity.gmail_attachment_id)))
+    throw new IntakeError('manifest_identity_conflict');
+  if(!validSize || !part.body || typeof part.partId!=='string') throw new IntakeError('attachment_identity_invalid');
+  if(size>CATALOG_MAX_BYTES) {
+    if(row.download_state==='pending') await patchManifest(db,org,row,{download_state:'unsupported',ingest_state:'needs_review',source_notes:'Adjunto excede límite automático; original disponible en Gmail.'});
+    throw new IntakeError('attachment_too_large');
+  }
+  if(row.download_state==='downloaded' && prior.original_gmail_attachment_hash_verified===true &&
+     prior.gmail_part_id===identity.gmail_part_id && prior.gmail_attachment_id===identity.gmail_attachment_id &&
+     SHA.test(row.source_sha256 ?? '') && prior.storage_path===catalogPath(org,row.source_sha256!,'attachment')) return 'duplicate';
+  // Preserve the existing specialized importer's state and storage contract.
+  if(row.ingest_state==='prepared' || prior.pipeline===PIPELINE) throw new IntakeError('manifest_identity_conflict');
+  const attachment=part.body.attachmentId
+    ? await gmail<{data?:string;size?:number}>('messages/'+encodeURIComponent(message.id)+'/attachments/'+encodeURIComponent(part.body.attachmentId))
+    : part.body;
+  if(typeof attachment.data!=='string') throw new IntakeError('attachment_data_missing');
+  const bytes=Buffer.from(attachment.data,'base64url');
+  if(bytes.length!==size || bytes.length>CATALOG_MAX_BYTES) throw new IntakeError('attachment_bytes_invalid');
+  const hash=sha256(bytes);
+  if(row.source_sha256 && row.source_sha256!==hash) throw new IntakeError('attachment_hash_conflict');
+  const original=await archiveCatalogBytes(db,org,bytes,'attachment');
+  await patchManifest(db,org,row,{
+    source_sha256:hash,source_size_bytes:size,download_state:'downloaded',
+    ingest_state:row.ingest_state==='source_only'?'needs_review':row.ingest_state,
+    source_profile:{...prior,pipeline:prior.pipeline ?? 'patagua_gmail_v2',...identity,sender_verified:true,
+      original_gmail_attachment_hash_verified:true,storage_path:original.path},
+    source_notes:'Original Gmail conservado; sin promoción operacional automática.',
+  });
+  return 'archived';
+}
+
 export async function runMinasMailIntake(db: Db) {
-  const report = { status: 'not_configured', messages: 0, eligible: 0, prepared: 0, duplicate: 0, review: 0, errors: 0, partial: false, scope: 'minas_xlsx', lookbackDays: 30 };
+  const report = { status: 'not_configured', messages: 0, eligible: 0, prepared: 0, duplicate: 0, review: 0, errors: 0, partial: false, scope: 'patagua_mail', lookbackDays: 30, discovered:0, accounted:0, remaining:0, generic_archived:0, generic_duplicate:0, explicit_exceptions:0, excluded:0 };
   // Preview must never process a real mailbox against shared production data.
   if (process.env.VERCEL_ENV !== 'production') return { ...report, status: 'disabled_nonproduction' };
   const config = minasMailConfig();
@@ -129,8 +272,8 @@ export async function runMinasMailIntake(db: Db) {
     // Re-scan exact message identities; retain all versions and late arrivals.
     let next: string | undefined;
     const ids = new Set<string>();
-    for (let page = 0; page < 3; page++) {
-      const params = new URLSearchParams({ q: 'from:(@lapatagua.cl) newer_than:30d has:attachment {filename:"Nueva stock" filename:"ESTADISTICAS DE PRODUCCION" filename:"ESTADÍSTICAS DE PRODUCCIÓN" subject:"Estadística y Stock"}', maxResults: '25' });
+    for (let page = 0; page < 10; page++) {
+      const params = new URLSearchParams({ q: CATALOG_QUERY, maxResults: '100' });
       if (next) params.set('pageToken', next);
       const listed = await gmail<{ messages?: Array<{ id: string }>; nextPageToken?: string }>('messages?' + params.toString());
       for (const m of listed.messages ?? []) if (MAIL_ID.test(m.id)) ids.add(m.id);
@@ -138,7 +281,18 @@ export async function runMinasMailIntake(db: Db) {
       if (!next) break;
     }
     report.partial = Boolean(next);
-    for (const messageId of ids) {
+    report.discovered=ids.size;
+    const known: CatalogRow[]=[];
+    const allIds=[...ids];
+    for(let offset=0;offset<allIds.length;offset+=50){
+      const result=await db.from('motil_email_source_manifest').select('id,gmail_message_id,source_profile,updated_at')
+        .eq('organization_id',org).eq('attachment_index',-1).in('gmail_message_id',allIds.slice(offset,offset+50));
+      if(result.error)throw new IntakeError('message_catalog_lookup_failed');
+      known.push(...(result.data ?? []) as CatalogRow[]);
+    }
+    const plan=prioritizePataguaMessages(allIds,known);
+    report.accounted=plan.complete;
+    for (const messageId of plan.queue.slice(0,CATALOG_BATCH)) {
       if (deadline.aborted) { report.partial = true; break; }
       let message: Message;
       try { message = await gmail<Message>('messages/' + encodeURIComponent(messageId) + '?format=full'); }
@@ -147,13 +301,48 @@ export async function runMinasMailIntake(db: Db) {
       report.messages++;
       const sender = pataguaSender(message.payload?.headers ?? []);
       const received = new Date(Number(message.internalDate));
-      if (!sender || !Number.isFinite(received.getTime())) { report.errors++; continue; }
-      for (const { part, index } of numberedAttachments(message.payload)) {
+      if (!sender) { report.excluded++; continue; }
+      if (!Number.isFinite(received.getTime()) || !message.payload) { report.errors++; continue; }
+      const parts=numberedPataguaParts(message.payload);
+      let envelope: CatalogRow;
+      try { envelope=await ensureCatalogRow(db,org,message,sender,received,parts); }
+      catch { report.errors++; continue; }
+      if(envelope.source_profile?.mail_catalog_version===CATALOG_VERSION && envelope.source_profile.mail_catalog_state==='complete'){
+        report.accounted++; continue;
+      }
+      let incomplete=false;
+      const exceptions:CatalogException[]=[];
+      const evidence:Profile={mail_catalog_version:CATALOG_VERSION,mail_catalog_state:'pending',
+        gmail_thread_id:message.threadId ?? null,sender_verified:sender.verified,source_part_count:parts.length};
+      if(!sender.verified){
+        exceptions.push({index:null,code:'sender_authentication_unverified'});
+        for(const {index} of parts)exceptions.push({index,code:'sender_authentication_unverified'});
+      }else{
+        try {
+          const bytes=Buffer.from(JSON.stringify({id:message.id,threadId:message.threadId ?? null,internalDate:message.internalDate,payload:message.payload}),'utf8');
+          if(bytes.length>CATALOG_MAX_BYTES)exceptions.push({index:null,code:'message_payload_too_large'});
+          else {
+            const archived=await archiveCatalogBytes(db,org,bytes,'message');
+            Object.assign(evidence,{message_evidence_format:'gmail_full_payload_json',message_evidence_sha256:archived.hash,message_evidence_storage_path:archived.path});
+          }
+        }catch{report.errors++;incomplete=true;}
+      }
+      for (const source of sender.verified?parts:[]) {
+        const {part,index}=source;
         const filename = part.filename ?? '';
         const domain = classifyMinasAttachment(filename);
-        if (!domain) continue;
         report.eligible++;
-        if (deadline.aborted) { report.partial = true; report.errors++; continue; }
+        if (deadline.aborted) { report.partial = true; incomplete=true; break; }
+        if(!domain){
+          try{
+            const result=await archiveGeneralAttachment(db,org,message,received,sender,source,gmail);
+            if(result==='duplicate')report.generic_duplicate++;else report.generic_archived++;
+          }catch(error){
+            if(terminalCatalogError(error))exceptions.push({index,code:(error as Error).message});
+            else{report.errors++;incomplete=true;}
+          }
+          continue;
+        }
         try {
           if (!part.partId || !Number.isSafeInteger(part.body?.size) || !part.body?.size) throw new IntakeError('attachment_identity_invalid');
           const profileBase = { pipeline: PIPELINE, gmail_part_id: part.partId, gmail_attachment_id: part.body.attachmentId ?? null, sender_verified: sender.verified, original_gmail_attachment_hash_verified: false };
@@ -187,7 +376,7 @@ export async function runMinasMailIntake(db: Db) {
           }
           if (part.body.size > extractionFileLimit) {
             await patchManifest(db, org, row, { download_state: 'unsupported', ingest_state: 'needs_review', source_notes: 'Archivo supera límite de 4 MiB; revisar original en Gmail.' });
-            report.review++; continue;
+            report.review++; exceptions.push({index,code:'attachment_too_large'}); continue;
           }
           const attachment = part.body.attachmentId
             ? await gmail<{ data?: string; size?: number }>('messages/' + encodeURIComponent(messageId) + '/attachments/' + encodeURIComponent(part.body.attachmentId))
@@ -228,10 +417,20 @@ export async function runMinasMailIntake(db: Db) {
           if (state === 'prepared') report.prepared++;
           else if (state === 'catalogued') report.duplicate++;
           else report.review++;
-        } catch { report.errors++; }
+        } catch (error) {
+          if(terminalCatalogError(error))exceptions.push({index,code:(error as Error).message});
+          else{report.errors++;incomplete=true;}
+        }
       }
+      try {
+        await saveCatalogRow(db,org,envelope,{...evidence,mail_catalog_state:incomplete?'pending':'complete',mail_catalog_exceptions:exceptions});
+        report.explicit_exceptions+=exceptions.length;
+        if(!incomplete)report.accounted++;
+      }catch{report.errors++;}
     }
-    return { ...report, status: report.errors || report.partial ? 'partial' : report.review ? 'review_required' : 'checked' };
+    report.remaining=Math.max(0,report.discovered-report.accounted-report.excluded);
+    report.partial=report.partial || report.remaining>0;
+    return { ...report, status: report.errors ? 'partial' : report.partial ? 'backlog' : report.review || report.explicit_exceptions ? 'review_required' : 'checked' };
   } catch (error) {
     return { ...report, status: error instanceof IntakeError ? error.message : 'intake_unavailable', errors: report.errors + 1, partial: true };
   }

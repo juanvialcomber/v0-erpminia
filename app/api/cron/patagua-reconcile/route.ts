@@ -13,18 +13,17 @@ export async function GET(request: NextRequest) {
   if (!secret || secret.length < 24 || request.headers.get('authorization') !== 'Bearer ' + secret)
     return NextResponse.json({ error: 'No autorizado' }, { status: 401, headers: GREEN_NO_STORE });
 
-  // Four UTC candidates cover Chilean winter/summer time without extra recovery runs.
-  // A 00:00 UTC candidate is the previous Chilean calendar day at 20:00.
+  // Mail runs hourly; WhatsApp combined reconciliation remains at 08:00 and 20:00 Chile.
   const chileHour = Number(new Intl.DateTimeFormat('en-GB', {
     timeZone: 'America/Santiago', hour: '2-digit', hourCycle: 'h23',
   }).format(new Date()));
-  if (chileHour !== 8 && chileHour !== 20) {
-    return NextResponse.json({ ok: true, skipped: true, reason: 'outside_chile_window' },
-      { headers: GREEN_NO_STORE });
-  }
-
   const db = greenDb();
   const intake = await runMinasMailIntake(db);
+  if (chileHour !== 8 && chileHour !== 20) {
+    const complete = intake.status === 'checked' || intake.status === 'review_required';
+    return NextResponse.json({ ok: complete, mode: 'mail_only', minas_mail_intake: intake },
+      { status: complete ? 200 : intake.status === 'backlog' ? 202 : 503, headers: GREEN_NO_STORE });
+  }
   const [email, whatsapp, attachments] = await Promise.all([
     db.from('motil_email_source_manifest').select('email_sent_at,ingest_state,download_state')
       .order('email_sent_at', { ascending: false }).limit(1),
@@ -69,6 +68,7 @@ export async function GET(request: NextRequest) {
     recovery_error: recoveryError,
     note: 'This reconciles freshness, prepares verified Minas Gmail originals and recovers WhatsApp history; it does not promote canonical operational records.',
   };
-  if (!ok) console.error('[patagua-reconcile] degraded', JSON.stringify(result));
-  return NextResponse.json(result, { status: ok ? 200 : 503, headers: GREEN_NO_STORE });
+  const progressing = intake.status === 'backlog' && !staleWhatsapp && !recoveryError && recovery?.failures === 0;
+  if (!ok && !progressing) console.error('[patagua-reconcile] degraded', JSON.stringify(result));
+  return NextResponse.json(result, { status: ok ? 200 : progressing ? 202 : 503, headers: GREEN_NO_STORE });
 }
