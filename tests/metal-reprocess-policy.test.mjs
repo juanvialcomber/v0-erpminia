@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {reprocessDigest,verifyReprocessManifest,isBaselineMatch,reprocessProgress,compareExtractions,REPROCESS_ORG} from '../lib/production/metal-reprocess-policy.mjs';
+const entry={id:'00000000-0000-0000-0000-000000000001',message_id:1,sha256:'a'.repeat(64),size_bytes:100,scan_schema_version:1,scanned_at:'2026-12-01T00:00:00Z',sent_date:'2026-11-30'};
+const b={...entry,id:'00000000-0000-0000-0000-000000000002',message_id:2};
+test('manifest fingerprint is independent of ordering; unknown scope and cohort fail closed',()=>{
+ assert.equal(reprocessDigest([entry,b]),reprocessDigest([b,entry]));
+ assert.throws(()=>verifyReprocessManifest({attachments:[entry]},REPROCESS_ORG));
+ assert.throws(()=>verifyReprocessManifest({},'another-tenant'));
+});
+test('exact identity and historical version must agree before inference',()=>{
+ const row={...entry,organization_id:REPROCESS_ORG,group_id:'group',scan_model:'gpt-4o',download_status:'stored',scan_status:'review_ready',mime_type:'image/jpeg',extraction_json:{tables:[]},storage_path:REPROCESS_ORG+'/group/photo.jpg'};
+ assert.equal(isBaselineMatch(row,entry,REPROCESS_ORG,'group'),true);
+ for(const patch of [{sha256:'b'.repeat(64)},{scan_schema_version:2},{scanned_at:'2026-12-02T00:00:00Z'},{organization_id:'other'},{group_id:'other'},{storage_path:'other/group/a.jpg'}])assert.equal(isBaselineMatch({...row,...patch},entry,REPROCESS_ORG,'group'),false);
+});
+test('completed files are never repeated, in-flight attempts block and unknown receipts fail closed',()=>{
+ assert.equal(reprocessProgress([entry,b],[],[]).next.id,entry.id);
+ assert.equal(reprocessProgress([entry,b],[entry.id],[entry.id]).next.id,b.id);
+ assert.equal(reprocessProgress([entry,b],[],[entry.id]).next,null);
+ assert.equal(reprocessProgress([entry,b],[],[entry.id]).blocked,true);
+ assert.throws(()=>reprocessProgress([entry,b],[entry.id],[]));
+ assert.throws(()=>reprocessProgress([entry,b],[],['unknown']));
+});
+test('changed layout is not a cell identity match; original and new readings stay candidates',()=>{
+ const before={tables:[{headers:['Fecha','Turnos','Tratado'],rows:[['2026-11-30','A','B','100'],['','B','#DIV/0!']]}]};
+ const after={tables:[{headers:['Fecha','Turnos','Tratado'],rows:[['2026-11-30','A','100'],['','B',null]]}]};
+ const c=compareExtractions(before,after);
+ assert.equal(c.before.widthErrors,1);assert.equal(c.after.widthErrors,0);assert.equal(c.tables[0].state,'structure_changed');assert.equal(c.tables[0].differences,null);assert.equal(c.publicationAllowed,false);
+ assert.deepEqual(compareExtractions(after,after).tables[0].differences,[]);
+});
+test('server uses admin authorization, same tenant, private append-only staging and no canonical writes',()=>{
+ const route=readFileSync(new URL('../app/api/admin/whatsapp/metal-reprocess/route.ts',import.meta.url),'utf8');
+ const worker=readFileSync(new URL('../lib/production/metal-reprocess.ts',import.meta.url),'utf8');
+ assert.match(route,/requireAdmin\(request\)/);
+ assert.match(route,/auth\.organizationId!==REPROCESS_ORG/);
+ assert.match(route,/request\.headers\.get\('origin'\)!==request\.nextUrl\.origin/);
+ assert.match(worker,/data\.public/);
+ assert.match(worker,/\.eq\('organization_id',org\)\.eq\('group_id',group\)/);
+ assert.match(worker,/sha\(bytes\)!==entry\.sha256/);
+ assert.match(worker,/upload\(lock,[\s\S]*?upsert:false/);
+ assert.ok(worker.indexOf('upload(lock,')<worker.indexOf('await extractGreenApiEvidence('));
+ assert.doesNotMatch(worker,/\.update\(|\.insert\(|\.delete\(|\.remove\(/);
+});
