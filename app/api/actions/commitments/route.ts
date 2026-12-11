@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess,getModuleAccessLevel} from '@/lib/api/module-access';
 import {loadRecoveryDependencies} from '@/lib/maintenance/load-recovery-cycle';
+import {loadVerifiedRecoveryLinks} from '@/lib/maintenance/load-recovery-link-receipts';
+import {displayRecoveryLinkNote,isReservedRecoveryNote} from '@/lib/maintenance/recovery-link.mjs';
 import {recoveryDueState} from '@/lib/maintenance/recovery-commitments.mjs';
 import type {RecoveryCommitmentRow} from '@/lib/maintenance/recovery-commitments.mjs';
 
@@ -32,14 +34,16 @@ export async function GET(request: NextRequest) {
     if(access.organizationId!==ctx.organizationId||access.user.id!==ctx.userId)return NextResponse.json({error:'No autorizado'},{status:403,headers:noStore});
     try{
       const result=await ctx.supabase.from('motil_operational_commitments')
-        .select('id,assignee_profile_id,title,detail,domain,priority,status,due_date,source_reference,resolution_note,recovery_asset_id,recovery_work_order_id,recovery_restriction,recovery_area,recovery_return_on,recovery_return_row_id,recovery_confirmed_at',{count:'exact'})
+        .select('id,assignee_profile_id,title,detail,domain,priority,status,due_date,source_reference,resolution_note,created_by_profile_id,recovery_revision,recovery_source_row_id,recovery_asset_id,recovery_work_order_id,recovery_restriction,recovery_area,recovery_return_on,recovery_return_row_id,recovery_confirmed_at',{count:'exact'})
         .eq('organization_id',ctx.organizationId).eq('assignee_profile_id',ctx.userId).eq('domain',domain).eq('recovery_area',area).not('recovery_asset_id','is',null)
         .neq('status','done').order('due_date').limit(100).abortSignal(AbortSignal.timeout(3000)).overrideTypes<Array<RecoveryCommitmentRow&{domain:string;priority:string;source_reference:string}>,{merge:false}>();
       if(result.error||result.count!==result.data?.length)return NextResponse.json({error:'No se pudo verificar la cobertura de compromisos'},{status:503,headers:noStore});
-      const rows=result.data??[];
+      const verified=await loadVerifiedRecoveryLinks(ctx,result.data??[]);
+      if(!verified)return NextResponse.json({error:'No se pudieron verificar las vinculaciones de recuperación'},{status:503,headers:noStore});
+      const rows=(result.data??[]).filter(row=>verified.has(row.id));
       const [dependencies,canUpdate]=await Promise.all([loadRecoveryDependencies(ctx,rows),access.canWrite?activeRecoveryActor(ctx):Promise.resolve(false)]);
       const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-      return NextResponse.json({items:rows.map(row=>({...row,assignee_name:ctx.userName||'Responsable asignado',can_update:canUpdate,
+      return NextResponse.json({items:rows.map(row=>({...row,resolution_note:displayRecoveryLinkNote(row.resolution_note),assignee_name:ctx.userName||'Responsable asignado',can_update:canUpdate,
         dependency:dependencies[row.id],dueState:recoveryDueState(row,day)})),scope:'mine',can_view_team:false,source:'motil_operational_commitments',feature_available:true},{headers:noStore});
     }catch{return NextResponse.json({error:'No se pudieron consultar los compromisos de recuperación'},{status:503,headers:noStore});}
   }
@@ -103,6 +107,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     items: rows.map((row) => ({
       ...row,
+      resolution_note:displayRecoveryLinkNote(row.resolution_note),
       assignee_name: names.get(row.assignee_profile_id) || 'Responsable asignado',
       can_update: row.assignee_profile_id === ctx.userId || isAdmin,
     })),
@@ -124,13 +129,14 @@ export async function PATCH(request: NextRequest) {
       || !status || !allowedStatuses.has(status) || note.length > 2000) {
     return NextResponse.json({ error: 'Solicitud inválida' }, { status: 400 });
   }
+  if(isReservedRecoveryNote(note))return NextResponse.json({error:'Motivo reservado al flujo de validación de OT'},{status:400});
   if ((status === 'done' || status === 'blocked') && note.length < 8) {
     return NextResponse.json({ error: 'Indica el resultado o bloqueo (mínimo 8 caracteres)' }, { status: 400 });
   }
 
   const { data: current, error: readError } = await ctx.supabase
     .from('motil_operational_commitments')
-    .select('id, assignee_profile_id, status, source_reference, domain, updated_at')
+    .select('id, assignee_profile_id, status, source_reference, domain, updated_at, created_by_profile_id, recovery_revision, recovery_asset_id, recovery_work_order_id, recovery_source_row_id')
     .eq('organization_id', ctx.organizationId)
     .eq('id', id)
     .maybeSingle();
@@ -152,6 +158,10 @@ export async function PATCH(request: NextRequest) {
     const access=await requireModuleAccess(request,key,true);
     if(!access.authorized)return access.response;
     if(access.organizationId!==ctx.organizationId||access.user.id!==ctx.userId||!await activeRecoveryActor(ctx))return NextResponse.json({error:'No autorizado'},{status:403});
+    if(!current.recovery_asset_id||!current.recovery_source_row_id)return NextResponse.json({error:'Vinculación pendiente de revisión'},{status:409});
+    const verified=await loadVerifiedRecoveryLinks(ctx,[{id:current.id,created_by_profile_id:current.created_by_profile_id,recovery_revision:current.recovery_revision,recovery_asset_id:current.recovery_asset_id,recovery_source_row_id:current.recovery_source_row_id,recovery_work_order_id:current.recovery_work_order_id}]);
+    if(!verified)return NextResponse.json({error:'No se pudo comprobar la vinculación'},{status:503});
+    if(!verified.has(current.id))return NextResponse.json({error:'La OT no tiene vínculo validado con la falla'},{status:409});
   }
   if (current.status === 'done' && !isAdmin) {
     return NextResponse.json({ error: 'Un compromiso cerrado requiere revisión del administrador para reabrir' }, { status: 409 });

@@ -3,6 +3,7 @@ import type {OrganizationSuccessContext} from '@/lib/api/organization-context';
 import {projectRecoveryDependency,measureRecoveryCycle} from './recovery-cycle.mjs';
 import type {CycleOrder,CycleRead,CycleRow,RecoveryTarget,RecoveryDependency,RecoveryCycleMetrics} from './recovery-cycle.mjs';
 import type {RecoveryCommitmentRow} from './recovery-commitments.mjs';
+import type {LinkEvent} from './recovery-link.mjs';
 const unavailable:CycleRead={data:null,count:null,error:'unavailable'};
 const empty:CycleRead={data:[],count:0,error:null};
 const demo=(order:CycleOrder)=>/(^|\s)(demo|uat)(\s|$)/i.test((order.title||'')+' '+(order.description||''));
@@ -38,7 +39,9 @@ export async function loadRecoveryDependencies(context:OrganizationSuccessContex
     return Object.fromEntries(active.map(row=>[row.id,projectRecoveryDependency(row,allowed.get(row.recovery_work_order_id||''),{requirements,parts,needs,requests,purchases,movements})]));
   }catch{return fallback();}
 }
-export async function loadRecoveryCycleMetrics(context:OrganizationSuccessContext,rows:RecoveryCommitmentRow[],day:string):Promise<RecoveryCycleMetrics>{
+export async function loadRecoveryCycleMetrics(context:OrganizationSuccessContext,rows:RecoveryCommitmentRow[],day:string, receipts:ReadonlyMap<string,LinkEvent>):Promise<RecoveryCycleMetrics>{
+  // Earlier work may belong to a different scope, even on the same OT.
+  const validatedSince=new Map([...receipts].map(([id,receipt])=>[id,Date.parse(receipt.created_at)]));
   const closed=rows.filter(row=>row.status==='done');
   const ids=[...new Set(closed.map(row=>row.recovery_work_order_id).filter((id):id is string=>Boolean(id)))];
   if(!ids.length)return measureRecoveryCycle(rows,empty,day);
@@ -48,6 +51,6 @@ export async function loadRecoveryCycleMetrics(context:OrganizationSuccessContex
       .eq('organization_id',context.organizationId).in('work_order_id',ids).eq('event_type','timer_play')
       .order('id').limit(1000).abortSignal(AbortSignal.timeout(3000)).overrideTypes<CycleRow[],{merge:false}>();
     if(r.error||r.count!==r.data?.length||r.data?.some(row=>row.organization_id!==context.organizationId||!ids.includes(row.work_order_id)))return measureRecoveryCycle(rows,unavailable,day);
-    return measureRecoveryCycle(rows,r,day);
+    return measureRecoveryCycle(rows,r,day,validatedSince);
   }catch{return measureRecoveryCycle(rows,unavailable,day);}
 }

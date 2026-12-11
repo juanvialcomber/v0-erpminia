@@ -97,8 +97,8 @@ export async function GET(request: NextRequest) {
   // Same source and recovery engine as Mi trabajo. Never add organization-wide
   // OT recovery details to the technician or unresolved workshop scope.
   const commitmentsPromise=loadRecoveryCommitments(context,santiagoDay()).then(result=>({
-    state:result.state,date:result.date,metrics:result.metrics,
-    items:result.items.map(item=>({id:item.id,recovery_asset_id:item.recovery_asset_id,assetName:item.assetName,
+    state:result.state,date:result.date,metrics:result.metrics,unverifiedCount:result.unverifiedCount,
+    items:result.items.filter(item=>item.linkVerified===true).map(item=>({id:item.id,recovery_asset_id:item.recovery_asset_id,assetName:item.assetName,
       assigneeName:item.assigneeName,status:item.status,due_date:item.due_date,dueState:item.dueState,dependency:item.dependency?{label:item.dependency.label,state:item.dependency.state}:null})),
   }));
   const dailyRecoveryPromise=(async()=>{

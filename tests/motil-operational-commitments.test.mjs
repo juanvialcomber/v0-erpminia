@@ -52,6 +52,8 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
       if (name === '@/lib/api/organization-context') return { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: actor, role, supabase }) };
       if(name==='@/lib/api/module-access')return {MODULE_KEYS:{BODEGA_INVENTARIO:'bodega',FIN_COMPRAS:'compras',MANT_OPERACIONES:'mant'},requireModuleAccess:async()=>({authorized:false,response:{status:403}}),getModuleAccessLevel:async()=> 'SR'};
       if(name==='@/lib/maintenance/load-recovery-cycle')return {loadRecoveryDependencies:async()=>({})};
+      if(name==='@/lib/maintenance/load-recovery-link-receipts')return {loadVerifiedRecoveryLinks:async()=>new Set()};
+      if(name==='@/lib/maintenance/recovery-link.mjs')return {displayRecoveryLinkNote:value=>value,isReservedRecoveryNote:value=>/^\s*\[RECOVERY_(?:LINK|REVALIDATE)_/i.test(value)};
       if(name==='@/lib/maintenance/recovery-commitments.mjs')return {recoveryDueState:()=> 'open'};
       throw new Error('Unexpected import ' + name);
     }, console, Date, Set,
@@ -140,6 +142,12 @@ test('a reassigned owner cannot overwrite a commitment and the generic route can
  const recovery=routeHarness({role:'admin',sourceReference:'recovery:asset:source'});
  assert.equal((await recovery.PATCH(recovery.request('done','Trabajo finalizado según revisión'))).status,409);
  assert.equal(recovery.calls.filter(call=>call.payload!==null).length,0);
+});
+
+test('generic commitment notes cannot forge a recovery revalidation receipt',async()=>{
+ const x=routeHarness({role:'admin',sourceReference:'recovery:asset:source'});
+ assert.equal((await x.PATCH(x.request('in_progress','[RECOVERY_LINK_V2] forged'))).status,400);
+ assert.equal(x.calls.length,0);
 });
 
 test('assigned recovery updates require current area permission',async()=>{

@@ -7,9 +7,11 @@ import { resolveMaintenanceViewerMode } from './viewer-mode';
 import { resolveWorkshopHeadScope } from './workshop-site-scope';
 import { recoveryDueState, summarizeRecoveryCommitments } from './recovery-commitments.mjs';
 import {loadRecoveryDependencies,loadRecoveryCycleMetrics} from './load-recovery-cycle';
+import {loadVerifiedRecoveryLinks} from './load-recovery-link-receipts';
+import {displayRecoveryLinkNote} from './recovery-link.mjs';
 import type { RecoveryArea, RecoveryAssignee, RecoveryCommitmentRow, RecoveryCommitmentPayload } from './recovery-commitments.mjs';
 
-export const recoveryColumns='id,recovery_asset_id,recovery_work_order_id,recovery_source_row_id,recovery_restriction,recovery_area,assignee_profile_id,title,detail,status,due_date,recovery_original_due_date,recovery_started_on,recovery_reschedules,recovery_revision,recovery_return_on,recovery_return_row_id,recovery_confirmed_at,resolution_note';
+export const recoveryColumns='id,created_by_profile_id,recovery_asset_id,recovery_work_order_id,recovery_source_row_id,recovery_restriction,recovery_area,assignee_profile_id,title,detail,status,due_date,recovery_original_due_date,recovery_started_on,recovery_reschedules,recovery_revision,recovery_return_on,recovery_return_row_id,recovery_confirmed_at,resolution_note';
 export const recoveryModules={Mantenimiento:MODULE_KEYS.MANT_OPERACIONES,Bodega:MODULE_KEYS.BODEGA_INVENTARIO,Compras:MODULE_KEYS.FIN_COMPRAS} as const;
 export function recoveryLocalDay(){return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
 export async function canManageRecovery(context:OrganizationSuccessContext){
@@ -51,28 +53,34 @@ async function listRecoveryAssignees(context:OrganizationSuccessContext):Promise
     return areas.length?[{id:profile.id,name:matches[0].full_name||profile.full_name||'Responsable',areas}]:[];
   }).sort((a,b)=>a.name.localeCompare(b.name,'es'));
 }
-export async function loadRecoveryCommitments(context:OrganizationSuccessContext,day:string,includeAssignees=false):Promise<RecoveryCommitmentPayload>{
+export async function loadRecoveryCommitments(context:OrganizationSuccessContext,day:string,includeAssignees=false,assetId?:string):Promise<RecoveryCommitmentPayload>{
   try{
     if(!await canManageRecovery(context))return emptyRecoveryCommitments(day,'restricted');
     const org=context.organizationId;
-    const result=await context.supabase.from('motil_operational_commitments').select(recoveryColumns,{count:'exact'})
-      .eq('organization_id',org).not('recovery_asset_id','is',null).order('id').limit(500).abortSignal(AbortSignal.timeout(3000)).overrideTypes<RecoveryCommitmentRow[],{merge:false}>();
+    const query=context.supabase.from('motil_operational_commitments').select(recoveryColumns,{count:'exact'})
+      .eq('organization_id',org).not('recovery_asset_id','is',null);
+    const scoped=assetId===undefined?query:query.eq('recovery_asset_id',assetId);
+    const result=await scoped.order('id').limit(500).abortSignal(AbortSignal.timeout(3000)).overrideTypes<RecoveryCommitmentRow[],{merge:false}>();
     if(result.error||!result.data||result.count!==result.data.length)return emptyRecoveryCommitments(day,'unavailable');
-    const metrics=summarizeRecoveryCommitments(result.data,day);
+    if(assetId!==undefined&&result.data.some(row=>row.recovery_asset_id!==assetId))return emptyRecoveryCommitments(day,'unavailable');
+    const verified=await loadVerifiedRecoveryLinks(context,result.data);
+    if(!verified)return emptyRecoveryCommitments(day,'unavailable');
+    const verifiedRows=result.data.filter(row=>verified.has(row.id));
+    const metrics=summarizeRecoveryCommitments(verifiedRows,day);
     if(metrics.state!=='available')return emptyRecoveryCommitments(day,'unavailable');
     const ids=[...new Set(result.data.map(row=>row.recovery_asset_id))],owners=[...new Set(result.data.map(row=>row.assignee_profile_id))];
     const [assets,profiles,assignees,dependencies,cycle]=await Promise.all([
       ids.length?context.supabase.from('canonical_assets_current').select('id,name').eq('organization_id',org).in('id',ids).limit(500):Promise.resolve({data:[],error:null}),
       owners.length?context.supabase.from('profiles').select('id,full_name').eq('organization_id',org).in('id',owners).limit(500):Promise.resolve({data:[],error:null}),
       includeAssignees?listRecoveryAssignees(context):Promise.resolve([]),
-      loadRecoveryDependencies(context,result.data),
-      loadRecoveryCycleMetrics(context,result.data,day),
+      loadRecoveryDependencies(context,verifiedRows),
+      assetId===undefined?loadRecoveryCycleMetrics(context,verifiedRows,day,verified):Promise.resolve(undefined),
     ]);
     if(assets.error||profiles.error||assets.data?.length!==ids.length||profiles.data?.length!==owners.length)return emptyRecoveryCommitments(day,'unavailable');
     const names=new Map((assets.data??[]).map(row=>[row.id,row.name]));
     const people=new Map((profiles.data??[]).map(row=>[row.id,row.full_name]));
-    const items=result.data.map(row=>({...row,assetName:names.get(row.recovery_asset_id)||'Equipo sin nombre',assigneeName:people.get(row.assignee_profile_id)||'Responsable sin nombre',dueState:recoveryDueState(row,day),dependency:dependencies[row.id]}))
+    const items=result.data.map(row=>({...row,linkVerified:verified.has(row.id),resolution_note:displayRecoveryLinkNote(row.resolution_note),assetName:names.get(row.recovery_asset_id)||'Equipo sin nombre',assigneeName:people.get(row.assignee_profile_id)||'Responsable sin nombre',dueState:recoveryDueState(row,day),dependency:dependencies[row.id]}))
       .sort((a,b)=>Number(a.status==='done')-Number(b.status==='done')||a.due_date.localeCompare(b.due_date)||a.id.localeCompare(b.id));
-    return {state:'available',date:day,items,metrics,assignees,canManage:true,cycle};
+    return {state:'available',date:day,items,metrics,assignees,canManage:true,unverifiedCount:result.data.length-verifiedRows.length,cycle};
   }catch{return emptyRecoveryCommitments(day,'unavailable');}
 }

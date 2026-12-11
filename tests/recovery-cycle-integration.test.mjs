@@ -18,6 +18,6 @@ test('dependency and timing reads are bounded, tenant scoped and do not write st
  assert.match(loader,/read\('stock_movements'/);
  assert.match(loader,/\.eq\('event_type','timer_play'\)/);
  assert.doesNotMatch(loader,/\.(insert|update|delete|upsert)\(/);
- assert.match(read('lib/maintenance/load-recovery-commitments.ts'),/loadRecoveryCycleMetrics\(context,result\.data,day\)/);
+ assert.match(read('lib/maintenance/load-recovery-commitments.ts'),/loadRecoveryCycleMetrics\(context,verifiedRows,day,verified\)/);
  assert.match(read('components/maintenance/recovery-commitments.tsx'),/Sin base comparable/);
 });

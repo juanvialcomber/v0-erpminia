@@ -429,7 +429,7 @@ function StoppedSlide({ data }: { data: any }) {
     ...dailyEntries.map(item=>[
       item.name,item.mine||'Faena por conciliar',canonicalById.get(item.assetId)||'Sin confirmación registrada',
       'Fuera de servicio informado · '+shortDate(daily?.date,true)+(item.observedSince?' · desde '+shortDate(item.observedSince):''),
-      item.orderCount===null?'Por comprobar':item.orderNumbers.join(', ')||(item.orderCount?'OT vinculada':'Sin OT identificada'),
+      item.orderCount===null?'Por comprobar':item.orderNumbers.join(', ')||(item.orderCount?'OT candidata':'Sin OT identificada'),
       item.label+' · '+item.owner+' · '+item.nextAction+
         ((item.activityReviewOrders??0)>0?' · '+item.activityReviewOrders+' OT sin nuevo registro ≥48 h':'')+
         ((item.reservationOrders??0)>0?' · '+item.reservationOrders+' OT con reserva por entregar':'')+
@@ -449,8 +449,8 @@ function StoppedSlide({ data }: { data: any }) {
       <div className="grid gap-px overflow-hidden rounded-md border bg-border md:grid-cols-4">
         {hasDaily?<><SmallMetric label="Reportados fuera de servicio hoy" value={daily.reported}/>
           <SmallMetric label="Sin OT activa identificada" value={daily.withoutOrder}/>
-          <SmallMetric label="Materiales por revisar" value={daily.materialsReview}/>
-          <SmallMetric label="Abastecimiento por revisar" value={daily.supplyReview}/></>:<>
+          <SmallMetric label="OT candidatas por validar" value={daily.linkReview}/>
+          <SmallMetric label="Detalle por comprobar" value={daily.unresolved}/></>:<>
           <SmallMetric label="Detenciones con señal vigente" value={data?.summary?.stoppedAssets}/>
           <SmallMetric label="Críticos con OT" value={data?.summary?.criticalOpenWorkOrders}/>
           <SmallMetric label="OT abiertas" value={data?.summary?.openWorkOrders}/>
@@ -469,6 +469,7 @@ function StoppedSlide({ data }: { data: any }) {
       </div>:null}
       {history?.state==='unavailable'?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Seguimiento histórico no comprobado.</p>:null}
       {commitments?.state==='available'?<div className="space-y-1 px-2 text-sm text-[var(--tower-ink-muted)]">
+        {(commitments.unverifiedCount??0)>0?<p>{number(commitments.unverifiedCount,0)} compromisos requieren validar la OT; no incluidos en los indicadores.</p>:null}
         <p className="font-medium">Compromisos: {number(commitments.metrics.open,0)} abiertos · {number(commitments.metrics.overdue,0)} vencidos · {number(commitments.metrics.confirmed,0)} retornos confirmados.</p>
         <p>Fecha original: {commitments.metrics.original?.due?commitments.metrics.original.onTime+'/'+commitments.metrics.original.due:'Sin base'} a tiempo · fecha vigente: {commitments.metrics.current?.due?commitments.metrics.current.onTime+'/'+commitments.metrics.current.due:'Sin base'} · {number(commitments.metrics.reprogrammed,0)} reprogramados.</p>
         {committed.filter(item=>!dailyIds.has(item.recovery_asset_id)).length>0?<p className="break-words">Otros compromisos activos: {committed.filter(item=>!dailyIds.has(item.recovery_asset_id)).slice(0,4).map(item=>item.assetName+' · '+shortDate(item.due_date)+' · '+item.assigneeName).join(' | ')}</p>:null}
