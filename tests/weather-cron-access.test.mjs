@@ -16,7 +16,7 @@ const compile = (path, modules, globals = {}) => {
   return module.exports;
 };
 
-test('weather cron reaches its handler without an interactive user session; unrelated routes remain protected', async () => {
+test('weather and La Patagua crons reach their handlers without a user session; unrelated routes remain protected', async () => {
   let sessionChecks = 0;
   const makeResponse = (status, body) => ({
     status, body, headers: new Headers(), cookies: { get() {}, set() {} },
@@ -34,9 +34,24 @@ test('weather cron reaches its handler without an interactive user session; unre
     headers: new Headers(), method: 'GET', cookies: { get() {} },
   });
   assert.equal((await proxy(request('/api/cron/weather-capture'))).status, 200);
+  assert.equal((await proxy(request('/api/cron/patagua-reconcile'))).status, 200);
   assert.equal(sessionChecks, 0);
   assert.equal((await proxy(request('/api/weather/summary'))).status, 401);
   assert.equal((await proxy(request('/api/cron/weather-capture/untrusted'))).status, 401);
+  assert.equal((await proxy(request('/api/cron/patagua-reconcile/untrusted'))).status, 401);
+});
+
+test('La Patagua handler rejects absent and invalid cron tokens before opening the database', async () => {
+  const unexpectedIntake = () => { throw new Error('Unauthorized cron reached intake'); };
+  const { GET } = compile('app/api/cron/patagua-reconcile/route.ts', {
+    'next/server': { NextResponse: { json: (body, options) => ({ body, status: options.status }) } },
+    '@/lib/messages/greenapi': { greenDb: unexpectedIntake, GREEN_NO_STORE: {} },
+    '@/lib/messages/greenapi-history-sync': { syncGreenApiGroupHistory: unexpectedIntake },
+    '@/lib/production/minas-mail-intake': { minasMailConfig: unexpectedIntake, runMinasMailIntake: unexpectedIntake },
+    '@/lib/maintenance/daily-maintenance-mail-stage': { runDailyMaintenanceMailStage: unexpectedIntake },
+  }, { process: { env: { CRON_SECRET: 'test-only-cron-secret-with-sufficient-length' } } });
+  assert.equal((await GET({ headers: new Headers() })).status, 401);
+  assert.equal((await GET({ headers: new Headers({ Authorization: 'Bearer wrong' }) })).status, 401);
 });
 
 function captureHarness({ providerStatus = 200, insertError = null } = {}) {
