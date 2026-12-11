@@ -1,11 +1,17 @@
 import type { OrganizationSuccessContext } from '@/lib/api/organization-context';
+import { collectReportedEquipmentExceptions, projectReportedEquipmentExceptions } from './reported-equipment-exceptions.mjs';
+import type { ReportedEquipmentCandidate, ReportedEquipmentExceptionSummary } from './reported-equipment-exceptions.mjs';
+import { loadDailyEquipmentRecovery } from './daily-equipment-recovery';
+import type { DailyEquipmentRecovery } from './daily-equipment-recovery';
 
 export type DailyReportSummary = {
   state:'available'|'unavailable';
   reports:number|null;observations:number|null;linked:number|null;
+  exceptions:ReportedEquipmentExceptionSummary|null;
+  recoveryByAsset?:Record<string,DailyEquipmentRecovery>;
   mines:Array<{mine:string;reports:number;observations:number;linked:number}>;
 };
-const unavailable:DailyReportSummary={state:'unavailable',reports:null,observations:null,linked:null,mines:[]};
+const unavailable:DailyReportSummary={state:'unavailable',reports:null,observations:null,linked:null,mines:[],exceptions:null};
 
 // Existing maintenance source versions, not a new master or approved availability.
 export async function loadDailyReportSummary(context:OrganizationSuccessContext,day:string,site:string|null):Promise<DailyReportSummary>{
@@ -31,12 +37,14 @@ export async function loadDailyReportSummary(context:OrganizationSuccessContext,
       const value=mines.get(mine)||{mine,reports:0,observations:0,linked:0};
       value.reports++;mines.set(mine,value);
     }
+    let candidates:ReportedEquipmentCandidate[]=[];
     if(bySource.size){
       const result=await context.supabase.from('maintenance_reported_availability_rows')
-        .select('id,source_id,canonical_asset_id,reconciliation_status,validation_status',{count:'exact'})
+        .select('id,source_id,canonical_asset_id,reconciliation_status,validation_status,normalized_state',{count:'exact'})
         .eq('organization_id',context.organizationId).eq('evidence_role','reported')
         .in('source_id',[...bySource.keys()]).order('id').limit(1000).abortSignal(AbortSignal.timeout(3000));
       if(result.error||!result.data||result.count!==result.data.length)return unavailable;
+      candidates=collectReportedEquipmentExceptions(result.data,bySource,site);
       for(const row of result.data){
         const mine=bySource.get(row.source_id);
         const value=mine?mines.get(mine):undefined;
@@ -45,8 +53,22 @@ export async function loadDailyReportSummary(context:OrganizationSuccessContext,
         if(row.canonical_asset_id&&row.reconciliation_status==='matched'&&row.validation_status!=='rejected')value.linked++;
       }
     }
+    // Keep the source-backed count even if individual asset details cannot be resolved.
+    // Bounded lookup of only the equipment that has a reported exception.
+    let exceptions=projectReportedEquipmentExceptions(candidates,[],context.organizationId,site);
+    if(candidates.length){
+      try{
+        const detailIds=candidates.slice(0,60).map(item=>item.assetId);
+        const master=await context.supabase.from('canonical_assets_current')
+          .select('id,organization_id,name,location,is_active').eq('organization_id',context.organizationId)
+          .eq('is_active',true).in('id',detailIds).limit(60).abortSignal(AbortSignal.timeout(3000));
+        if(!master.error&&master.data)exceptions=projectReportedEquipmentExceptions(candidates,master.data,context.organizationId,site);
+      }catch{/* The reported count remains valid without the optional detail. */}
+    }
+    // Enrich only equipment already allowed by the report and master scope.
+    const recoveryByAsset=await loadDailyEquipmentRecovery(context,exceptions.entries.map(item=>item.assetId),site);
     const items=[...mines.values()].sort((a,b)=>a.mine.localeCompare(b.mine,'es'));
     return {state:'available',reports:bySource.size,
-      observations:items.reduce((n,v)=>n+v.observations,0),linked:items.reduce((n,v)=>n+v.linked,0),mines:items};
+      observations:items.reduce((n,v)=>n+v.observations,0),linked:items.reduce((n,v)=>n+v.linked,0),mines:items,exceptions,recoveryByAsset};
   }catch{return unavailable;}
 }

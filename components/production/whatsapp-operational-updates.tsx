@@ -6,6 +6,7 @@ import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { WhatsappActivityMode, WhatsappActivityFeed } from '@/lib/messages/whatsapp-operational-projection.mjs';
 import type { DailyReportSummary } from '@/lib/maintenance/daily-report-summary';
+import type { DailyRecoveryOrder, DailyEquipmentRecovery } from '@/lib/maintenance/daily-equipment-recovery';
 
 type Payload=WhatsappActivityFeed & {sourceLimitReached?:boolean;scopeLimited?:boolean;canViewEvidence?:boolean;mailSummary?:DailyReportSummary|null};
 const titles:Record<WhatsappActivityMode,string>={
@@ -25,6 +26,38 @@ const fetcher=async(url:string):Promise<Payload>=>{
   if(!payload.dailySummary)throw new Error('No se pudo consultar el resumen.');
   return payload;
 };
+const orderStatus:Record<string,string>={open:'Abierta',pending:'Pendiente',planned:'Planificada',scheduled:'Programada',assigned:'Asignada',in_progress:'En ejecución',paused:'Pausada',waiting_parts:'Espera de repuestos',waiting_procurement:'Espera de compra',pending_approval:'Pendiente de aprobación'};
+const materialStatus:Record<DailyRecoveryOrder['materials'],string>={
+  pending_review:'Materiales por revisar',registered_without_review:'Materiales registrados, por revisar',not_required:'No requiere materiales',
+  required_unplanned:'Materiales por definir',planned:'Materiales planificados',conflict:'Materiales por conciliar',unavailable:'Abastecimiento no comprobado',
+};
+function RecoveryOrderDetail({order}:{order:DailyRecoveryOrder}){
+  const signals=[
+    (order.shortageLines??0)>0?count(order.shortageLines)+' líneas con faltantes':null,
+    (order.reservedLines??0)>0?count(order.reservedLines)+' productos reservados':null,
+    (order.openSupplyNeeds??0)>0?count(order.openSupplyNeeds)+' necesidades abiertas':null,
+    (order.openRequests??0)>0?count(order.openRequests)+' solicitudes de compra abiertas':null,
+    (order.pendingOrders??0)>0?count(order.pendingOrders)+' compras por recibir':null,
+  ].filter(Boolean);
+  return <div className="space-y-1 py-2">
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <Link prefetch={false} href={'/dashboard/mantenimiento/ordenes-trabajo/'+encodeURIComponent(order.id)} className="font-medium underline underline-offset-2">{order.number||'Ver OT'}</Link>
+      <span className="text-xs text-muted-foreground">{orderStatus[order.status||'']||'Estado por comprobar'}</span>
+    </div>
+    <p className="text-xs text-muted-foreground">{materialStatus[order.materials]}{signals.length?' · '+signals.join(' · '):''}</p>
+    <p className="text-xs">{order.owner} · {order.nextAction}</p>
+  </div>;
+}
+function EquipmentRecoveryDetail({recovery}:{recovery?:DailyEquipmentRecovery}){
+  if(recovery?.state==='restricted')return <p className="text-xs text-muted-foreground">Consulta tus órdenes asignadas en Mi trabajo.</p>;
+  if(recovery?.state!=='available')return <p className="text-xs text-muted-foreground">No fue posible comprobar las OT y el abastecimiento.</p>;
+  if(!recovery.orders.length)return <p className="text-xs text-muted-foreground">Sin OT activa identificada en este alcance. Confirmar necesidad de intervención.</p>;
+  return <div className="mt-2 divide-y divide-border border-t">
+    <p className="py-2 text-xs font-medium">{count(recovery.orders.length)} {recovery.orders.length===1?'OT activa vinculada al equipo':'OT activas vinculadas al equipo'}</p>
+    {recovery.orders.slice(0,3).map(order=><RecoveryOrderDetail key={order.id} order={order}/>)}
+    {recovery.orders.length>3?<p className="py-2 text-xs text-muted-foreground">Ver las demás órdenes en la ficha del equipo.</p>:null}
+  </div>;
+}
 export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActivityMode}){
   const {data,error,isLoading,mutate}=useSWR<Payload>(
     '/api/produccion/whatsapp-activity?mode='+encodeURIComponent(mode),fetcher,
@@ -43,6 +76,10 @@ export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActi
       <Button size="sm" variant="ghost" onClick={()=>void mutate()}>Reintentar</Button>
     </div>:null}
     {!error&&summary?<div className="mt-3 space-y-2 text-sm">
+      {availableMail&&mail.exceptions&&mail.exceptions.total>0?<div className="border-l-2 border-amber-500 pl-3">
+        <p className="font-medium">{count(mail.exceptions.total)} {mail.exceptions.total===1?'equipo reportado fuera de servicio':'equipos reportados fuera de servicio'}</p>
+        <p className="text-xs text-muted-foreground">Ver más para revisar las OT y restricciones de recuperación. No es un cambio de estado confirmado.</p>
+      </div>:null}
       {availableMail?<><p className="font-medium">{count(mail.reports)} versiones de reportes diarios recibidas</p>
         <p className="text-muted-foreground">{count(mail.linked)} de {count(mail.observations)} registros vinculados a equipos{(mail.observations??0)>(mail.linked??0)?<> · <span className="text-foreground">{count((mail.observations??0)-(mail.linked??0))} sin vínculo válido</span></>:null}.</p></>:null}
       {mail?.state==='unavailable'?<p className="text-muted-foreground">No fue posible comprobar los reportes diarios.</p>:null}
@@ -55,6 +92,20 @@ export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActi
           Ver más <ChevronDown aria-hidden className="h-4 w-4 transition-transform group-open:rotate-180"/>
         </summary>
         <div className="space-y-3 pt-2">
+          {availableMail&&mail.exceptions&&mail.exceptions.total>0?<section aria-label="Equipos reportados fuera de servicio" className="space-y-1">
+            <h3 className="font-medium">Equipos que requieren comprobación</h3>
+            <div className="divide-y divide-border">
+              {mail.exceptions.entries.map(item=><div key={item.assetId} className="py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0"><p className="break-words font-medium">{item.name}</p>
+                    <p className="text-xs text-muted-foreground">{item.mine||'Faena por conciliar'} · {item.conflict?'Reportes contradictorios':'Fuera de servicio informado'}</p></div>
+                  <Link prefetch={false} href={'/dashboard/mantenimiento/equipos/'+encodeURIComponent(item.assetId)+'/ficha'} className="shrink-0 text-xs underline underline-offset-2">Ver equipo</Link>
+                </div>
+                <EquipmentRecoveryDetail recovery={mail.recoveryByAsset?.[item.assetId]}/>
+              </div>)}
+            </div>
+            {mail.exceptions.hiddenCount>0?<p className="text-xs text-muted-foreground">{count(mail.exceptions.hiddenCount)} equipos sin detalle disponible para este alcance.</p>:null}
+          </section>:null}
           {availableMail&&mail.mines.length>0?<div className="divide-y divide-border">
             {mail.mines.map(mine=><div key={mine.mine} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
               <span className="font-medium">{mine.mine}</span>
