@@ -11,4 +11,4 @@ export type CycleCohort={count:number;detectionToReturn:number|null;withInterven
 export type RecoveryCycleMetrics={state:'available'|'unavailable';recent:CycleCohort;baseline:CycleCohort;differenceDays:number|null};
 export function projectRecoveryDependency(item:RecoveryTarget,order:CycleOrder|null|undefined,reads:Record<string,CycleRead>):RecoveryDependency;
 export function prioritizeRecoveryRows<T>(rows:T[],targets:RecoveryTarget[],orderId:(row:T)=>string|null|undefined):T[];
-export function measureRecoveryCycle(rows:RecoveryCommitmentRow[]|null,events:CycleRead,day:string):RecoveryCycleMetrics;
+export function measureRecoveryCycle(rows:RecoveryCommitmentRow[]|null,events:CycleRead,day:string,validatedSince?:ReadonlyMap<string,number>):RecoveryCycleMetrics;

@@ -24,8 +24,15 @@ test('create, schedule and confirm remain tenant-scoped and use existing permiss
  assert.match(route,/if\(!await canManageRecovery\(context\)\)/);
  assert.match(access,/!scope\.isWorkshopHead&&capability\.canCreate/);
  assert.match(access,/getModuleAccessLevel\(id,profile\.data\.role,recoveryModules\[area\]\)==='ED'/);
- assert.match(route,/loadDailyReportSummary\(context,day,null\)/);
- assert.match(route,/p_state:'unavailable'/);
+ const evidence=read('lib/maintenance/load-recovery-link-evidence.ts');
+ assert.match(evidence,/loadDailyReportSummary\(context,day,null\)/);
+ assert.match(evidence,/p_state:'unavailable'/);
+ assert.match(route,/selectRecoveryLink\(evidence,input\)/);
+ assert.match(route,/input.action==='revalidate'/);
+ assert.match(route,/recoveryLinkNote\(input,'revalidate'\)/);
+ assert.match(route,/input.sourceRowId!==current.data.recovery_source_row_id/);
+ assert.match(read('components/maintenance/asset-360-overview.tsx'),/<RecoveryCommitments key=\{asset.id\} assetId=\{asset.id\}\s*\/>/);
+ assert.match(route,/loadVerifiedRecoveryLinks\(context,\[current.data\]\)/);
  assert.match(route,/p_state:'available'/);
  assert.match(route,/\.eq\('recovery_revision',input\.revision\)/);
  assert.match(route,/status:'done',recovery_return_row_id:evidence\.data/);

@@ -36,6 +36,13 @@ test('compares two equal return-date windows only with observed receipts and rep
  const m=measureRecoveryCycle([...recent,...prior],events,'2026-12-11');
  assert.equal(m.recent.detectionToReturn,4);assert.equal(m.baseline.detectionToReturn,8);assert.equal(m.differenceDays,4);assert.equal(m.recent.withIntervention,1);assert.equal(m.recent.detectionToIntervention,2);
  assert.equal(measureRecoveryCycle(recent,events,'2026-12-11').differenceDays,null);
+ const afterScopeChange=new Map([['r0',Date.parse('2026-12-10T15:00:00Z')]]);
+ const revalidated=measureRecoveryCycle(recent,events,'2026-12-11',afterScopeChange);
+ assert.equal(revalidated.recent.count,5);
+ assert.equal(revalidated.recent.withIntervention,0);
+ assert.equal(measureRecoveryCycle(recent,result([
+  ...events.data,{...events.data[0],id:'later',event_at:'2026-12-10T16:00:00Z'},
+ ]),'2026-12-11',afterScopeChange).recent.detectionToIntervention,3);
  assert.equal(measureRecoveryCycle(recent,{...events,count:2},'2026-12-11').state,'unavailable');
  assert.equal(measureRecoveryCycle([{...recent[0],recovery_return_row_id:null}],events,'2026-12-11').state,'unavailable');
 });

@@ -106,7 +106,7 @@ export function WhatsappOperationalUpdates({mode='overview',variant='area'}:{mod
     {!error&&summary?<div className="mt-3 space-y-2 text-sm">
       {availableMail&&mail.exceptions&&mail.exceptions.total>0?<div className="border-l-2 border-amber-500 pl-3">
         <p className="font-medium">{count(mail.exceptions.total)} {mail.exceptions.total===1?'equipo reportado fuera de servicio':'equipos reportados fuera de servicio'}</p>
-        {focus?.state==='available'?<p className="mt-1 text-sm">{count(focus.withoutOrder)} sin OT activa identificada · {count(focus.materialsReview)} con materiales por revisar{(focus.supplyReview??0)>0?' · '+count(focus.supplyReview)+' con abastecimiento por revisar':''}{(focus.unresolved??0)>0?' · '+count(focus.unresolved)+' sin detalle comprobado':''}.</p>:null}
+        {focus?.state==='available'?<p className="mt-1 text-sm">{count(focus.withoutOrder)} sin OT activa identificada · {count(focus.linkReview)} con OT candidatas por validar{(focus.unresolved??0)>0?' · '+count(focus.unresolved)+' sin detalle comprobado':''}.</p>:null}
         <p className="text-xs text-muted-foreground">Revisiones sugeridas en el detalle consultado; no son detenciones confirmadas ni causas acreditadas.</p>
       </div>:null}
       {recoveryOnly&&focus?.state==='no_reports'?<p className="text-muted-foreground">Sin reportes diarios comprobados para esta fecha.</p>:null}
@@ -134,6 +134,7 @@ export function WhatsappOperationalUpdates({mode='overview',variant='area'}:{mod
                 </div>
                 {historyById.get(item.assetId)?.state==='still_reported'?<p className="mt-1 text-xs text-muted-foreground">Reportado desde {date(historyById.get(item.assetId)!.observedSince)} · {count(historyById.get(item.assetId)!.reportedDays)} días con reporte consecutivo (no horas de detención).</p>:null}
                 {focusById.has(item.assetId)?<p className="mt-2 text-xs font-medium">{focusById.get(item.assetId)?.label} · {focusById.get(item.assetId)?.owner}</p>:null}
+                <p className="mt-1 text-xs text-muted-foreground">OT del equipo: candidatas, no intervenciones confirmadas para esta falla.</p>
                 <EquipmentRecoveryDetail recovery={mail.recoveryByAsset?.[item.assetId]}/>
               </div>)}
             </div>

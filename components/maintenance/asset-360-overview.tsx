@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import type { Locale } from '@/lib/i18n/dictionaries';
 import { AssetCommunications } from '@/components/maintenance/asset-communications';
+import { RecoveryCommitments } from '@/components/maintenance/recovery-commitments';
 import { AssetHealthReadiness } from '@/components/maintenance/asset-health-readiness';
 import type { EquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
 import type { AssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
@@ -541,6 +542,8 @@ export function Asset360Overview({
         actionableWorkOrder={actionableWorkOrder}
         maintenancePriority={maintenancePriority}
       />
+
+      <RecoveryCommitments key={asset.id} assetId={asset.id} />
 
       <AssetCommunications assetId={asset.id} locale={locale} />
 
