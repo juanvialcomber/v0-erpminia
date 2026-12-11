@@ -7,6 +7,7 @@ on:
       - 'scripts/availability-migration-review.mjs'
       - 'tests/availability-migration-review.test.mjs'
       - 'supabase/review/availability-identity-reconciliation-v1.sql'
+      - 'supabase/review/availability-preflight-data-api-v1.sql'
   workflow_dispatch:
     inputs:
       stage:
@@ -55,11 +56,12 @@ jobs:
           MIGRATION_VERSION: ${{ inputs.version }}
           MOTIL_MIGRATION_AUTHORIZED_SHA: ${{ vars.MOTIL_MIGRATION_AUTHORIZED_SHA }}
         run: node scripts/availability-migration-review.mjs authorize
-      - name: Revalidate approval and verify catalog with independently authorized read-only connection
+      - name: Revalidate approval and request a signed metadata-only Data API receipt
         env:
           GH_TOKEN: ${{ github.token }}
           MIGRATION_STAGE: ${{ inputs.stage }}
           MIGRATION_VERSION: ${{ inputs.version }}
           MOTIL_MIGRATION_AUTHORIZED_SHA: ${{ vars.MOTIL_MIGRATION_AUTHORIZED_SHA }}
-          MOTIL_MIGRATION_READONLY_DATABASE_URL: ${{ secrets.MOTIL_MIGRATION_READONLY_DATABASE_URL }}
+          MOTIL_MIGRATION_AUDIT_PUBLISHABLE_KEY: ${{ vars.MOTIL_MIGRATION_AUDIT_PUBLISHABLE_KEY }}
+          MOTIL_MIGRATION_AUDIT_SIGNING_KEY: ${{ secrets.MOTIL_MIGRATION_AUDIT_SIGNING_KEY }}
         run: node scripts/availability-migration-review.mjs inspect
