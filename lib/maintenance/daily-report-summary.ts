@@ -1,11 +1,14 @@
 import type { OrganizationSuccessContext } from '@/lib/api/organization-context';
 import { collectReportedEquipmentExceptions, projectReportedEquipmentExceptions } from './reported-equipment-exceptions.mjs';
 import type { ReportedEquipmentCandidate, ReportedEquipmentExceptionSummary } from './reported-equipment-exceptions.mjs';
+import { loadDailyEquipmentRecovery } from './daily-equipment-recovery';
+import type { DailyEquipmentRecovery } from './daily-equipment-recovery';
 
 export type DailyReportSummary = {
   state:'available'|'unavailable';
   reports:number|null;observations:number|null;linked:number|null;
   exceptions:ReportedEquipmentExceptionSummary|null;
+  recoveryByAsset?:Record<string,DailyEquipmentRecovery>;
   mines:Array<{mine:string;reports:number;observations:number;linked:number}>;
 };
 const unavailable:DailyReportSummary={state:'unavailable',reports:null,observations:null,linked:null,mines:[],exceptions:null};
@@ -62,8 +65,10 @@ export async function loadDailyReportSummary(context:OrganizationSuccessContext,
         if(!master.error&&master.data)exceptions=projectReportedEquipmentExceptions(candidates,master.data,context.organizationId,site);
       }catch{/* The reported count remains valid without the optional detail. */}
     }
+    // Enrich only equipment already allowed by the report and master scope.
+    const recoveryByAsset=await loadDailyEquipmentRecovery(context,exceptions.entries.map(item=>item.assetId),site);
     const items=[...mines.values()].sort((a,b)=>a.mine.localeCompare(b.mine,'es'));
     return {state:'available',reports:bySource.size,
-      observations:items.reduce((n,v)=>n+v.observations,0),linked:items.reduce((n,v)=>n+v.linked,0),mines:items,exceptions};
+      observations:items.reduce((n,v)=>n+v.observations,0),linked:items.reduce((n,v)=>n+v.linked,0),mines:items,exceptions,recoveryByAsset};
   }catch{return unavailable;}
 }
