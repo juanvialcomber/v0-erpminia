@@ -30,10 +30,9 @@ const PUBLIC_API_ROUTES = new Set([
   '/api/integrations/n3uralia-tax/whatsapp-send',
   // The cron handler validates CRON_SECRET before doing any work.
   '/api/cron/weather-capture',
+  '/api/cron/patagua-reconcile',
   '/api/cron/whatsapp-daily',
   '/api/cron/whatsapp-history',
-  // Exact scheduler route; the handler independently validates CRON_SECRET.
-  '/api/cron/patagua-reconcile',
   '/api/cron/whatsapp-media',
   '/api/cron/whatsapp-vision',
   '/api/cron/laudus-financial-masters-daily',
