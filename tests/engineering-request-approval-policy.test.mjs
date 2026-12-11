@@ -84,3 +84,10 @@ test('draft intake allows create and edit without enabling approval or deletion'
   assert.match(api, /getModuleAccessLevel/);
   assert.match(api, /ENGINEERING_CARGO/);
 });
+
+test('read access does not grant write access to the draft intake',()=>{
+  assert.match(api, /async function authorize\(request: NextRequest, write = false\)/);
+  assert.match(api, /if \(write && access !== 'ED'\)/);
+  assert.match(api, /export async function POST\(request: NextRequest\) \{[\s\S]*?authorize\(request, true\)/);
+  assert.match(api, /export async function PATCH\(request: NextRequest\) \{[\s\S]*?authorize\(request, true\)/);
+});
