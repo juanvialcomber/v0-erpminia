@@ -43,6 +43,10 @@ export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActi
       <Button size="sm" variant="ghost" onClick={()=>void mutate()}>Reintentar</Button>
     </div>:null}
     {!error&&summary?<div className="mt-3 space-y-2 text-sm">
+      {availableMail&&mail.exceptions&&mail.exceptions.total>0?<div className="border-l-2 border-amber-500 pl-3">
+        <p className="font-medium">{count(mail.exceptions.total)} {mail.exceptions.total===1?'equipo reportado fuera de servicio':'equipos reportados fuera de servicio'}</p>
+        <p className="text-xs text-muted-foreground">Revisar condición y trabajo pendiente en su ficha. No es un cambio de estado confirmado.</p>
+      </div>:null}
       {availableMail?<><p className="font-medium">{count(mail.reports)} versiones de reportes diarios recibidas</p>
         <p className="text-muted-foreground">{count(mail.linked)} de {count(mail.observations)} registros vinculados a equipos{(mail.observations??0)>(mail.linked??0)?<> · <span className="text-foreground">{count((mail.observations??0)-(mail.linked??0))} sin vínculo válido</span></>:null}.</p></>:null}
       {mail?.state==='unavailable'?<p className="text-muted-foreground">No fue posible comprobar los reportes diarios.</p>:null}
@@ -55,6 +59,19 @@ export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActi
           Ver más <ChevronDown aria-hidden className="h-4 w-4 transition-transform group-open:rotate-180"/>
         </summary>
         <div className="space-y-3 pt-2">
+          {availableMail&&mail.exceptions&&mail.exceptions.total>0?<section aria-label="Equipos reportados fuera de servicio" className="space-y-1">
+            <h3 className="font-medium">Equipos que requieren comprobación</h3>
+            <div className="divide-y divide-border">
+              {mail.exceptions.entries.map(item=><Link key={item.assetId} prefetch={false}
+                href={'/dashboard/mantenimiento/equipos/'+encodeURIComponent(item.assetId)+'/ficha'}
+                className="flex items-center justify-between gap-3 rounded-sm py-2 hover:bg-muted/30 focus-visible:outline focus-visible:outline-2">
+                <div className="min-w-0"><p className="break-words font-medium">{item.name}</p>
+                  <p className="text-xs text-muted-foreground">{item.mine||'Faena por conciliar'} · {item.conflict?'Reportes contradictorios':'Fuera de servicio informado'}</p></div>
+                <span className="shrink-0 text-xs underline underline-offset-2">Ver equipo</span>
+              </Link>)}
+            </div>
+            {mail.exceptions.hiddenCount>0?<p className="text-xs text-muted-foreground">{count(mail.exceptions.hiddenCount)} equipos sin detalle disponible para este alcance.</p>:null}
+          </section>:null}
           {availableMail&&mail.mines.length>0?<div className="divide-y divide-border">
             {mail.mines.map(mine=><div key={mine.mine} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
               <span className="font-medium">{mine.mine}</span>
