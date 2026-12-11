@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run build",
+  "buildCommand": "pnpm build",
   "crons": [
     {
       "path": "/api/cron/maintenance-analytics-daily",
