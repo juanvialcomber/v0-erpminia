@@ -100,7 +100,9 @@ export function Asset360AvailabilitySection({
                 <p className="text-xs text-muted-foreground">Última señal reportada · {date(dailyReports.latestDate)}</p>
                 <p className="mt-1 text-sm font-medium">{dailyReports.latestConflict ? 'Versiones o registros en conflicto: revisar' : latest?.reportedStatus || 'Estado no informado'}</p>
               </div>
-              <div className="divide-y divide-border">
+              <details className="group rounded-md border border-border">
+                <summary className="cursor-pointer px-3 py-2 text-sm font-medium">Ver más · historial de reportes</summary>
+                <div className="divide-y divide-border border-t px-3">
                 {dailyReports.rows.map(report => (
                   <div key={report.id} className="space-y-1 py-3 text-sm">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -117,11 +119,14 @@ export function Asset360AvailabilitySection({
                     {report.detail && <p className="break-words text-muted-foreground">{report.detail}</p>}
                     {report.workPerformed && <p className="break-words text-muted-foreground">Trabajo reportado: {report.workPerformed}</p>}
                     {report.partRequired && <p className="break-words text-muted-foreground">Repuesto reportado: {report.partRequired}</p>}
-                    <p className="break-words text-xs text-muted-foreground">{report.file} · {report.sheet}, fila {report.row}{report.messageUrl && <> · <a href={report.messageUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Correo original</a></>}</p>
+                    <details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-medium">Ver respaldo</summary>
+                      <p className="mt-1 break-words">{report.file} · {report.sheet}, fila {report.row}{report.messageUrl && <> · <a href={report.messageUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Correo original</a></>}</p>
+                    </details>
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground">Mostrando {dailyReports.rows.length} de {dailyReports.total} observaciones vinculadas en el período.</p>
+                <p className="px-3 py-2 text-xs text-muted-foreground">Mostrando {dailyReports.rows.length} de {dailyReports.total} observaciones vinculadas en el período.</p>
+              </details>
             </>
           )}
         </div>
