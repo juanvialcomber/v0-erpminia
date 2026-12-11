@@ -8,6 +8,8 @@ import { apiFetch } from '@/lib/api-client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {useAssignedRecoveryTargets,recoveryTargets} from '@/components/actions/motil-commitments';
+import {prioritizeRecoveryRows} from '@/lib/maintenance/recovery-cycle.mjs';
 
 type SupplyNeed = {
   supply_need_id: string;
@@ -55,7 +57,10 @@ export function MaintenanceSupplyHandoffs() {
   const { data, error, isLoading, mutate } = useSWR<SupplyNeedsResponse>('/api/procurement/supply-needs', fetcher, {
     revalidateOnFocus: false,
   });
-  const needs = (data?.needs || []).filter((need) => !need.procurement_request_id);
+  const assigned=useAssignedRecoveryTargets('Compras');
+  const targets=assigned.error?[]:recoveryTargets(assigned.data);
+  const targetOrders=new Map(targets.filter(item=>item.recovery_work_order_id).map(item=>[item.recovery_work_order_id,item]));
+  const needs = prioritizeRecoveryRows((data?.needs || []).filter((need) => !need.procurement_request_id),targets,need=>need.work_order_id);
   const historicalDebt = data?.historicalDebt || [];
   const reviewRequired = data?.reviewRequired || [];
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -108,6 +113,7 @@ export function MaintenanceSupplyHandoffs() {
                   <p className="truncate font-medium">{need.work_order_number || 'OT'} · {need.asset_code || need.asset_name || 'Activo'}</p>
                 </div>
                 <p className="mt-1 truncate text-xs text-muted-foreground">{need.title || 'Sin título'}</p>
+                {need.work_order_id&&targetOrders.has(need.work_order_id)?<p className="text-xs font-medium">Compromiso de recuperación · {targetOrders.get(need.work_order_id)?.due_date}</p>:null}
               </div>
 
               <div>

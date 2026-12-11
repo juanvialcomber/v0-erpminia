@@ -14,6 +14,7 @@ import { LaudusProcurementReadinessCard } from '@/components/integrations/laudus
 import { LaudusProcurementReconciliationCard } from '@/components/integrations/laudus-procurement-reconciliation-card';
 import { LaudusSupplierResolutionQueueCard } from '@/components/integrations/laudus-supplier-resolution-queue-card';
 import { MaintenanceSupplyHandoffs } from '@/components/procurement/maintenance-supply-handoffs';
+import {MotilCommitments} from '@/components/actions/motil-commitments';
 
 type Overview = {
   canEdit: boolean;
@@ -66,6 +67,7 @@ export default function ComprasPage() {
           </Button>
         </PageHeaderActions>
       </PageHeader>
+      <MotilCommitments area="Compras"/>
 
       <section aria-label="Resumen para reunión" className="grid gap-3 lg:grid-cols-3">
         <div className="rounded-lg border bg-card p-4">

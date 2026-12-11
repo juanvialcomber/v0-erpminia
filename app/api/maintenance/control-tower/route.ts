@@ -6,6 +6,10 @@ import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getInventoryConflictEvidence } from '@/lib/inventory-trust';
 import { loadAvailabilityReview } from '@/lib/maintenance/load-availability-review';
 import { unavailableReview } from '@/lib/maintenance/reported-availability-review.mjs';
+import { loadDailyReportSummary } from '@/lib/maintenance/daily-report-summary';
+import { projectDailyRecoveryFocus } from '@/lib/maintenance/daily-recovery-focus.mjs';
+import { resolveWorkshopHeadScope } from '@/lib/maintenance/workshop-site-scope';
+import { loadRecoveryCommitments } from '@/lib/maintenance/load-recovery-commitments';
 
 function textValue(value: unknown) {
   const valueText = String(value ?? '').trim();
@@ -87,6 +91,26 @@ export async function GET(request: NextRequest) {
 
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if(access.organizationId!==context.organizationId||access.user?.id!==context.userId)
+    return NextResponse.json({error:'No autorizado'},{status:403});
+
+  // Same source and recovery engine as Mi trabajo. Never add organization-wide
+  // OT recovery details to the technician or unresolved workshop scope.
+  const commitmentsPromise=loadRecoveryCommitments(context,santiagoDay()).then(result=>({
+    state:result.state,date:result.date,metrics:result.metrics,
+    items:result.items.map(item=>({id:item.id,recovery_asset_id:item.recovery_asset_id,assetName:item.assetName,
+      assigneeName:item.assigneeName,status:item.status,due_date:item.due_date,dueState:item.dueState,dependency:item.dependency?{label:item.dependency.label,state:item.dependency.state}:null})),
+  }));
+  const dailyRecoveryPromise=(async()=>{
+    try{
+      if(!context.role||context.role==='tecnico')return null;
+      const scope=await resolveWorkshopHeadScope(context);
+      if(scope.isWorkshopHead&&!scope.personId)return null;
+      const day=santiagoDay();
+      const summary=await loadDailyReportSummary(context,day,scope.site);
+      return summary.recoveryFocus??projectDailyRecoveryFocus(day,summary);
+    }catch{return projectDailyRecoveryFocus(santiagoDay(),null);}
+  })();
 
   try {
     const [
@@ -799,6 +823,8 @@ export async function GET(request: NextRequest) {
       mode: 'read_only',
       operationalCutoff,
       availabilityReview,
+      dailyRecovery: await dailyRecoveryPromise,
+      recoveryCommitments: await commitmentsPromise,
       summary: {
         canonicalAssets: rows.length,
         activeAssets: currentRows.length,

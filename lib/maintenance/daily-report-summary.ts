@@ -3,12 +3,18 @@ import { collectReportedEquipmentExceptions, projectReportedEquipmentExceptions 
 import type { ReportedEquipmentCandidate, ReportedEquipmentExceptionSummary } from './reported-equipment-exceptions.mjs';
 import { loadDailyEquipmentRecovery } from './daily-equipment-recovery';
 import type { DailyEquipmentRecovery } from './daily-equipment-recovery';
+import { projectDailyRecoveryFocus } from './daily-recovery-focus.mjs';
+import type { DailyRecoveryFocus } from './daily-recovery-focus.mjs';
+import { loadRecoveryHistory } from './load-recovery-history';
+import type { RecoveryHistory } from './recovery-followup.mjs';
 
 export type DailyReportSummary = {
   state:'available'|'unavailable';
   reports:number|null;observations:number|null;linked:number|null;
   exceptions:ReportedEquipmentExceptionSummary|null;
   recoveryByAsset?:Record<string,DailyEquipmentRecovery>;
+  recoveryFocus?:DailyRecoveryFocus;
+  recoveryHistory?:RecoveryHistory;
   mines:Array<{mine:string;reports:number;observations:number;linked:number}>;
 };
 const unavailable:DailyReportSummary={state:'unavailable',reports:null,observations:null,linked:null,mines:[],exceptions:null};
@@ -66,9 +72,13 @@ export async function loadDailyReportSummary(context:OrganizationSuccessContext,
       }catch{/* The reported count remains valid without the optional detail. */}
     }
     // Enrich only equipment already allowed by the report and master scope.
-    const recoveryByAsset=await loadDailyEquipmentRecovery(context,exceptions.entries.map(item=>item.assetId),site);
+    const [recoveryByAsset,recoveryHistory]=await Promise.all([
+      loadDailyEquipmentRecovery(context,exceptions.entries.map(item=>item.assetId),site),
+      loadRecoveryHistory(context,day,site),
+    ]);
     const items=[...mines.values()].sort((a,b)=>a.mine.localeCompare(b.mine,'es'));
-    return {state:'available',reports:bySource.size,
-      observations:items.reduce((n,v)=>n+v.observations,0),linked:items.reduce((n,v)=>n+v.linked,0),mines:items,exceptions,recoveryByAsset};
+    const summary:DailyReportSummary={state:'available',reports:bySource.size,
+      observations:items.reduce((n,v)=>n+v.observations,0),linked:items.reduce((n,v)=>n+v.linked,0),mines:items,exceptions,recoveryByAsset,recoveryHistory};
+    return {...summary,recoveryFocus:projectDailyRecoveryFocus(day,summary)};
   }catch{return unavailable;}
 }
