@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync, readdirSync, appendFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
@@ -9,6 +8,10 @@ export const PROJECT = 'ttlptyheuqeotadtcbaw';
 export const ENVIRONMENT = 'motil-production-migrations';
 export const CANDIDATE = 'supabase/review/availability-identity-reconciliation-v1.sql';
 export const BLOB = '95243151569cfa11c7c7e1e570df541dc4af8d26';
+export const AUDIT_CANDIDATE = 'supabase/review/availability-preflight-data-api-v1.sql';
+export const AUDIT_BLOB = '28eb96919fb05161f264351cff078396176afc31';
+export const AUDIT_PROTOCOL = 'motil-preflight-metadata-v1';
+const auditEndpoint = 'https://' + PROJECT + '.supabase.co/rest/v1/rpc/motil_preflight_catalog_v1';
 const root = new URL('../', import.meta.url);
 const shaPattern = /^[a-f0-9]{40}$/;
 const versionPattern = /^\d{14}$/;
@@ -19,6 +22,12 @@ export function blobHash(bytes) {
 export function candidate() {
   const bytes = readFileSync(new URL(CANDIDATE, root));
   check(blobHash(bytes) === BLOB, 'Candidate changed: new review required');
+  return bytes;
+}
+
+export function auditCandidate() {
+  const bytes=readFileSync(new URL(AUDIT_CANDIDATE,root));
+  check(blobHash(bytes)===AUDIT_BLOB,'Audit transport changed: new review required');
   return bytes;
 }
 
@@ -46,20 +55,6 @@ export function authorize({ event, repo, ref, sha, currentMain, runAttempt, stag
   return { reviewer:login,stage,sha,project:PROJECT,candidateBlob:BLOB };
 }
 
-export function validateReviewUrl(value) {
-  let url;
-  try { url = new URL(value); } catch { throw new Error('No approved read-only database connection'); }
-  const user = decodeURIComponent(url.username).toLowerCase();
-  check(['postgres:', 'postgresql:'].includes(url.protocol) &&
-    url.hostname === 'db.' + PROJECT + '.supabase.co' && (url.port === '' || url.port === '5432') &&
-    url.pathname === '/postgres' && user && !['postgres','service_role','supabase_admin'].includes(user) &&
-    url.searchParams.get('sslmode') === 'verify-full' &&
-    [...url.searchParams.keys()].every(k => k === 'sslmode' || k === 'sslrootcert') &&
-    (!url.searchParams.has('sslrootcert') || url.searchParams.get('sslrootcert') === 'system') &&
-    !url.hash, 'Require canonical direct host, restricted audit role and verified TLS');
-  return url;
-}
-
 export function versionedFile(version) {
   check(versionPattern.test(version), 'Postcheck requires an exact migration version');
   const files = readdirSync(new URL('supabase/migrations/', root)).filter(f => f.startsWith(version + '_') && f.endsWith('.sql'));
@@ -69,28 +64,51 @@ export function versionedFile(version) {
   return files[0];
 }
 
-export function catalogSql(stage, version) {
-  check(['preflight','postcheck'].includes(stage), 'Unknown live stage');
-  if (stage === 'postcheck') check(versionPattern.test(version), 'Invalid migration version');
-  const history = stage === 'postcheck' ? "(select exists(select 1 from supabase_migrations.schema_migrations where version='" + version + "'))" : 'null';
-  return "begin read only;\n" +
-    "with ids as (select to_regclass('public.maintenance_reported_availability_sources') s,to_regclass('public.maintenance_reported_availability_rows') r,to_regclass('public.maintenance_availability_identity_decisions') a,to_regclass('canonical.assets') c,to_regclass('public.canonical_assets_current') v,to_regprocedure('public.reconcile_reported_availability_identity_v1(uuid,uuid,uuid,uuid,uuid,text,timestamptz,uuid,text,jsonb)') f),\n" +
-    "checks as (select *, (select not rolsuper and not rolbypassrls and not rolcreaterole and not rolcreatedb and not rolreplication from pg_roles where rolname=current_user) and not pg_has_role(current_user,'service_role','MEMBER') and not pg_has_role(current_user,'postgres','MEMBER') audit_role_limited,\n" +
-    "coalesce((select bool_and(relrowsecurity) from pg_class where oid in (s,r) having count(*)=2),false) source_rls,\n" +
-    "case when s is not null and r is not null and c is not null and v is not null then has_schema_privilege('service_role','canonical','USAGE') and has_table_privilege('service_role',s,'SELECT') and has_table_privilege('service_role',s,'UPDATE') and has_table_privilege('service_role',r,'SELECT') and has_table_privilege('service_role',r,'UPDATE') and has_table_privilege('service_role',c,'SELECT') and has_table_privilege('service_role',c,'UPDATE') and has_table_privilege('service_role',v,'SELECT') else false end service_prerequisites,\n" +
-    "case when a is not null then (select relrowsecurity from pg_class where oid=a) and has_table_privilege('service_role',a,'SELECT') and has_table_privilege('service_role',a,'INSERT') and not has_table_privilege('service_role',a,'UPDATE') and not has_table_privilege('service_role',a,'DELETE') and not has_table_privilege('service_role',a,'TRUNCATE') and not has_table_privilege('anon',a,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') and not has_table_privilege('authenticated',a,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') else false end audit_acl,\n" +
-    "case when f is not null then (select not prosecdef and proconfig @> array['search_path=\"\"'] from pg_proc where oid=f) and has_function_privilege('service_role',f,'EXECUTE') and not has_function_privilege('anon',f,'EXECUTE') and not has_function_privilege('authenticated',f,'EXECUTE') else false end function_acl from ids)\n" +
-    "select json_build_object('readOnly',current_setting('transaction_read_only')='on','limitedRole',audit_role_limited,'prerequisites',s is not null and r is not null and c is not null and v is not null,'sourceRls',source_rls,'servicePrerequisites',service_prerequisites,'auditExists',a is not null,'functionExists',f is not null,'auditAcl',audit_acl,'functionAcl',function_acl,'functionBody',(select prosrc from pg_proc where oid=f),'versionRecorded'," + history + ") from checks;\nrollback;";
+// The signing key never crosses the network. A short-lived HMAC binds this fixed
+// source-owned endpoint to the reviewed SHA, stage, version and exact Actions run.
+export async function requestCatalogReceipt({approval,version='',runId,env=process.env,fetcher=fetch,now=Date.now}={}){
+  const sha=approval?.sha,stage=approval?.stage;
+  check(approval?.project===PROJECT&&approval.candidateBlob===BLOB&&typeof approval.reviewer==='string'&&approval.reviewer.length>0&&
+    shaPattern.test(sha??'')&&['preflight','postcheck'].includes(stage)&&
+    ((stage==='preflight'&&version==='')||(stage==='postcheck'&&versionPattern.test(version)))&&
+    typeof runId==='string'&&/^[1-9][0-9]{0,19}$/.test(runId),'Invalid approved audit binding');
+  const publishableKey=env.MOTIL_MIGRATION_AUDIT_PUBLISHABLE_KEY, signingKey=env.MOTIL_MIGRATION_AUDIT_SIGNING_KEY;
+  check(typeof publishableKey==='string'&&/^sb_publishable_[A-Za-z0-9_-]{20,}$/.test(publishableKey)&&
+    typeof signingKey==='string'&&/^[0-9a-f]{64}$/.test(signingKey),'No approved restricted audit capability');
+  const epoch=Math.floor(now()/1000);
+  check(Number.isSafeInteger(epoch)&&epoch>0,'Invalid audit timestamp');
+  const message=['motil-preflight/v1',PROJECT,sha,stage,version,runId,String(epoch)].join('|');
+  const proof=createHmac('sha256',signingKey).update(message,'utf8').digest('hex');
+  const body={p_sha:sha,p_stage:stage,p_version:version,p_run_id:runId,p_epoch:epoch,p_proof:proof};
+  let receipt;
+  try {
+    const response=await fetcher(auditEndpoint,{method:'POST',redirect:'error',cache:'no-store',
+      signal:AbortSignal.timeout(12000),headers:{apikey:publishableKey,accept:'application/json','content-type':'application/json'},body:JSON.stringify(body)});
+    check(response.ok,'Audit endpoint denied');
+    const payload=await response.text();
+    check(payload.length<=16384,'Audit response too large');
+    receipt=JSON.parse(payload);
+  } catch { throw new Error('Restricted audit request failed; no retry or fallback'); }
+  const allowed=['protocol','project','sha','stage','version','runId','epoch','readOnly','metadataOnly','authorizationBound',
+    'prerequisites','sourceRls','servicePrerequisites','auditExists','functionExists','auditAcl','functionAcl','functionBodySha256','versionRecorded'];
+  check(receipt&&typeof receipt==='object'&&!Array.isArray(receipt)&&Object.keys(receipt).length===allowed.length&&
+    allowed.every(k=>Object.hasOwn(receipt,k))&&receipt.protocol===AUDIT_PROTOCOL&&receipt.project===PROJECT&&
+    receipt.sha===sha&&receipt.stage===stage&&receipt.version===version&&receipt.runId===runId&&receipt.epoch===epoch,
+    'Audit receipt binding unverified');
+  check(['readOnly','metadataOnly','authorizationBound','prerequisites','sourceRls','servicePrerequisites','auditExists','functionExists','auditAcl','functionAcl']
+    .every(k=>typeof receipt[k]==='boolean')&&(receipt.functionBodySha256===null||/^[0-9a-f]{64}$/.test(receipt.functionBodySha256))&&
+    (receipt.versionRecorded===null||typeof receipt.versionRecorded==='boolean'),'Invalid metadata-only receipt');
+  return receipt;
 }
 
 export function assessCatalog(data, stage, expectedBody) {
-  check(data.readOnly === true && data.limitedRole === true && data.prerequisites === true &&
-    data.sourceRls === true && data.servicePrerequisites === true, 'Live prerequisites or least privilege not certified');
+  check(data.protocol === AUDIT_PROTOCOL && data.project === PROJECT && data.stage === stage && data.readOnly === true && data.metadataOnly === true && data.authorizationBound === true && data.prerequisites === true &&
+    data.sourceRls === true && data.servicePrerequisites === true, 'Live metadata or restricted capability not certified');
   if (stage === 'preflight') {
     check(data.auditExists === false && data.functionExists === false, 'Unexpected existing migration objects: reconcile first');
   } else if (stage === 'postcheck') {
     check(data.auditExists === true && data.functionExists === true && data.auditAcl === true &&
-      data.functionAcl === true && data.versionRecorded === true && data.functionBody === expectedBody, 'Postcheck failed: version, body or grants differ');
+      data.functionAcl === true && data.versionRecorded === true && typeof expectedBody === 'string' && data.functionBodySha256 === createHash('sha256').update(expectedBody,'utf8').digest('hex'), 'Postcheck failed: version, body or grants differ');
   } else throw new Error('Unknown stage');
   return {stage,result:'PASS_METADATA_ONLY',sourceRls:true,servicePrerequisites:true,auditExists:data.auditExists,functionExists:data.functionExists,versionRecorded:data.versionRecorded};
 }
@@ -123,8 +141,9 @@ async function verifyApproval(stage,version) {
 async function main() {
   const command = process.argv[2];
   const bytes = candidate();
+  auditCandidate();
   if (command === 'plan') {
-    summary('REVIEW ONLY: ' + PROJECT + ' | candidate ' + BLOB + ' | no database access or migration application');
+    summary('REVIEW ONLY: ' + PROJECT + ' | candidate ' + BLOB + ' | audit transport ' + AUDIT_BLOB + ' | no database access or migration application');
     return;
   }
   check(['authorize','inspect'].includes(command), 'Unknown command');
@@ -132,17 +151,7 @@ async function main() {
   const approval = await verifyApproval(stage,version);
   summary('Administrative receipt: ' + JSON.stringify(approval));
   if (command === 'authorize') return;
-  const url = validateReviewUrl(process.env.MOTIL_MIGRATION_READONLY_DATABASE_URL);
-  // The audit connection must be independently granted by the database administrator.
-  // No application credentials, alternate account or provider fallback.
-  const env = {PATH:process.env.PATH,HOME:process.env.HOME,PGDATABASE:url.toString(),
-    PGCONNECT_TIMEOUT:'8',PGOPTIONS:'-c default_transaction_read_only=on -c statement_timeout=15000'};
-  const result = spawnSync('psql',['-X','-w','-qAt','-v','ON_ERROR_STOP=1'],{
-    env,input:catalogSql(stage,version),encoding:'utf8',timeout:25000,maxBuffer:256*1024
-  });
-  check(result.status === 0 && !result.error, 'Read-only check failed; no retry or fallback');
-  let data;
-  try { data=JSON.parse(result.stdout.trim()); } catch { throw new Error('Invalid catalog response'); }
+  const data=await requestCatalogReceipt({approval,version,runId:process.env.GITHUB_RUN_ID});
   const body = bytes.toString('utf8').match(/as \$\$([\s\S]*?)\$\$;/i)?.[1];
   check(typeof body === 'string', 'Candidate body unavailable');
   summary(JSON.stringify(assessCatalog(data,stage,body)));
