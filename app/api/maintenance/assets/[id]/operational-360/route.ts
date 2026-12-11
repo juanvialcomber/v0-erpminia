@@ -32,6 +32,7 @@ import {
 import { queryAsset360Sources } from '@/lib/maintenance/asset-360-data-sources';
 import { loadEquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
 import { loadAssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
+import { loadAssetDailyReports } from '@/lib/maintenance/asset-daily-reports';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES);
@@ -102,6 +103,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const recoveryPromise = loadEquipmentRecovery(context, id);
     const installationEvidencePromise = loadAssetInstallationEvidence(context, id);
+    const dailyReportsPromise = loadAssetDailyReports(context, id);
     const { ordersResult, closeResult, preventiveResult, runtimeResult, reliabilityResult, runtimeReliabilityResult, snapshotsResult, partsResult, laborResult, eventsResult, statusHistoryResult, planningResult, operationalStateResult, operatingSpineResult, supplyChainResult, procurementOrdersResult, costCenterPurchaseHistoryResult, namePurchaseHistoryResult, economicHistoryResult, drillingHistoryResult, drillEconomicsResult, drillingReviewResult, maintenancePriorityResult, financeReconciliationResult, runtimeCostResult, meterHistoryResult, drillEvidenceResult, drillEconomicsChangeResult, taskCandidatesResult, standardPlanResult, identityHistoryResult, exactCostCenterDetailResult, costCenterMatchResult, sourceErrors } = await queryAsset360Sources(context, id, asset, purchaseSelect);
 
     const closeRows = closeResult.data || [];
@@ -570,6 +572,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       summary,
       recovery: await recoveryPromise,
       installationEvidence: await installationEvidencePromise,
+      dailyReports: await dailyReportsPromise,
       workOrders: ordersResult.data || [],
       closeReadiness: closeRows,
       preventives,

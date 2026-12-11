@@ -7,6 +7,7 @@ import { AssetCommunications } from '@/components/maintenance/asset-communicatio
 import { AssetHealthReadiness } from '@/components/maintenance/asset-health-readiness';
 import type { EquipmentRecovery } from '@/lib/maintenance/equipment-recovery';
 import type { AssetInstallationEvidence } from '@/lib/maintenance/asset-installation-evidence';
+import type { AssetDailyReports } from '@/lib/maintenance/asset-daily-reports';
 import { hasRecoveryAttention } from '@/components/maintenance/asset-360/attention-card';
 import {
   Activity,
@@ -175,6 +176,7 @@ type Asset360Response = {
   }>;
   installedParts?: Asset360PartsRow[];
   installationEvidence?: AssetInstallationEvidence;
+  dailyReports?: AssetDailyReports;
   pendingParts?: Asset360PartsRow[];
   economicHistory?: Asset360EconomicHistoryRow[];
   drillEconomics?: Asset360DrillEconomics;
@@ -580,6 +582,7 @@ export function Asset360Overview({
       <Asset360AvailabilitySection
         operationalState={operationalState}
         generatedAt={data.generatedAt}
+        dailyReports={data.dailyReports}
       />
 
       <Asset360EconomicsSection
