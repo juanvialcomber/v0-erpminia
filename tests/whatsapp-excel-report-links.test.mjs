@@ -42,6 +42,8 @@ test('live report evidence links are exact, tenant-scoped, non-canonical and dis
     assert.deepEqual(links.rows.map(r=>Number(r.message_id)),[1,5]);
     assert.deepEqual(links.rows.map(r=>r.match_basis),['plate_and_message_date','registered_activity_date']);
     assert(links.rows.every(r=>r.reconciliation_status==='review_required'&&r.changes_canonical_state===false));
+    const all=await db.query('SELECT * FROM public.motil_whatsapp_excel_report_links_v1(p_organization_id=>$1::uuid) ORDER BY message_id',[org]);
+    assert.deepEqual(all.rows.map(r=>Number(r.message_id)),[1,5]);
     const denied=await db.query('SELECT * FROM public.motil_whatsapp_excel_report_links_v1($1::uuid,$2::uuid)',[org,foreign]);
     assert.equal(denied.rows.length,0);
     await db.exec(`INSERT INTO public.canonical_assets_current VALUES ('${foreign}','${org}','ABCD12',true)`);
