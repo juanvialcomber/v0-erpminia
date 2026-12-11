@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {reprocessDigest,verifyReprocessManifest,isBaselineMatch,reprocessProgress,compareExtractions,REPROCESS_ORG,REPROCESS_LOCK_GRACE_MS} from '../lib/production/metal-reprocess-policy.mjs';
+import {reprocessDigest,verifyReprocessManifest,isBaselineMatch,reprocessProgress,compareExtractions,REPROCESS_ORG,REPROCESS_LOCK_GRACE_MS,isRecoveryHeader,reprocessBaselineDigest,verifyRecoveredManifest} from '../lib/production/metal-reprocess-policy.mjs';
 const entry={id:'00000000-0000-0000-0000-000000000001',message_id:1,sha256:'a'.repeat(64),size_bytes:100,scan_schema_version:1,scanned_at:'2026-12-01T00:00:00Z',sent_date:'2026-11-30'};
 const b={...entry,id:'00000000-0000-0000-0000-000000000002',message_id:2};
 test('manifest fingerprint is independent of ordering; unknown scope and cohort fail closed',()=>{
@@ -39,6 +39,35 @@ test('fresh, future or undated locks still prevent concurrent paid requests',()=
    const s=reprocessProgress([entry,b],[],[entry.id],{[entry.id]:timestamp},now);
    assert.equal(s.blocked,true);assert.equal(s.next,null);assert.equal(s.pendingCount,1);assert.deepEqual(s.quarantinedIds,[]);
  }
+});
+test('historical cohort recovery recognizes the approved header variants but not near-matches',()=>{
+ assert.equal(isRecoveryHeader(['FECHA','DIA','Tratado [TMS]','Ley Cabeza [%]']),true);
+ assert.equal(isRecoveryHeader(['Mina','N° Sacos','Nombre','Día','Ley Cu Total','Ley Cu Soluble','Observaciones']),true);
+ assert.equal(isRecoveryHeader(['Mina','Nº Sacos','Nombre','Día','Ley Cu* Total','Ley Cu Soluble','Observaciones']),true);
+ assert.equal(isRecoveryHeader(['Mina','N° Sacos','Nombre','Día','Ley Cu° Total','Ley Cu° Soluble','Observaciones']),false);
+ assert.equal(isRecoveryHeader(['Mina','N° Sacos','Nombre','Día','Ley Cu','Ley Sol','Observaciones']),false);
+ assert.equal(isRecoveryHeader(null),false);
+});
+test('complete baseline fingerprint covers metadata as well as immutable source identity',()=>{
+ const digest=reprocessBaselineDigest([entry,b]);
+ assert.equal(reprocessBaselineDigest([b,entry]),digest);
+ for(const patch of [{size_bytes:101},{scan_schema_version:2},{scanned_at:'2026-12-02T00:00:00Z'},{sent_date:'2026-11-29'},{message_id:3},{sha256:'c'.repeat(64)}]){
+  assert.notEqual(reprocessBaselineDigest([{...entry,...patch},b]),digest);
+ }
+ assert.throws(()=>verifyRecoveredManifest({},REPROCESS_ORG));
+});
+test('recovery remains an admin-only metadata read and the user does not upload the manifest again',()=>{
+ const route=readFileSync(new URL('../app/api/admin/whatsapp/metal-reprocess/route.ts',import.meta.url),'utf8');
+ const worker=readFileSync(new URL('../lib/production/metal-reprocess.ts',import.meta.url),'utf8');
+ const panel=readFileSync(new URL('../components/whatsapp/metal-reprocess-panel.tsx',import.meta.url),'utf8');
+ assert.ok(route.indexOf('auth.organizationId!==REPROCESS_ORG')<route.indexOf("body?.action==='manifest'"));
+ assert.match(worker,/verifyRecoveredManifest\(manifest,org\)/);
+ assert.match(worker,/headers0:extraction_json->tables->0->headers/);
+ const recovery=worker.slice(worker.indexOf('export async function recoverMetalManifest'),worker.indexOf('export async function runMetalReprocess'));
+ assert.doesNotMatch(recovery,/\.\s*(?:upload|update|insert|delete|remove|upsert|rpc)\s*\(/);
+ assert.doesNotMatch(recovery,/extractGreenApiEvidence\s*\(/);
+ assert.doesNotMatch(panel,/type="file"/);
+ assert.match(panel,/action:'manifest'/);
 });
 test('changed layout is not a cell identity match; original and new readings stay candidates',()=>{
  const before={tables:[{headers:['Fecha','Turnos','Tratado'],rows:[['2026-11-30','A','B','100'],['','B','#DIV/0!']]}]};
