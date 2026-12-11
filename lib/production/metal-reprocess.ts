@@ -4,7 +4,7 @@ import {greenDb} from '@/lib/messages/greenapi';
 import {extractGreenApiEvidence} from '@/lib/messages/greenapi-media';
 import {groupPermittedForMode} from '@/lib/messages/whatsapp-operational-projection.mjs';
 import {chileDate} from '@/lib/production/plant-report-review.mjs';
-import {REPROCESS_ORG,REPROCESS_PROJECT,REPROCESS_REVISION,REPROCESS_DIGEST,verifyReprocessManifest,isBaselineMatch,reprocessProgress,compareExtractions} from './metal-reprocess-policy.mjs';
+import {REPROCESS_ORG,REPROCESS_PROJECT,REPROCESS_REVISION,REPROCESS_DIGEST,verifyReprocessManifest,verifyRecoveredManifest,isRecoveryHeader,isBaselineMatch,reprocessProgress,compareExtractions} from './metal-reprocess-policy.mjs';
 import type {ManifestEntry} from './metal-reprocess-policy.mjs';
 
 const SOURCE_BUCKET='motil-whatsapp-evidence';
@@ -43,6 +43,42 @@ async function source(db:DB,org:string,group:string,entry:ManifestEntry) {
     .select('id,occurred_at').eq('organization_id',org).eq('group_id',group).eq('id',entry.message_id).maybeSingle();
   if(messageError||!message||chileDate(message.occurred_at)!==entry.sent_date)fail('source_message_mismatch');
   return {row:data,occurredAt:message.occurred_at};
+}
+export async function recoverMetalManifest(org:string) {
+  const db=greenDb(),group=await allowedGroup(db,org);
+  const selected:{id:string;message_id:number;sha256:string;size_bytes:number;scanned_at:string;scan_schema_version:number}[]=[];
+  // Bounded metadata/header-only reads. No source rows, images or paid
+  // extraction calls; no customer identifiers are embedded in source code.
+  const pageSize=500;
+  let complete=false;
+  for(let offset=0;offset<3000;offset+=pageSize){
+    const {data,error}=await db.from('motil_whatsapp_attachments')
+      .select('id,message_id,sha256,size_bytes,scanned_at,scan_schema_version,headers0:extraction_json->tables->0->headers,headers1:extraction_json->tables->1->headers')
+      .eq('organization_id',org).eq('group_id',group.id)
+      .eq('scan_model','gpt-4o').eq('scan_schema_version',1).eq('scan_status','review_ready').eq('download_status','stored')
+      .in('mime_type',['image/jpeg','image/png','image/webp'])
+      .gte('scanned_at','2026-10-17T13:13:24.854Z').lte('scanned_at','2026-12-10T01:21:51.945Z')
+      .order('id',{ascending:true}).range(offset,offset+pageSize-1);
+    if(error||!data)fail('manifest_recovery_conflict');
+    for(const row of data){
+      if(!isRecoveryHeader(row.headers0)&&!isRecoveryHeader(row.headers1))continue;
+      const {id,message_id,sha256,size_bytes,scanned_at,scan_schema_version}=row;
+      selected.push({id,message_id,sha256,size_bytes,scanned_at,scan_schema_version});
+      if(selected.length>62)fail('manifest_recovery_conflict');
+    }
+    if(data.length<pageSize){complete=true;break;}
+  }
+  if(!complete||selected.length!==62)fail('manifest_recovery_conflict');
+  const messageIds=[...new Set(selected.map(row=>row.message_id))];
+  const {data:messages,error:messageError}=await db.from('motil_whatsapp_messages')
+    .select('id,occurred_at').eq('organization_id',org).eq('group_id',group.id).in('id',messageIds);
+  if(messageError||!messages||messages.length!==messageIds.length)fail('manifest_recovery_conflict');
+  const dates=new Map<number,string|null>(messages.map(row=>[row.id,chileDate(row.occurred_at)] as const));
+  const attachments=selected.map(row=>({...row,sent_date:dates.get(row.message_id)}));
+  const manifest={project:REPROCESS_PROJECT,organization_id:org,group:'Planta Patagua',cohort_cutoff:'2026-12-10',extractor_revision:REPROCESS_REVISION,original_scan_model:'gpt-4o',status:'CANDIDATE_ONLY',attachments,manifest_md5:REPROCESS_DIGEST};
+  const entries=verifyRecoveredManifest(manifest,org);
+  if((await allowedGroup(db,org)).id!==group.id)fail('scope_denied');
+  return {...manifest,attachments:entries};
 }
 export async function runMetalReprocess(org:string,actor:string,rawManifest:unknown,execute:boolean) {
   const entries=verifyReprocessManifest(rawManifest,org);
