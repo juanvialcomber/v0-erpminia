@@ -94,7 +94,7 @@ export function projectAssetDailyReports(
     const d = byId.get(r.source_id)!.reported_date;
     byDate.set(d,(byDate.get(d) ?? 0) + 1);
   }
-  const result: AssetDailyReport[] = scoped.map(r => {
+  const result = scoped.map<AssetDailyReport>(r => {
     const s = byId.get(r.source_id)!;
     const conflict = (byDate.get(s.reported_date) ?? 0) > 1 ||
       (versionCounts.get(s.mine + '|' + s.reported_date) ?? 0) > 1;

@@ -18,7 +18,7 @@ async function mark(db:Db,org:string,m:Manifest,state:'not_daily_report'|'review
     source_profile:{...m.source_profile,maintenance_stage_state:state,maintenance_stage_reason:reason,maintenance_stage_checked_at:new Date().toISOString()},
     updated_at:new Date().toISOString(),
   }).eq('organization_id',org).eq('id',m.id).eq('updated_at',m.updated_at);
-  const r=await (m.source_sha256===null?update.is('source_sha256',null):update.eq('source_sha256',m.source_sha256)).select('id').maybeSingle().abortSignal(AbortSignal.timeout(3000));
+  const r=await (m.source_sha256===null?update.is('source_sha256',null):update.eq('source_sha256',m.source_sha256)).select('id').abortSignal(AbortSignal.timeout(3000)).maybeSingle();
   if(r.error || !r.data)throw new Error('manifest_changed');
 }
 
