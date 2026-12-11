@@ -32,7 +32,7 @@ async function safeBucket(db:DB) {
 async function names(bucket:Bucket,path:string) {
   const {data,error}=await bucket.list(path,{limit:63,sortBy:{column:'name',order:'asc'}});
   if(error||!data||data.length>62||data.some(x=>!x.name.endsWith('.json')||!UUID.test(x.name.slice(0,-5))))fail('receipt_inventory_conflict');
-  return data.map(x=>x.name.slice(0,-5));
+  return data.map(x=>({id:x.name.slice(0,-5),createdAt:x.created_at??''}));
 }
 async function source(db:DB,org:string,group:string,entry:ManifestEntry) {
   const {data,error}=await db.from('motil_whatsapp_attachments')
@@ -49,9 +49,9 @@ export async function runMetalReprocess(org:string,actor:string,rawManifest:unkn
   const db=greenDb();
   const group=await allowedGroup(db,org);
   const bucket=await safeBucket(db),root=prefix(org,group.id);
-  const [done,locks]=await Promise.all([names(bucket,root+'/receipts'),names(bucket,root+'/locks')]);
-  const progress=reprocessProgress(entries,done,locks);
-  const summary={total:progress.total,completed:progress.completed,completedIds:progress.completedIds,blocked:progress.blocked,blockedIds:progress.blockedIds,publicationAllowed:false};
+  const [receipts,locks]=await Promise.all([names(bucket,root+'/receipts'),names(bucket,root+'/locks')]);
+  const progress=reprocessProgress(entries,receipts.map(x=>x.id),locks.map(x=>x.id),Object.fromEntries(locks.map(x=>[x.id,x.createdAt])));
+  const summary={total:progress.total,completed:progress.completed,completedIds:progress.completedIds,pendingCount:progress.pendingCount,quarantinedIds:progress.quarantinedIds,blocked:progress.blocked,blockedIds:progress.blockedIds,publicationAllowed:false};
   if(!execute||!progress.next)return summary;
   if(!actor||!process.env.OPENAI_API_KEY)fail('authorized_runtime_unavailable');
   const entry=progress.next;
@@ -64,7 +64,8 @@ export async function runMetalReprocess(org:string,actor:string,rawManifest:unkn
   if(current.id!==group.id)fail('scope_denied');
   // All callers choose the same first outstanding ID. Atomic create-only
   // storage lock prevents simultaneous paid calls. An ambiguous attempt
-  // remains held; neither this endpoint nor cron retries it automatically.
+  // remains held for review; later unclaimed originals can continue after
+  // the grace period, but neither this endpoint nor cron retries the lock.
   const lock=root+'/locks/'+entry.id+'.json';
   const {error:claimError}=await bucket.upload(lock,JSON.stringify({entry,actor,startedAt:new Date().toISOString(),revision:REPROCESS_REVISION,before:row.extraction_json}),{contentType:'application/json',upsert:false,cacheControl:'0'});
   if(claimError)fail('attempt_claimed_or_unavailable');
@@ -75,7 +76,7 @@ export async function runMetalReprocess(org:string,actor:string,rawManifest:unkn
   const {error:saveError}=await bucket.upload(root+'/receipts/'+entry.id+'.json',JSON.stringify(receipt),{contentType:'application/json',upsert:false,cacheControl:'0'});
   if(saveError)fail('receipt_save_failed');
   if((await allowedGroup(db,org)).id!==group.id)fail('scope_denied');
-  return {...summary,completed:summary.completed+1,completedIds:[...summary.completedIds,entry.id],last:{id:entry.id,before:comparison.before,after:comparison.after}};
+  return {...summary,completed:summary.completed+1,completedIds:[...summary.completedIds,entry.id],pendingCount:summary.pendingCount-1,last:{id:entry.id,before:comparison.before,after:comparison.after}};
 }
 export async function readMetalReceipt(org:string,id:string) {
   if(!UUID.test(id))fail('scope_denied');

@@ -3,7 +3,7 @@ import {useRef,useState} from 'react';
 import {Button} from '@/components/ui/button';
 type Entry={id:string;sent_date:string;message_id:number};
 type Metrics={rows:number;widthErrors:number;formulaRows:number;mergedShiftRows:number;partial:boolean};
-type Progress={total:number;completed:number;completedIds:string[];blocked:boolean;blockedIds:string[];last?:{id:string;before:Metrics;after:Metrics}};
+type Progress={total:number;completed:number;completedIds:string[];pendingCount:number;quarantinedIds:string[];blocked:boolean;blockedIds:string[];last?:{id:string;before:Metrics;after:Metrics}};
 const api='/api/admin/whatsapp/metal-reprocess';
 export function MetalReprocessPanel(){
   const [manifest,setManifest]=useState<unknown>(null),[entries,setEntries]=useState<Entry[]>([]);
@@ -12,7 +12,7 @@ export function MetalReprocessPanel(){
   async function call(input:unknown,action:'status'|'next'):Promise<Progress>{
     const r=await fetch(api,{method:'POST',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,manifest:input})});
     const data=await r.json().catch(()=>null);
-    if(!r.ok||!data||data.total!==62||typeof data.completed!=='number')throw Error(data?.error||'No se pudo comprobar el lote.');
+    if(!r.ok||!data||data.total!==62||typeof data.completed!=='number'||!Number.isSafeInteger(data.pendingCount)||!Array.isArray(data.quarantinedIds))throw Error(data?.error||'No se pudo comprobar el lote.');
     return data;
   }
   async function load(file:File){
@@ -25,11 +25,11 @@ export function MetalReprocessPanel(){
     }catch(e){setError(e instanceof Error?e.message:'Manifiesto no válido.');}
   }
   async function run(){
-    if(running.current||!manifest||!progress||progress.blocked||progress.completed===progress.total)return;
+    if(running.current||!manifest||!progress||progress.blocked||progress.pendingCount===0)return;
     running.current=true;stop.current=false;setBusy(true);setError('');
     try{
       let p=await call(manifest,'status');setProgress(p);
-      while(!stop.current&&!p.blocked&&p.completed<p.total){
+      while(!stop.current&&!p.blocked&&p.pendingCount>0){
         const next=await call(manifest,'next');setProgress(next);
         if(next.completed<=p.completed)break;
         p=next;
@@ -38,6 +38,11 @@ export function MetalReprocessPanel(){
       setError(e instanceof Error?e.message:'Intento no confirmado.');
       try{setProgress(await call(manifest,'status'));}catch{/* keep last verified progress */}
     }finally{running.current=false;setBusy(false);}
+  }
+  async function refresh(){
+    if(!manifest||busy||running.current)return;
+    setBusy(true);setError('');
+    try{setProgress(await call(manifest,'status'));}catch(e){setError(e instanceof Error?e.message:'No se pudo actualizar el estado.');}finally{setBusy(false);}
   }
   return <details className="border-t pt-3">
     <summary className="cursor-pointer text-sm font-medium">Recuperar lecturas metalúrgicas históricas</summary>
@@ -48,10 +53,12 @@ export function MetalReprocessPanel(){
       </label>
       {error?<p role="alert" className="text-sm text-destructive">{error}</p>:null}
       {progress?<div className="space-y-2">
-        <p role="status" className="text-sm"><strong>{progress.completed}/{progress.total}</strong> comparaciones guardadas. {progress.blocked?'Existe un intento sin recibo confirmado. Revisión necesaria.':progress.completed===progress.total?'Lote completo, pendiente de revisión.':busy?'Procesando la siguiente fotografía.':'Listo para ejecutar.'}</p>
+        <p role="status" className="text-sm"><strong>{progress.completed}/{progress.total}</strong> comparaciones guardadas. {progress.blocked?'Hay una lectura reciente sin confirmar. Actualiza el estado después de cinco minutos.':progress.completed===progress.total?'Lote completo, pendiente de revisión.':progress.pendingCount===0?'No quedan originales sin intentar. Hay excepciones pendientes de revisión.':busy?'Procesando la siguiente fotografía.':'Listo para continuar.'}</p>
         <progress className="w-full" value={progress.completed} max={progress.total} aria-label="Comparaciones guardadas"/>
-        <div className="flex flex-wrap gap-2"><Button type="button" disabled={busy||progress.blocked||progress.completed===progress.total} onClick={()=>void run()}>{busy?'Procesando…':'Reprocesar pendientes'}</Button>{busy?<Button type="button" variant="outline" onClick={()=>{stop.current=true}}>Detener después de esta foto</Button>:null}</div>
-        <p className="text-xs text-muted-foreground">Se realiza una lectura de IA por original pendiente. Mantén abierta la página; puedes volver a cargar el mismo manifiesto para continuar. Un intento incierto no se repite automáticamente.</p>
+        <p className="text-sm">{progress.pendingCount} sin intentar · {progress.quarantinedIds.length} intentos aislados para revisión · {progress.blockedIds.length} por confirmar.</p>
+        {progress.quarantinedIds.length>0?<details><summary className="cursor-pointer text-sm font-medium">Evidencias pendientes de revisión</summary><div className="mt-2 space-y-1">{entries.filter(e=>progress.quarantinedIds.includes(e.id)).map(e=><p key={e.id} className="text-sm">{e.sent_date} · evidencia #{e.message_id} · intento sin recibo; no se repite</p>)}</div></details>:null}
+        <div className="flex flex-wrap gap-2"><Button type="button" disabled={busy||progress.blocked||progress.pendingCount===0} onClick={()=>void run()}>{busy?'Procesando…':'Reprocesar pendientes'}</Button><Button type="button" variant="outline" disabled={busy} onClick={()=>void refresh()}>Actualizar estado</Button>{busy?<Button type="button" variant="outline" onClick={()=>{stop.current=true}}>Detener después de esta foto</Button>:null}</div>
+        <p className="text-xs text-muted-foreground">Se realiza una lectura de IA por original pendiente. Mantén abierta la página; puedes volver a cargar el mismo manifiesto para continuar. Los intentos inciertos no se repiten; tras cinco minutos se aíslan para continuar con los demás originales.</p>
         {progress.last?<p className="text-sm">Última foto: desajustes de columnas {progress.last.before.widthErrors} → {progress.last.after.widthErrors}; filas con fórmulas erróneas {progress.last.before.formulaRows} → {progress.last.after.formulaRows}. No equivale a validación de las cifras.</p>:null}
         {progress.completedIds.length>0?<details><summary className="cursor-pointer text-sm font-medium">Comparaciones disponibles ({progress.completedIds.length})</summary><div className="mt-2 max-h-48 space-y-1 overflow-y-auto">{entries.filter(e=>progress.completedIds.includes(e.id)).map(e=><a key={e.id} className="block text-sm underline underline-offset-2" href={api+'?receipt='+e.id}>{e.sent_date} · evidencia #{e.message_id} · descargar comparación</a>)}</div></details>:null}
       </div>:null}

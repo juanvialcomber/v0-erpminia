@@ -7,6 +7,7 @@ export type ExtractionMetrics={rows:number;widthErrors:number;formulaRows:number
 export function reprocessDigest(entries:ManifestEntry[]):string;
 export function verifyReprocessManifest(raw:unknown,org:string):ManifestEntry[];
 export function isBaselineMatch(row:unknown,entry:ManifestEntry,org:string,groupId:string):boolean;
-export function reprocessProgress(entries:ManifestEntry[],receipts:string[],locks:string[]):{total:number;completed:number;completedIds:string[];blocked:boolean;blockedIds:string[];next:ManifestEntry|null};
+export const REPROCESS_LOCK_GRACE_MS:number;
+export function reprocessProgress(entries:ManifestEntry[],receipts:string[],locks:string[],lockCreatedAt?:Record<string,string>,nowMs?:number):{total:number;completed:number;completedIds:string[];pendingCount:number;quarantinedIds:string[];blocked:boolean;blockedIds:string[];next:ManifestEntry|null};
 export function extractionMetrics(x:unknown):ExtractionMetrics;
 export function compareExtractions(before:unknown,after:unknown):{before:ExtractionMetrics;after:ExtractionMetrics;tables:unknown[];publicationAllowed:false};
