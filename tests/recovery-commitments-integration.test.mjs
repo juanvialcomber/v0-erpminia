@@ -42,3 +42,14 @@ test('legacy task updates cannot bypass return evidence and the wallboard stays 
  assert.match(display,/Compromisos:/);
  assert.doesNotMatch(display,/Registrar decisión|Confirmar retorno<\/Button>/);
 });
+
+test('handoff preserves an overdue target and the old owner cannot overwrite after transfer',()=>{
+ const route=read('app/api/maintenance/recovery-commitments/route.ts');
+ const old=read('app/api/actions/commitments/route.ts');
+ const sql=read('supabase/migrations/20261211180000_motil_recovery_commitments.sql');
+ assert.match(route,/input\.dueDate!==current\.data\.due_date&&input\.dueDate<day/);
+ assert.match(route,/if\(input\.refreshRestriction\)/);
+ assert.match(old,/\.eq\('assignee_profile_id', current\.assignee_profile_id\)/);
+ assert.match(sql,/'restriction',OLD\.recovery_restriction,'area',OLD\.recovery_area/);
+ assert.match(sql,/NEW\.due_date IS DISTINCT FROM OLD\.due_date AND NEW\.due_date<local_day/);
+});

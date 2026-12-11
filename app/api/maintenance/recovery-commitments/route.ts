@@ -11,7 +11,7 @@ const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value=>Number.isFinite
 const note=z.string().trim().min(10).max(1000);
 const changeSchema=z.discriminatedUnion('action',[
   z.object({action:z.literal('create'),assetId:z.string().uuid(),assigneeId:z.string().uuid(),dueDate:date,note}).strict(),
-  z.object({action:z.literal('reschedule'),id:z.string().uuid(),revision:z.number().int().positive(),assigneeId:z.string().uuid(),dueDate:date,note}).strict(),
+  z.object({action:z.literal('reschedule'),id:z.string().uuid(),revision:z.number().int().positive(),assigneeId:z.string().uuid(),dueDate:date,note,refreshRestriction:z.boolean().optional()}).strict(),
   z.object({action:z.literal('confirm'),id:z.string().uuid(),revision:z.number().int().positive(),note}).strict(),
 ]);
 const areas=new Set(['Mantenimiento','Bodega','Compras']);
@@ -65,9 +65,18 @@ export async function POST(request:NextRequest){
     if(current.data.status==='done'||current.data.recovery_revision!==input.revision)return error('El compromiso está cerrado o cambió. Actualiza antes de continuar.',409);
     let update:Record<string,unknown>={updated_by_profile_id:context.userId,resolution_note:input.note};
     if(input.action==='reschedule'){
-      if(input.dueDate<day||input.dueDate===current.data.due_date&&input.assigneeId===current.data.assignee_profile_id)return error('Indica una nueva fecha no vencida o un nuevo responsable.',400);
-      if(!await validRecoveryAssignee(context,input.assigneeId,current.data.recovery_area))return error('Responsable no autorizado para el área.',403);
-      update={...update,due_date:input.dueDate,assignee_profile_id:input.assigneeId};
+      if(input.dueDate!==current.data.due_date&&input.dueDate<day)return error('Una nueva fecha no puede estar vencida.',400);
+      let area=current.data.recovery_area,restriction=current.data.recovery_restriction,orderId=current.data.recovery_work_order_id;
+      if(input.refreshRestriction){
+        const summary=await loadDailyReportSummary(context,day,null);
+        const focus=summary.recoveryFocus?.entries.find(row=>row.assetId===current.data!.recovery_asset_id);
+        if(summary.state!=='available'||!focus||focus.kind==='conflict'||!areas.has(focus.owner))return error('No hay una restricción actual conciliada para actualizar.',409);
+        area=focus.owner as RecoveryArea;restriction=focus.label;orderId=focus.orderId;
+      }
+      if(input.dueDate===current.data.due_date&&input.assigneeId===current.data.assignee_profile_id&&area===current.data.recovery_area&&restriction===current.data.recovery_restriction&&orderId===current.data.recovery_work_order_id)return error('No hay cambios que registrar.',400);
+      if(!await validRecoveryAssignee(context,input.assigneeId,area))return error('Responsable no autorizado para el área.',403);
+      update={...update,due_date:input.dueDate,assignee_profile_id:input.assigneeId,recovery_area:area,recovery_restriction:restriction,recovery_work_order_id:orderId,
+        domain:area==='Bodega'?'warehouse':area==='Compras'?'coordination':'maintenance'};
     }else{
       const evidence=await db.rpc('motil_recovery_observation_v1',{p_organization_id:org,p_asset_id:current.data.recovery_asset_id,p_day:day,p_state:'available'});
       if(evidence.error)return error('No se pudo consultar el reporte de retorno.',503);

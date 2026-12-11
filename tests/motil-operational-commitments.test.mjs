@@ -15,7 +15,7 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 const ORG = '33333333-3333-4333-8333-333333333333';
 const TASK = '44444444-4444-4444-8444-444444444444';
 
-function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskStatus = 'open', taskOrg = ORG } = {}) {
+function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskStatus = 'open', taskOrg = ORG, sourceReference = 'fixture:task', assigneeAtWrite = assignee } = {}) {
   const calls = [];
   const supabase = {
     from(table) {
@@ -29,10 +29,10 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
           calls.push({ table, filters: { ...this.filters }, payload: this.updatePayload });
           if (this.filters.organization_id !== taskOrg || this.filters.id !== TASK) return { data: null, error: null };
           if (this.updatePayload) {
-            if (this.filters.status !== taskStatus) return { data: null, error: null };
+            if (this.filters.status !== taskStatus || this.filters.assignee_profile_id !== assigneeAtWrite) return { data: null, error: null };
             return { data: { id: TASK, status: this.updatePayload.status }, error: null };
           }
-          return { data: { id: TASK, assignee_profile_id: assignee, status: taskStatus }, error: null };
+          return { data: { id: TASK, assignee_profile_id: assignee, status: taskStatus, source_reference: sourceReference }, error: null };
         },
       };
       return query;
@@ -129,4 +129,12 @@ test('service role can audit changes but cannot delete commitments or modify pri
   const immutable = readFileSync(resolve(process.cwd(), 'supabase/migrations/20261122170000_motil_commitment_audit_immutability.sql'), 'utf8');
   assert.match(immutable, /REVOKE DELETE, TRUNCATE ON public\.motil_operational_commitments FROM service_role/);
   assert.match(immutable, /REVOKE UPDATE, DELETE, TRUNCATE ON public\.motil_operational_commitment_events FROM service_role/);
+});
+
+test('a reassigned owner cannot overwrite a commitment and the generic route cannot close a recovery',async()=>{
+ const moved=routeHarness({assigneeAtWrite:OTHER});
+ assert.equal((await moved.PATCH(moved.request('in_progress'))).status,409);
+ const recovery=routeHarness({role:'admin',sourceReference:'recovery:asset:source'});
+ assert.equal((await recovery.PATCH(recovery.request('done','Trabajo finalizado según revisión'))).status,409);
+ assert.equal(recovery.calls.filter(call=>call.payload!==null).length,0);
 });

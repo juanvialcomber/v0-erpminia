@@ -84,6 +84,7 @@ BEGIN
  IF NEW.recovery_source_row_id IS NULL OR NEW.due_date IS NULL OR
    NEW.recovery_restriction IS NULL OR length(btrim(NEW.recovery_restriction)) NOT BETWEEN 3 AND 160 OR
    NEW.recovery_area IS NULL OR NEW.recovery_area NOT IN ('Mantenimiento','Bodega','Compras') OR
+   NEW.domain IS DISTINCT FROM CASE NEW.recovery_area WHEN 'Bodega' THEN 'warehouse' WHEN 'Compras' THEN 'coordination' ELSE 'maintenance' END OR
    NEW.source_reference IS DISTINCT FROM ('recovery:'||NEW.recovery_asset_id::text||':'||NEW.recovery_source_row_id::text) THEN
    RAISE EXCEPTION 'Incomplete recovery commitment' USING ERRCODE='22023';
  END IF;
@@ -105,12 +106,13 @@ BEGIN
    NEW.recovery_reschedules:=0;
  ELSE
    IF OLD.recovery_asset_id IS NULL OR OLD.status='done' OR
-     ROW(NEW.organization_id,NEW.recovery_asset_id,NEW.recovery_source_row_id,NEW.recovery_started_on,NEW.recovery_original_due_date,NEW.recovery_work_order_id,NEW.recovery_restriction,NEW.recovery_area,NEW.source_reference,NEW.created_by_profile_id,NEW.created_at)
-       IS DISTINCT FROM ROW(OLD.organization_id,OLD.recovery_asset_id,OLD.recovery_source_row_id,OLD.recovery_started_on,OLD.recovery_original_due_date,OLD.recovery_work_order_id,OLD.recovery_restriction,OLD.recovery_area,OLD.source_reference,OLD.created_by_profile_id,OLD.created_at) THEN
+     ROW(NEW.organization_id,NEW.recovery_asset_id,NEW.recovery_source_row_id,NEW.recovery_started_on,NEW.recovery_original_due_date,NEW.source_reference,NEW.created_by_profile_id,NEW.created_at)
+       IS DISTINCT FROM ROW(OLD.organization_id,OLD.recovery_asset_id,OLD.recovery_source_row_id,OLD.recovery_started_on,OLD.recovery_original_due_date,OLD.source_reference,OLD.created_by_profile_id,OLD.created_at) THEN
      RAISE EXCEPTION 'Recovery basis and completed receipts cannot be overwritten' USING ERRCODE='40001';
    END IF;
-   changed_schedule:=NEW.due_date IS DISTINCT FROM OLD.due_date OR NEW.assignee_profile_id IS DISTINCT FROM OLD.assignee_profile_id;
-   IF changed_schedule AND (NEW.status='done' OR NEW.due_date<local_day OR length(btrim(COALESCE(NEW.resolution_note,'')))<10) THEN
+   changed_schedule:=ROW(NEW.due_date,NEW.assignee_profile_id,NEW.recovery_work_order_id,NEW.recovery_restriction,NEW.recovery_area)
+     IS DISTINCT FROM ROW(OLD.due_date,OLD.assignee_profile_id,OLD.recovery_work_order_id,OLD.recovery_restriction,OLD.recovery_area);
+   IF changed_schedule AND (NEW.status='done' OR (NEW.due_date IS DISTINCT FROM OLD.due_date AND NEW.due_date<local_day) OR length(btrim(COALESCE(NEW.resolution_note,'')))<10) THEN
      RAISE EXCEPTION 'Reprogramming requires a future/current date and human reason' USING ERRCODE='22023';
    END IF;
    NEW.recovery_revision:=OLD.recovery_revision+1;
@@ -153,11 +155,13 @@ BEGIN
  IF NEW.recovery_asset_id IS NOT NULL THEN
    after_snapshot:=jsonb_build_object('asset_id',NEW.recovery_asset_id,'work_order_id',NEW.recovery_work_order_id,
      'source_row_id',NEW.recovery_source_row_id,'assignee_profile_id',NEW.assignee_profile_id,'due_date',NEW.due_date,
+     'restriction',NEW.recovery_restriction,'area',NEW.recovery_area,
      'original_due_date',NEW.recovery_original_due_date,'revision',NEW.recovery_revision,'reschedules',NEW.recovery_reschedules,
      'return_row_id',NEW.recovery_return_row_id,'return_on',NEW.recovery_return_on,'confirmed_at',NEW.recovery_confirmed_at);
    IF TG_OP='UPDATE' THEN
      before_snapshot:=jsonb_build_object('asset_id',OLD.recovery_asset_id,'work_order_id',OLD.recovery_work_order_id,
        'source_row_id',OLD.recovery_source_row_id,'assignee_profile_id',OLD.assignee_profile_id,'due_date',OLD.due_date,
+       'restriction',OLD.recovery_restriction,'area',OLD.recovery_area,
        'original_due_date',OLD.recovery_original_due_date,'revision',OLD.recovery_revision,'reschedules',OLD.recovery_reschedules,
        'return_row_id',OLD.recovery_return_row_id,'return_on',OLD.recovery_return_on,'confirmed_at',OLD.recovery_confirmed_at);
    END IF;

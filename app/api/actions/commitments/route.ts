@@ -121,6 +121,7 @@ export async function PATCH(request: NextRequest) {
     .eq('organization_id', ctx.organizationId)
     .eq('id', id)
     .eq('status', current.status)
+    .eq('assignee_profile_id', current.assignee_profile_id)
     .select('id, status, updated_at')
     .maybeSingle();
 
