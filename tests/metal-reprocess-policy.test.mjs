@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {reprocessDigest,verifyReprocessManifest,isBaselineMatch,reprocessProgress,compareExtractions,REPROCESS_ORG} from '../lib/production/metal-reprocess-policy.mjs';
+import {reprocessDigest,verifyReprocessManifest,isBaselineMatch,reprocessProgress,compareExtractions,REPROCESS_ORG,REPROCESS_LOCK_GRACE_MS} from '../lib/production/metal-reprocess-policy.mjs';
 const entry={id:'00000000-0000-0000-0000-000000000001',message_id:1,sha256:'a'.repeat(64),size_bytes:100,scan_schema_version:1,scanned_at:'2026-12-01T00:00:00Z',sent_date:'2026-11-30'};
 const b={...entry,id:'00000000-0000-0000-0000-000000000002',message_id:2};
 test('manifest fingerprint is independent of ordering; unknown scope and cohort fail closed',()=>{
@@ -21,6 +21,24 @@ test('completed files are never repeated, in-flight attempts block and unknown r
  assert.equal(reprocessProgress([entry,b],[],[entry.id]).blocked,true);
  assert.throws(()=>reprocessProgress([entry,b],[entry.id],[]));
  assert.throws(()=>reprocessProgress([entry,b],[],['unknown']));
+});
+test('stale locks isolate only that original, keep receipts, and never retry attempted files',()=>{
+ const now=Date.parse('2026-12-11T01:30:00Z');
+ const c={...entry,id:'00000000-0000-0000-0000-000000000003',message_id:3};
+ const when=new Date(now-REPROCESS_LOCK_GRACE_MS).toISOString();
+ const state=reprocessProgress([entry,b,c],[entry.id],[entry.id,b.id],{[b.id]:when},now);
+ assert.equal(state.completed,1);assert.equal(state.pendingCount,1);assert.deepEqual(state.quarantinedIds,[b.id]);assert.equal(state.blocked,false);assert.equal(state.next.id,c.id);
+ const final=reprocessProgress([entry,b,c],[entry.id,c.id],[entry.id,b.id,c.id],{[b.id]:when},now);
+ assert.equal(final.completed,2);assert.equal(final.pendingCount,0);assert.deepEqual(final.quarantinedIds,[b.id]);assert.equal(final.next,null);
+ const late=reprocessProgress([entry,b,c],[entry.id,b.id,c.id],[entry.id,b.id,c.id],{[b.id]:when},now);
+ assert.equal(late.completed,3);assert.deepEqual(late.quarantinedIds,[]);
+});
+test('fresh, future or undated locks still prevent concurrent paid requests',()=>{
+ const now=Date.parse('2026-12-11T01:30:00Z');
+ for(const timestamp of ['', 'invalid',new Date(now+1000).toISOString(),new Date(now-REPROCESS_LOCK_GRACE_MS+1).toISOString()]){
+   const s=reprocessProgress([entry,b],[],[entry.id],{[entry.id]:timestamp},now);
+   assert.equal(s.blocked,true);assert.equal(s.next,null);assert.equal(s.pendingCount,1);assert.deepEqual(s.quarantinedIds,[]);
+ }
 });
 test('changed layout is not a cell identity match; original and new readings stay candidates',()=>{
  const before={tables:[{headers:['Fecha','Turnos','Tratado'],rows:[['2026-11-30','A','B','100'],['','B','#DIV/0!']]}]};
