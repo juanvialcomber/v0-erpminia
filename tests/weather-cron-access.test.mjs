@@ -41,17 +41,35 @@ test('weather and La Patagua crons reach their handlers without a user session; 
   assert.equal((await proxy(request('/api/cron/patagua-reconcile/untrusted'))).status, 401);
 });
 
-test('La Patagua handler rejects absent and invalid cron tokens before opening the database', async () => {
+function pataguaGuardHarness(env) {
   const unexpectedIntake = () => { throw new Error('Unauthorized cron reached intake'); };
-  const { GET } = compile('app/api/cron/patagua-reconcile/route.ts', {
+  return compile('app/api/cron/patagua-reconcile/route.ts', {
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options.status }) } },
-    '@/lib/messages/greenapi': { greenDb: unexpectedIntake, GREEN_NO_STORE: {} },
-    '@/lib/messages/greenapi-history-sync': { syncGreenApiGroupHistory: unexpectedIntake },
+    '@/lib/messages/greenapi': { greenDb: unexpectedIntake, greenInstance: unexpectedIntake, GREEN_NO_STORE: {} },
+    '@/lib/messages/greenapi-history-sync': { publicHistoryState: unexpectedIntake },
+    '@/lib/messages/greenapi-group-scope': { isExcludedMotilWhatsappGroup: unexpectedIntake },
     '@/lib/production/minas-mail-intake': { minasMailConfig: unexpectedIntake, runMinasMailIntake: unexpectedIntake },
     '@/lib/maintenance/daily-maintenance-mail-stage': { runDailyMaintenanceMailStage: unexpectedIntake },
-  }, { process: { env: { CRON_SECRET: 'test-only-cron-secret-with-sufficient-length' } } });
+  }, { process: { env } }).GET;
+}
+
+test('La Patagua handler rejects absent and invalid cron tokens before opening the database', async () => {
+  const GET=pataguaGuardHarness({CRON_SECRET:'test-only-cron-secret-with-sufficient-length',VERCEL_ENV:'production'});
   assert.equal((await GET({ headers: new Headers() })).status, 401);
   assert.equal((await GET({ headers: new Headers({ Authorization: 'Bearer wrong' }) })).status, 401);
+});
+
+test('La Patagua valid cron token cannot run production intake in preview',async()=>{
+  const secret='test-only-cron-secret-with-sufficient-length';
+  const GET=pataguaGuardHarness({CRON_SECRET:secret,VERCEL_ENV:'preview'});
+  assert.equal((await GET({headers:new Headers({Authorization:'Bearer '+secret})})).status,403);
+});
+
+test('La Patagua missing or undersized configured cron secret fails closed',async()=>{
+  for(const configured of ['', 'short']){
+    const GET=pataguaGuardHarness({CRON_SECRET:configured,VERCEL_ENV:'production'});
+    assert.equal((await GET({headers:new Headers({Authorization:'Bearer '+configured})})).status,401);
+  }
 });
 
 function captureHarness({ providerStatus = 200, insertError = null } = {}) {
