@@ -9,6 +9,7 @@ import { unavailableReview } from '@/lib/maintenance/reported-availability-revie
 import { loadDailyReportSummary } from '@/lib/maintenance/daily-report-summary';
 import { projectDailyRecoveryFocus } from '@/lib/maintenance/daily-recovery-focus.mjs';
 import { resolveWorkshopHeadScope } from '@/lib/maintenance/workshop-site-scope';
+import { loadRecoveryCommitments } from '@/lib/maintenance/load-recovery-commitments';
 
 function textValue(value: unknown) {
   const valueText = String(value ?? '').trim();
@@ -95,6 +96,7 @@ export async function GET(request: NextRequest) {
 
   // Same source and recovery engine as Mi trabajo. Never add organization-wide
   // OT recovery details to the technician or unresolved workshop scope.
+  const commitmentsPromise=loadRecoveryCommitments(context,santiagoDay());
   const dailyRecoveryPromise=(async()=>{
     try{
       if(!context.role||context.role==='tecnico')return null;
@@ -818,6 +820,7 @@ export async function GET(request: NextRequest) {
       operationalCutoff,
       availabilityReview,
       dailyRecovery: await dailyRecoveryPromise,
+      recoveryCommitments: await commitmentsPromise,
       summary: {
         canonicalAssets: rows.length,
         activeAssets: currentRows.length,

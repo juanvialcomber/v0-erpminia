@@ -29,6 +29,7 @@ import { cn } from '@/lib/utils';
 import { AVAILABILITY_EXCEPTION_LABELS } from '@/lib/maintenance/reported-availability-review.mjs';
 import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
 import type { DailyRecoveryFocus } from '@/lib/maintenance/daily-recovery-focus.mjs';
+import type { RecoveryCommitmentPayload } from '@/lib/maintenance/recovery-commitments.mjs';
 
 class TowerRequestError extends Error {
   constructor(readonly status: number) {
@@ -406,6 +407,13 @@ function AnalysisSlide({ data }: { data: any }) {
 
 function StoppedSlide({ data }: { data: any }) {
   const daily:DailyRecoveryFocus|null|undefined=data?.dailyRecovery;
+  const commitments:RecoveryCommitmentPayload|undefined=data?.recoveryCommitments;
+  const committed=commitments?.state==='available'?commitments.items.filter(item=>item.status!=='done'):[];
+  const committedById=new Map(committed.map(item=>[item.recovery_asset_id,item]));
+  const commitmentLabel=(assetId:string)=>{
+    const item=committedById.get(assetId);
+    return item?' · '+(item.dueState==='overdue'?'Vencido ':'Compromiso ')+shortDate(item.due_date)+' · '+item.assigneeName:'';
+  };
   const hasDaily=daily?.state==='available';
   const dailyEntries=hasDaily?daily.entries:[];
   const dailyIds=new Set(dailyEntries.map(item=>item.assetId));
@@ -425,7 +433,7 @@ function StoppedSlide({ data }: { data: any }) {
       item.label+' · '+item.owner+' · '+item.nextAction+
         ((item.activityReviewOrders??0)>0?' · '+item.activityReviewOrders+' OT sin nuevo registro ≥48 h':'')+
         ((item.reservationOrders??0)>0?' · '+item.reservationOrders+' OT con reserva por entregar':'')+
-        ((item.overduePurchases??0)>0?' · '+item.overduePurchases+' compras atrasadas':''),
+        ((item.overduePurchases??0)>0?' · '+item.overduePurchases+' compras atrasadas':'')+commitmentLabel(item.assetId),
     ]),
     ...otherRows.map((row:any)=>[
       row.assetName,row.site,row.canonicalStatus || 'Sin confirmación registrada',
@@ -460,6 +468,12 @@ function StoppedSlide({ data }: { data: any }) {
         {outcomes.length>0?<p className="break-words">{outcomes.slice(0,4).map(item=>item.name+' · '+(item.state==='available_validated'?'Reporte validado':item.state==='available_review'?'Por validar':item.state==='no_update'?'Sin reporte de hoy':'Por conciliar')).join(' | ')}{outcomes.length>4?' · '+(outcomes.length-4)+' más':''}</p>:null}
       </div>:null}
       {history?.state==='unavailable'?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Seguimiento histórico no comprobado.</p>:null}
+      {commitments?.state==='available'?<div className="space-y-1 px-2 text-sm text-[var(--tower-ink-muted)]">
+        <p className="font-medium">Compromisos: {number(commitments.metrics.open,0)} abiertos · {number(commitments.metrics.overdue,0)} vencidos · {number(commitments.metrics.confirmed,0)} retornos confirmados.</p>
+        <p>Fecha original: {commitments.metrics.original?.due?commitments.metrics.original.onTime+'/'+commitments.metrics.original.due:'Sin base'} a tiempo · fecha vigente: {commitments.metrics.current?.due?commitments.metrics.current.onTime+'/'+commitments.metrics.current.due:'Sin base'} · {number(commitments.metrics.reprogrammed,0)} reprogramados.</p>
+        {committed.filter(item=>!dailyIds.has(item.recovery_asset_id)).length>0?<p className="break-words">Otros compromisos activos: {committed.filter(item=>!dailyIds.has(item.recovery_asset_id)).slice(0,4).map(item=>item.assetName+' · '+shortDate(item.due_date)+' · '+item.assigneeName).join(' | ')}</p>:null}
+      </div>:null}
+      {commitments?.state==='unavailable'?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Compromisos no comprobados.</p>:null}
       <Panel title="Recuperación de equipos" subtitle="Estado confirmado, última señal y próxima revisión por área">
         {rows.length === 0?<div className="flex min-h-40 flex-col items-center justify-center rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] p-6 text-center" role="status">
           {hasDaily&&daily.reported===0&&data?.summary?.stoppedAssets === 0?<><CheckCircle2 className="h-9 w-9 text-emerald-600 dark:text-emerald-300" aria-hidden="true"/><p className="text-xl font-semibold text-[var(--tower-ink)]">Sin detenciones vigentes reportadas en las fuentes consultadas</p></>:<><p className="text-xl font-semibold text-[var(--tower-ink)]">Sin datos suficientes</p><p className="mt-2 text-sm text-[var(--tower-ink-muted)]">No hay evidencia suficiente para confirmar el estado de detenciones.</p></>}

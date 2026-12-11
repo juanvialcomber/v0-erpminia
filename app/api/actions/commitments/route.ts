@@ -83,7 +83,7 @@ export async function PATCH(request: NextRequest) {
 
   const { data: current, error: readError } = await ctx.supabase
     .from('motil_operational_commitments')
-    .select('id, assignee_profile_id, status')
+    .select('id, assignee_profile_id, status, source_reference')
     .eq('organization_id', ctx.organizationId)
     .eq('id', id)
     .maybeSingle();
@@ -94,6 +94,9 @@ export async function PATCH(request: NextRequest) {
   const isAdmin = ctx.role === 'superadmin' || ctx.role === 'admin';
   if (!isAdmin && current.assignee_profile_id !== ctx.userId) {
     return NextResponse.json({ error: 'No autorizado para actualizar este compromiso' }, { status: 403 });
+  }
+  if (current.source_reference?.startsWith('recovery:') && (status === 'done' || status === 'open' || current.status === 'done')) {
+    return NextResponse.json({ error: 'El retorno debe confirmarse desde Recuperación de equipos con reporte validado.' }, { status: 409 });
   }
   if (current.status === 'done' && !isAdmin) {
     return NextResponse.json({ error: 'Un compromiso cerrado requiere revisión del administrador para reabrir' }, { status: 409 });

@@ -8,6 +8,7 @@ import type { WhatsappActivityMode, WhatsappActivityFeed } from '@/lib/messages/
 import type { DailyReportSummary } from '@/lib/maintenance/daily-report-summary';
 import type { DailyRecoveryOrder, DailyEquipmentRecovery } from '@/lib/maintenance/daily-equipment-recovery';
 import type { RecentRecoveryEntry } from '@/lib/maintenance/recovery-followup.mjs';
+import { RecoveryCommitments } from '@/components/maintenance/recovery-commitments';
 
 type Payload=WhatsappActivityFeed & {sourceLimitReached?:boolean;scopeLimited?:boolean;canViewEvidence?:boolean;mailSummary?:DailyReportSummary|null};
 const titles:Record<WhatsappActivityMode,string>={
@@ -160,10 +161,12 @@ export function WhatsappOperationalUpdates({mode='overview',variant='area'}:{mod
               <p className="text-xs text-muted-foreground">{count(category.observations)} bloques informados · {count(category.pending)} pendientes · {count(category.planned)} planificados · {count(category.reportedDone)} declarados realizados · {count(category.unclear)} por corroborar</p>
             </div>)}</div>
           </>:null}
+          {mode==='maintenance'?<RecoveryCommitments focus={focus}/>:null}
           {mode==='maintenance'&&availableMail?<Link prefetch={false} href="/dashboard/mantenimiento/disponibilidad" className="text-sm underline underline-offset-2">Consultar disponibilidad</Link>:null}
           {!recoveryOnly&&data.canViewEvidence?<p><Link prefetch={false} href="/dashboard/admin/whatsapp" className="text-sm underline underline-offset-2">Ver respaldo de mensajería</Link></p>:null}
         </div>
       </details>
     </div>:null}
+    {mode==='maintenance'&&(error||!summary)&&!isLoading?<RecoveryCommitments/>:null}
   </section>;
 }

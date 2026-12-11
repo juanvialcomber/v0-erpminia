@@ -49,6 +49,12 @@ const taskRoutes: Record<string, string> = {
 };
 
 function taskModuleHref(item: Commitment): string {
+  if(item.source_reference.startsWith('recovery:')){
+    if(item.domain==='warehouse')return '/dashboard/bodega/materiales-mantenimiento';
+    if(item.domain==='coordination')return '/dashboard/compras';
+    const asset=item.source_reference.split(':')[1];
+    return '/dashboard/mantenimiento/equipos/'+encodeURIComponent(asset)+'/ficha';
+  }
   const action = item.source_reference.split(':').pop() || '';
   return taskRoutes[action] ||
     (item.domain === 'maintenance'
@@ -161,11 +167,11 @@ export function MotilCommitments() {
                         className="h-9 min-w-44 flex-1 rounded-md border bg-background px-3 text-sm"
                       />
                       {item.status !== 'in_progress' && <Button size="sm" variant="outline" disabled={saving === item.id} onClick={() => void change(item, 'in_progress')}>Iniciar</Button>}
-                      <Button size="sm" disabled={saving === item.id || (notes[item.id] || '').trim().length < 8} onClick={() => void change(item, 'done')}>Terminar</Button>
+                      {!item.source_reference.startsWith('recovery:')?<Button size="sm" disabled={saving === item.id || (notes[item.id] || '').trim().length < 8} onClick={() => void change(item, 'done')}>Terminar</Button>:<p className="text-xs text-muted-foreground">El retorno requiere confirmación en Mantenimiento.</p>}
                       <Button size="sm" variant="outline" disabled={saving === item.id || (notes[item.id] || '').trim().length < 8} onClick={() => void change(item, 'blocked')}>Bloquear</Button>
                     </div>
                   )}
-                  {item.can_update && item.status === 'done' && data?.can_view_team && (
+                  {item.can_update && item.status === 'done' && data?.can_view_team && !item.source_reference.startsWith('recovery:') && (
                     <Button size="sm" variant="outline" disabled={saving === item.id} onClick={() => void change(item, 'open')}>Reabrir para revisión</Button>
                   )}
                 </div>
