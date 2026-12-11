@@ -4,7 +4,8 @@ export const maxDuration = 60;
 import { NextRequest, NextResponse } from 'next/server';
 import { greenDb, GREEN_NO_STORE } from '@/lib/messages/greenapi';
 import { syncGreenApiGroupHistory } from '@/lib/messages/greenapi-history-sync';
-import { runMinasMailIntake } from '@/lib/production/minas-mail-intake';
+import { minasMailConfig, runMinasMailIntake } from '@/lib/production/minas-mail-intake';
+import { runDailyMaintenanceMailStage } from '@/lib/maintenance/daily-maintenance-mail-stage';
 
 // Existing twice-daily reconciliation: Gmail prepares source evidence only.
 // Operational promotion remains behind the existing authenticated importer.
@@ -19,10 +20,13 @@ export async function GET(request: NextRequest) {
   }).format(new Date()));
   const db = greenDb();
   const intake = await runMinasMailIntake(db);
+  const config = minasMailConfig();
+  const maintenance = await runDailyMaintenanceMailStage(db, config?.org ?? null);
+  console.info('[patagua-reconcile] mail intake', { status: intake.status, discovered: intake.discovered, accounted: intake.accounted, remaining: intake.remaining, errors: intake.errors, maintenance });
   if (chileHour !== 8 && chileHour !== 20) {
-    const complete = intake.status === 'checked' || intake.status === 'review_required';
-    return NextResponse.json({ ok: complete, mode: 'mail_only', minas_mail_intake: intake },
-      { status: complete ? 200 : intake.status === 'backlog' ? 202 : 503, headers: GREEN_NO_STORE });
+    const complete = (intake.status === 'checked' || intake.status === 'review_required') && maintenance.status === 'checked';
+    return NextResponse.json({ ok: complete, mode: 'mail_only', minas_mail_intake: intake, maintenance },
+      { status: complete ? 200 : (intake.status === 'backlog' || maintenance.status === 'backlog') && maintenance.status !== 'partial' ? 202 : 503, headers: GREEN_NO_STORE });
   }
   const [email, whatsapp, attachments] = await Promise.all([
     db.from('motil_email_source_manifest').select('email_sent_at,ingest_state,download_state')
@@ -55,20 +59,21 @@ export async function GET(request: NextRequest) {
   const whatsappLagHours = ageHours(latestWhatsapp);
   const staleEmail = emailLagHours === null || emailLagHours > 36;
   const staleWhatsapp = whatsappLagHours === null || whatsappLagHours > 36;
-  const mailChecked = intake.status === 'checked' || intake.status === 'review_required';
+  const mailChecked = (intake.status === 'checked' || intake.status === 'review_required') && maintenance.status === 'checked';
   const ok = !staleEmail && !staleWhatsapp && !recoveryError && recovery?.failures === 0 && mailChecked;
   const result = {
     ok, checked_at: new Date(now).toISOString(),
     email: { latest_source_at: latestEmail, lag_hours: emailLagHours,
       status: staleEmail ? 'stale_manifest_requires_gmail_backfill' : 'fresh_manifest' },
     minas_mail_intake: intake,
+    maintenance,
     whatsapp: { latest_event_at: latestWhatsapp, lag_hours: whatsappLagHours,
       status: staleWhatsapp ? 'stale' : 'fresh', recovery },
     attachments: { unavailable_or_unsupported: attachments.count ?? null },
     recovery_error: recoveryError,
     note: 'This reconciles freshness, prepares verified Minas Gmail originals and recovers WhatsApp history; it does not promote canonical operational records.',
   };
-  const progressing = intake.status === 'backlog' && !staleWhatsapp && !recoveryError && recovery?.failures === 0;
+  const progressing = (intake.status === 'backlog' || maintenance.status === 'backlog') && maintenance.status !== 'partial' && !staleWhatsapp && !recoveryError && recovery?.failures === 0;
   if (!ok && !progressing) console.error('[patagua-reconcile] degraded', JSON.stringify(result));
   return NextResponse.json(result, { status: ok ? 200 : progressing ? 202 : 503, headers: GREEN_NO_STORE });
 }
