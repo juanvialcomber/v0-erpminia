@@ -99,8 +99,9 @@ test('Patagua mail discovery is broad, bounded, and separate from official promo
   assert.match(worker,/plan\.queue\.slice\(0,CATALOG_BATCH\)/);
   assert.match(worker,/mail_catalog_state:incomplete\?'pending':'complete'/);
   const cron=readFileSync('app/api/cron/patagua-reconcile/route.ts','utf8');
-  assert.match(cron,/mode: 'mail_only'/);
-  assert.match(cron,/chileHour !== 8 && chileHour !== 20/);
+  assert.match(cron,/mode:'hourly_reconciliation'/);
+  assert.match(cron,/history_checked_at/);
+  assert.match(cron,/motil_whatsapp_excel_report_links_v1/);
   const schedule=JSON.parse(readFileSync('vercel.json','utf8')).crons.find(row=>row.path==='/api/cron/patagua-reconcile');
   assert.equal(schedule.schedule,'0 * * * *');
 });
