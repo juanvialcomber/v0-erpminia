@@ -1,3 +1,4 @@
+import type { MinasGanttTask } from '../gerencia/minas-gantt-types';
 export type MiningPlanningRole = 'mining_planning_lead' | 'mining_planning_support';
 type Metric = {amount:number;unit:string};
 type PlanPace = {monthProgress?:number|null;remaining?:number|null;projection?:{amount:number;unit:string;elapsedDays:number;totalDays:number}|null;closureCoverage?:{through:string|null;days:number;expectedDays:number|null}};
@@ -11,6 +12,7 @@ export type DailyClosureData = {
     rows?:Array<{key:string;actual:Metric|null;expected:Metric|null;gap:number|null;compliance:number|null}&PlanPace>};
   receivedProgram?:{state:ProgramState;code:string|null;source:string|null;start:string|null;end:string|null};
   planConflict?:boolean;
+  ganttTasks?: MinasGanttTask[] | null;
   restrictions?:{asOf:string;mines:Array<{key:string;name:string;signals:Array<{key:string;state:string}>}>}|null;
 };
 export type MiningPlanningLink={label:string;href:string;detail:string};

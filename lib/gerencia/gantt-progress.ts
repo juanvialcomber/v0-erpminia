@@ -351,6 +351,8 @@ export const ganttUnits: GanttUnit[] = [
   },
 ];
 
+export const minasGanttItems = ganttUnits.find(unit => unit.key === 'minas')?.workItems ?? [];
+
 export function unitProgress(unit: GanttUnit): number | null {
   if (!unit.reviewedAt) return null;
   return unit.gates.filter((gate) => gate.state === 'verified').length * 20;

@@ -70,6 +70,17 @@ export function MiningPlanningHome({role,access}:{role:MiningPlanningRole;access
       </section>
     </>}
 
+    {model && daily.data?.ganttTasks ? <section className="space-y-3" aria-label="Hitos de Minas">
+      <h2 className="text-lg font-semibold">Hitos de Minas</h2>
+      {daily.data.ganttTasks.length ? <ul className="divide-y rounded-lg border bg-card">{daily.data.ganttTasks.map(item => <li key={item.key} className="px-4 py-3">
+        <p className="text-sm font-medium">{item.title}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {item.group ? item.group + ' · ' : ''}{dateLabel(item.dueOn)} · {item.status === 'blocked' ? 'Bloqueado'
+            : item.status === 'changes_requested' ? 'Correcciones solicitadas' : 'Pendiente'}{item.overdue ? ' · vencido' : ''}
+        </p>
+      </li>)}</ul> : <p className="text-sm text-muted-foreground">Tus hitos visibles están cerrados.</p>}
+    </section> : null}
+
     <section className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-lg font-semibold">Tareas del cargo</h2><Link href="/dashboard/acciones" prefetch={false} className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"><Inbox className="size-4" aria-hidden="true"/>Abrir tareas</Link></div>
       {inbox.isLoading?<StatePanel tone="loading" title="Consultando tus tareas"/>:!inboxReady?<p className="text-sm text-muted-foreground">No se pudo acreditar la cobertura de la bandeja para tu cargo.</p>:tasks.length?<div className="divide-y rounded-lg border">{tasks.map(task=><div key={task.task_key} className="px-4 py-3"><p className="text-sm font-medium">{task.title}</p><p className="mt-1 text-xs text-muted-foreground">{task.role_action||task.evidence_summary||'Consulta los antecedentes en tu bandeja.'}</p></div>)}</div>:<p className="text-sm text-muted-foreground">No hay tareas registradas para este alcance. Esto no acredita cumplimiento del programa.</p>}
