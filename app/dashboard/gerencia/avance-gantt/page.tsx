@@ -11,7 +11,6 @@ import { useAuth } from '@/hooks/use-auth';
 import Link from 'next/link';
 import type { GanttLiveEvidence } from '@/lib/gerencia/gantt-live-evidence';
 import type { MinasGanttReview } from '@/lib/gerencia/minas-gantt-types';
-import { MinasGanttPlanVsReal } from '@/components/production/minas-gantt-plan-vs-real';
 import { currentPhase, ganttUnits, overallProgress, unitProgress, type GanttUnit } from '@/lib/gerencia/gantt-progress';
 
 type GanttAssignee = { fullName: string; roleKey: string };
@@ -223,6 +222,9 @@ export default function GanttProgressPage() {
             const verified = unit.gates.filter((gate) => gate.state === 'verified').length;
             const blocked = unit.gates.some((gate) => gate.state === 'blocked');
             const latest = latestByUnit.get(unit.key);
+            const closedMilestones = unit.workItems?.filter(item =>
+              milestoneReviews?.find(review => review.work_item_key === item.key)?.decision === 'accepted',
+            ).length;
             const canReview = reviewableUnitKeys.includes(unit.key);
             return <article key={unit.key} className="space-y-4 px-5 py-5">
               <div className="grid gap-4 lg:grid-cols-[220px_1fr_100px] lg:items-center">
@@ -233,13 +235,11 @@ export default function GanttProgressPage() {
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{unit.gates.map((gate) => <details key={gate.key} className="rounded-md border bg-muted/10 px-3 py-2"><summary className="cursor-pointer text-xs font-medium">{gate.label}<span className="ml-2 text-[10px] text-muted-foreground">{stateLabel(gate.state)}</span></summary><p className="mt-2 text-xs text-muted-foreground">{gate.evidence || 'Sin evidencia registrada todavía.'}</p></details>)}</div>
               <div className="grid gap-3 rounded-md bg-muted/25 px-4 py-3 text-sm md:grid-cols-2"><div><p className="text-xs font-medium text-muted-foreground">Siguiente paso</p><p className="mt-1">{unit.nextDelivery}</p></div><div><p className="text-xs font-medium text-muted-foreground">Qué lo detiene</p><p className="mt-1">{unit.blocker || 'Sin bloqueo registrado.'}</p></div></div>
               <OperationalEvidence unitKey={unit.key} evidence={operationalEvidence} />
-              {unit.key === 'minas' && operationalEvidence?.minas && user.id
-                ? <MinasGanttPlanVsReal day={operationalEvidence.day} userId={user.id}
-                    sourceCutoff={operationalEvidence.minas.statistics.state === 'available' ? operationalEvidence.minas.statistics.end : null} /> : null}
                 {unit.workItems?.length ? (
                   <section className="space-y-3" aria-label={`Tareas de ${unit.name}`}>
                     <div>
-                      <h4 className="font-semibold">Hitos de Minas</h4>
+                      <h4 className="font-semibold">Hitos de desarrollo de Minas</h4>
+                      {milestoneReviews !== null ? <p className="text-sm font-medium">{closedMilestones} de {unit.workItems.length} hitos cerrados con respaldo</p> : null}
                       <p className="mt-1 text-xs text-muted-foreground">{unit.workPlanNote}</p>
                       {milestoneReviews === null ? <p className="mt-1 text-sm text-muted-foreground">Historial de hitos no disponible.</p> : null}
                       {formSuccess ? <p role="status" className="mt-1 text-sm text-emerald-700">{formSuccess}</p> : null}
@@ -270,6 +270,7 @@ export default function GanttProgressPage() {
                           <p className="mt-1 pl-5 text-xs text-muted-foreground"><span className="font-medium">Apoyan:</span> {item.contributors.join(' · ')}</p>
                           <p className="mt-1 pl-5 text-xs text-muted-foreground"><span className="font-medium">Usuarios activos vinculados:</span> {!canViewRoster ? 'La lista de usuarios no está disponible para tu cargo.' : rosterError ? 'No se pudo cargar la lista ahora.' : !roster ? 'Cargando usuarios…' : names.length ? names.join(' · ') : 'No hay usuarios asignados a estos cargos.'}</p>
                           <p className="mt-2 border-t pt-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">Aceptación:</span> {item.acceptance}</p>
+                          {item.delivery ? <a className="mt-2 inline-block text-xs font-medium text-primary underline underline-offset-4" href={item.delivery.href}>{item.delivery.label}</a> : null}
                           {history.length ? <details className="mt-2 text-xs">
                             <summary className="cursor-pointer">Últimas revisiones · {current.reviewer_name}</summary>
                             <ul className="mt-2 space-y-2">{history.map(review => <li key={review.id}>

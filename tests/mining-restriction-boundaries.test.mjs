@@ -14,8 +14,8 @@ test('restriction reads retain module boundaries, tenant filters, bounded source
  assert.match(loader,/group\.length===1&&group\[0\]\.reconciliation_status==='matched'/);
  assert.match(loader,/sectorById\.has\(row\.canonical_mine_sector_id\)/);
  assert.doesNotMatch(loader,/\.(?:insert|update|upsert|delete|rpc)\(/);
- assert.match(route,/const planningScope\s*=\s*role\s*&&\s*access\.user\?\.id\s*===\s*context\.userId\s*&&\s*access\.organizationId\s*===\s*context\.organizationId/);
- assert.match(route,/planningScope\s*\?\s*await Promise\.all\(\[\s*readMiningRestrictions\(context,\s*matrix\.access[^\n]*\n\s*readMinasGanttTasks\(context,\s*role,\s*planDate\)/);
+ assert.match(route,/access\.user\?\.id===context\.userId&&access\.organizationId===context\.organizationId/);
+ assert.match(route,/readMiningRestrictions\(context,matrix\.access/);
 });
 test('forecast consumes a single extraction scenario, not transport-day prorating',()=>{
  const panel=read('components/production/production-forecast-panel.tsx');

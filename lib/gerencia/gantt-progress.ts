@@ -19,6 +19,7 @@ export type GanttWorkItem = {
   contributors: string[];
   assigneeRoleKeys: string[];
   acceptance: string;
+  delivery?: { href: string; label: string };
   state: 'pending' | 'blocked';
 };
 
@@ -104,7 +105,7 @@ export const ganttUnits: GanttUnit[] = [
       qa: 'Falta revisar en producción los datos reales junto a los responsables.',
       acceptance: 'Falta el visto bueno de las jefaturas de Mina e Ingeniería y Planificación.',
     }),
-    workPlanNote: 'Tareas del 30 de noviembre al 11 de diciembre. Antes de medir avances, hay que confirmar responsables, plan vigente y período de los datos. Sin respaldo, la tarea queda pendiente.',
+    workPlanNote: 'Seguimiento de entregas de MOTIL y de su validación por faena. Revisa el respaldo del desarrollo, la fecha comprometida y la decisión de cierre de cada hito.',
     workItems: [
       {
         key: 'minas-source-baseline', group: 'Planificación', title: 'Confirmar archivos y período de revisión',
@@ -114,18 +115,20 @@ export const ganttUnits: GanttUnit[] = [
         acceptance: 'Anotar el nombre del archivo, el período y la fecha del último dato. Si falta algo, dejarlo pendiente.', state: 'pending',
       },
       {
-        key: 'minas-plan-don-jaime', group: 'Don Jaime', title: 'Comparar plan y producción de Don Jaime',
+        key: 'minas-plan-don-jaime', group: 'Don Jaime', title: 'Validar el comparador de Don Jaime en MOTIL',
         startsOn: '2026-12-02', endsOn: '2026-12-04', owner: 'Jefatura de Ingeniería y Planificación de Minas',
         contributors: ['Asistencia de Ingeniería y Planificación Minas', 'Jefatura Mina Don Jaime'],
         assigneeRoleKeys: ['planning_lead', 'planning_assistant', 'mine_don_jaime'],
-        acceptance: 'Usar un plan vigente y datos del mismo período para Don Jaime. Anotar cualquier dato faltante.', state: 'pending',
+        acceptance: 'Verificar con la jefatura de Don Jaime el corte, la trazabilidad de las cifras y el aviso cuando falta un programa aprobado.', state: 'pending',
+        delivery: { href: 'https://github.com/juanvialcomber/v0-erpminia/pull/422', label: 'Comparador integrado en MOTIL' },
       },
       {
-        key: 'minas-plan-peumo', group: 'Peumo', title: 'Comparar plan y producción de Peumo',
+        key: 'minas-plan-peumo', group: 'Peumo', title: 'Validar el comparador de Peumo en MOTIL',
         startsOn: '2026-12-02', endsOn: '2026-12-04', owner: 'Jefatura de Ingeniería y Planificación de Minas',
         contributors: ['Asistencia de Ingeniería y Planificación Minas', 'Jefatura Mina Peumo'],
         assigneeRoleKeys: ['planning_lead', 'planning_assistant', 'mine_peumo'],
-        acceptance: 'Usar un plan vigente y datos del mismo período para Peumo. Anotar cualquier dato faltante.', state: 'pending',
+        acceptance: 'Verificar con la jefatura de Peumo el corte, la trazabilidad de las cifras y el aviso cuando falta un programa aprobado.', state: 'pending',
+        delivery: { href: 'https://github.com/juanvialcomber/v0-erpminia/pull/422', label: 'Comparador integrado en MOTIL' },
       },
       {
         key: 'minas-exceptions-don-jaime', group: 'Don Jaime', title: 'Revisar OT y equipos de Don Jaime',
@@ -168,6 +171,15 @@ export const ganttUnits: GanttUnit[] = [
         contributors: ['Jefatura de Taller Peumo'],
         assigneeRoleKeys: ['mine_peumo', 'workshop_peumo'],
         acceptance: 'Probar desde la sesión de cada persona y confirmar que sólo ve las tareas y datos de su faena.', state: 'pending',
+      },
+      {
+        key: 'minas-validacion-recuperacion', group: 'Mantenimiento', title: 'Validar el primer ciclo de recuperación en Equipo 360',
+        startsOn: '2026-12-11', endsOn: '2026-12-11', owner: 'Jefatura de Ingeniería y Planificación de Minas',
+        contributors: ['Jefatura de Mantenimiento', 'Responsable operacional de la faena'],
+        assigneeRoleKeys: ['planning_lead', 'planning_assistant'],
+        acceptance: 'Comprobar la migración en producción, la relación falla–OT y un retorno respaldado por un reporte posterior validado y confirmación operacional.',
+        state: 'pending',
+        delivery: { href: 'https://github.com/juanvialcomber/v0-erpminia/pull/448', label: 'Vinculación falla–OT integrada en Equipo 360' },
       },
       {
         key: 'minas-acceptance', group: 'Cierre', title: 'Cerrar revisión y acordar el siguiente paso',

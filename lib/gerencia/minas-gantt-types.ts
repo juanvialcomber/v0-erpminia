@@ -9,12 +9,3 @@ export type MinasGanttReview = {
   evidence_reference: string | null;
   created_at: string;
 };
-
-export type MinasGanttTask = {
-  key: string;
-  title: string;
-  group?: string;
-  dueOn: string;
-  status: 'pending' | 'blocked' | 'changes_requested';
-  overdue: boolean;
-};
