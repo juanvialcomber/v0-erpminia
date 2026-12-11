@@ -8,7 +8,7 @@ import { isExcludedMotilWhatsappGroup } from '@/lib/messages/greenapi-group-scop
 import { minasMailConfig, runMinasMailIntake } from '@/lib/production/minas-mail-intake';
 import { runDailyMaintenanceMailStage } from '@/lib/maintenance/daily-maintenance-mail-stage';
 
-// One hourly mail/reconciliation job. The existing 15-minute WhatsApp history
+// One 15-minute mail/reconciliation job. The existing 15-minute WhatsApp history
 // worker owns provider recovery; reuse its persisted checkpoints here.
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     db.from('motil_whatsapp_attachments').select('id',{count:'exact',head:true})
       .eq('organization_id',org).in('download_status',['unavailable','unsupported']).abortSignal(signal),
     db.rpc('motil_whatsapp_excel_report_links_v1',
-      {p_organization_id:org,p_asset_id:null},{count:'exact',head:true}).abortSignal(signal),
+      {p_organization_id:org},{count:'exact',head:true}).abortSignal(signal),
   ]);
   const now=Date.now();
   const ageHours = (date: string | null) => date ? Math.round((now - Date.parse(date)) / 3600000 * 10) / 10 : null;
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
   const progressing=(intake.status==='backlog'||maintenance.status==='backlog')&&
     maintenance.status!=='partial'&&whatsappStatus==='fresh'&&sourceQueriesOk;
   const result={
-    ok,mode:'hourly_reconciliation',checked_at:new Date(now).toISOString(),
+    ok,mode:'periodic_reconciliation',checked_at:new Date(now).toISOString(),
     email:{latest_source_at:latestEmail,lag_hours:ageHours(latestEmail),status:email.error?'source_unavailable':intake.status},
     minas_mail_intake:intake,maintenance,
     whatsapp:{status:whatsappStatus,groups:active.length,verified_groups:verified,coverage_gaps:gaps},
@@ -69,11 +69,12 @@ export async function GET(request: NextRequest) {
     cross_source:{status:crossStatus,report_message_links:linkCount,window_days:30,changes_canonical_state:false},
     note:'Reuses WhatsApp checkpoints and compares exact Excel/WhatsApp evidence links; it does not promote canonical operational records.',
   };
-  console.info('[patagua-reconcile] hourly result',{
+  console.info('[patagua-reconcile] periodic result',{
     status:ok?'checked':progressing?'backlog':'degraded',
     mail:intake.status,discovered:intake.discovered,accounted:intake.accounted,remaining:intake.remaining,errors:intake.errors,
     maintenance:maintenance.status,staged:maintenance.staged,whatsapp:whatsappStatus,
     groups:active.length,verified,gaps,cross_source:crossStatus,report_message_links:linkCount,
+    cross_error:cross.error?.code??null,
   });
   return NextResponse.json(result,{status:ok?200:progressing?202:503,headers:GREEN_NO_STORE});
 }
