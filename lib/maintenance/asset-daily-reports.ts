@@ -49,6 +49,11 @@ export type AssetDailyReport = {
   workPerformed: string | null;
   partRequired: string | null;
   review: 'validated_report' | 'review_required' | 'conflict';
+  whatsappCrosscheck?: {
+    state: 'review_required' | 'no_match' | 'unavailable';
+    messageCount: number | null;
+    registeredActivityCount: number | null;
+  };
 };
 export type AssetDailyReports = {
   state: 'available' | 'empty' | 'unavailable';
@@ -109,6 +114,52 @@ export function projectAssetDailyReports(
     latestConflict:result[0].review === 'conflict', rows:result.slice(0,HISTORY_LIMIT) };
 }
 
+type CrossLink = {
+  organization_id:string; asset_id:string; report_row_id:string;
+  message_id:number|string; match_basis:'plate_and_message_date'|'registered_activity_date';
+};
+export function projectDailyReportCrosschecks(
+  organizationId:string,assetId:string,from:string,reports:AssetDailyReports,links:CrossLink[]|null,
+):AssetDailyReports {
+  const eligible=new Set(reports.rows.filter(report=>report.date>=from).map(report=>report.id));
+  // Never silently accept a link outside the exact server-owned tenant, asset
+  // and visible report row scope. Missing query results are not zero matches.
+  if(links?.some(link=>link.organization_id!==organizationId||link.asset_id!==assetId||
+    !eligible.has(link.report_row_id)||!['plate_and_message_date','registered_activity_date'].includes(link.match_basis)||
+    !/^[0-9]+$/.test(String(link.message_id))))links=null;
+  const byRow=new Map<string,Map<string,boolean>>();
+  for(const link of links??[]){
+    const matches=byRow.get(link.report_row_id)??new Map<string,boolean>();
+    const key=String(link.message_id);
+    matches.set(key,Boolean(matches.get(key)||link.match_basis==='registered_activity_date'));
+    byRow.set(link.report_row_id,matches);
+  }
+  return {...reports,rows:reports.rows.map(report=>{
+    if(!eligible.has(report.id))return report;
+    if(!links)return {...report,whatsappCrosscheck:{state:'unavailable',messageCount:null,registeredActivityCount:null}};
+    const matches=byRow.get(report.id);
+    const count=matches?.size??0;
+    return {...report,whatsappCrosscheck:{state:count?'review_required':'no_match',messageCount:count,
+      registeredActivityCount:[...(matches?.values()??[])].filter(Boolean).length}};
+  })};
+}
+async function loadDailyReportCrosschecks(context:OrganizationSuccessContext,assetId:string,reports:AssetDailyReports){
+  if(reports.state!=='available')return reports;
+  const start=new Date(reports.through+'T00:00:00Z');
+  start.setUTCDate(start.getUTCDate()-29);
+  const from=start.toISOString().slice(0,10);
+  const ids=reports.rows.filter(report=>report.date>=from).map(report=>report.id);
+  if(!ids.length)return reports;
+  let links:CrossLink[]|null=null;
+  try{
+    const result=await context.supabase.rpc('motil_whatsapp_excel_report_links_v1',
+      {p_organization_id:context.organizationId,p_asset_id:assetId},{count:'exact'})
+      .in('report_row_id',ids).limit(500).abortSignal(AbortSignal.timeout(3000));
+    if(!result.error&&result.count!==null&&result.count===result.data?.length)links=result.data as CrossLink[];
+  }catch{/* Keep the valid Excel report available if its optional cross-check cannot be read. */}
+  return projectDailyReportCrosschecks(context.organizationId,assetId,from,reports,links);
+}
+
 export async function loadAssetDailyReports(context: OrganizationSuccessContext, assetId: string): Promise<AssetDailyReports> {
   const {supabase,organizationId}=context;
   const through = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
@@ -137,6 +188,7 @@ export async function loadAssetDailyReports(context: OrganizationSuccessContext,
     ));
     if(results.some(r=>r.error || r.count!==r.data?.length))return emptyResult(from,through,true);
     const rows=results.flatMap(r=>(r.data ?? []) as ReportRow[]);
-    return projectAssetDailyReports(organizationId,assetId,from,through,sources,rows);
+    const reports=projectAssetDailyReports(organizationId,assetId,from,through,sources,rows);
+    return await loadDailyReportCrosschecks(context,assetId,reports);
   } catch { return emptyResult(from,through,true); }
 }

@@ -107,6 +107,12 @@ export function Asset360AvailabilitySection({
                       <span className="font-medium">{date(report.date)} · {report.mine}</span>
                       <span className="text-xs text-muted-foreground">{report.review === 'conflict' ? 'Por conciliar' : report.review === 'validated_report' ? 'Reporte validado' : 'Por validar'}</span>
                     </div>
+                     {report.whatsappCrosscheck && <p className="text-xs text-muted-foreground">
+                       {report.whatsappCrosscheck.state==='unavailable'?'Cruce WhatsApp no disponible':
+                         report.whatsappCrosscheck.state==='no_match'?'WhatsApp: sin vínculo exacto en la ventana de 30 días':
+                         `WhatsApp: ${report.whatsappCrosscheck.messageCount} mensajes vinculables por revisar · ${report.whatsappCrosscheck.registeredActivityCount} con fecha de actividad registrada.`}
+                       {report.whatsappCrosscheck.state==='review_required'?' La coincidencia de patente y fecha de envío no valida el estado.':''}
+                     </p>}
                     <p>{report.reportedStatus || 'Estado no informado'}{report.meterValue != null && <> · Lectura reportada {number(report.meterValue, 2)} {report.meterUnit || '(unidad no informada)'}</>}</p>
                     {report.detail && <p className="break-words text-muted-foreground">{report.detail}</p>}
                     {report.workPerformed && <p className="break-words text-muted-foreground">Trabajo reportado: {report.workPerformed}</p>}
