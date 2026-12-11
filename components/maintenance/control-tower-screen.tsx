@@ -412,7 +412,7 @@ function StoppedSlide({ data }: { data: any }) {
   const committedById=new Map(committed.map(item=>[item.recovery_asset_id,item]));
   const commitmentLabel=(assetId:string)=>{
     const item=committedById.get(assetId);
-    return item?' · '+(item.dueState==='overdue'?'Vencido ':'Compromiso ')+shortDate(item.due_date)+' · '+item.assigneeName:'';
+    return item?' · '+(item.dueState==='overdue'?'Vencido ':'Compromiso ')+shortDate(item.due_date)+' · '+item.assigneeName+(item.dependency?' · '+item.dependency.label:''):'';
   };
   const hasDaily=daily?.state==='available';
   const dailyEntries=hasDaily?daily.entries:[];

@@ -6,6 +6,7 @@ import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { resolveMaintenanceViewerMode } from './viewer-mode';
 import { resolveWorkshopHeadScope } from './workshop-site-scope';
 import { recoveryDueState, summarizeRecoveryCommitments } from './recovery-commitments.mjs';
+import {loadRecoveryDependencies,loadRecoveryCycleMetrics} from './load-recovery-cycle';
 import type { RecoveryArea, RecoveryAssignee, RecoveryCommitmentRow, RecoveryCommitmentPayload } from './recovery-commitments.mjs';
 
 export const recoveryColumns='id,recovery_asset_id,recovery_work_order_id,recovery_source_row_id,recovery_restriction,recovery_area,assignee_profile_id,title,detail,status,due_date,recovery_original_due_date,recovery_started_on,recovery_reschedules,recovery_revision,recovery_return_on,recovery_return_row_id,recovery_confirmed_at,resolution_note';
@@ -60,16 +61,18 @@ export async function loadRecoveryCommitments(context:OrganizationSuccessContext
     const metrics=summarizeRecoveryCommitments(result.data,day);
     if(metrics.state!=='available')return emptyRecoveryCommitments(day,'unavailable');
     const ids=[...new Set(result.data.map(row=>row.recovery_asset_id))],owners=[...new Set(result.data.map(row=>row.assignee_profile_id))];
-    const [assets,profiles,assignees]=await Promise.all([
+    const [assets,profiles,assignees,dependencies,cycle]=await Promise.all([
       ids.length?context.supabase.from('canonical_assets_current').select('id,name').eq('organization_id',org).in('id',ids).limit(500):Promise.resolve({data:[],error:null}),
       owners.length?context.supabase.from('profiles').select('id,full_name').eq('organization_id',org).in('id',owners).limit(500):Promise.resolve({data:[],error:null}),
       includeAssignees?listRecoveryAssignees(context):Promise.resolve([]),
+      loadRecoveryDependencies(context,result.data),
+      loadRecoveryCycleMetrics(context,result.data,day),
     ]);
     if(assets.error||profiles.error||assets.data?.length!==ids.length||profiles.data?.length!==owners.length)return emptyRecoveryCommitments(day,'unavailable');
     const names=new Map((assets.data??[]).map(row=>[row.id,row.name]));
     const people=new Map((profiles.data??[]).map(row=>[row.id,row.full_name]));
-    const items=result.data.map(row=>({...row,assetName:names.get(row.recovery_asset_id)||'Equipo sin nombre',assigneeName:people.get(row.assignee_profile_id)||'Responsable sin nombre',dueState:recoveryDueState(row,day)}))
+    const items=result.data.map(row=>({...row,assetName:names.get(row.recovery_asset_id)||'Equipo sin nombre',assigneeName:people.get(row.assignee_profile_id)||'Responsable sin nombre',dueState:recoveryDueState(row,day),dependency:dependencies[row.id]}))
       .sort((a,b)=>Number(a.status==='done')-Number(b.status==='done')||a.due_date.localeCompare(b.due_date)||a.id.localeCompare(b.id));
-    return {state:'available',date:day,items,metrics,assignees,canManage:true};
+    return {state:'available',date:day,items,metrics,assignees,canManage:true,cycle};
   }catch{return emptyRecoveryCommitments(day,'unavailable');}
 }

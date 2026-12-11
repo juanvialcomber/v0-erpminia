@@ -1,3 +1,4 @@
+import type {RecoveryDependency,RecoveryCycleMetrics} from './recovery-cycle.mjs';
 export type RecoveryArea='Mantenimiento'|'Bodega'|'Compras';
 export type RecoveryCommitmentRow={
  id:string;recovery_asset_id:string;recovery_work_order_id:string|null;recovery_source_row_id:string;
@@ -7,7 +8,7 @@ export type RecoveryCommitmentRow={
  recovery_revision:number;recovery_return_on:string|null;recovery_return_row_id:string|null;
  recovery_confirmed_at:string|null;resolution_note:string|null;
 };
-export type RecoveryCommitment=RecoveryCommitmentRow&{assetName:string;assigneeName:string;dueState:'unknown'|'confirmed'|'overdue'|'open'};
+export type RecoveryCommitment=RecoveryCommitmentRow&{assetName:string;assigneeName:string;dependency?:RecoveryDependency;dueState:'unknown'|'confirmed'|'overdue'|'open'};
 export type RecoveryCommitmentMetrics={
  state:'available'|'unavailable';open:number|null;overdue:number|null;confirmed:number|null;reprogrammed:number|null;
  original:{onTime:number;due:number}|null;current:{onTime:number;due:number}|null;
@@ -16,7 +17,7 @@ export type RecoveryCommitmentMetrics={
 export type RecoveryAssignee={id:string;name:string;areas:RecoveryArea[]};
 export type RecoveryCommitmentPayload={
  state:'available'|'unavailable'|'restricted';date:string;items:RecoveryCommitment[];
- metrics:RecoveryCommitmentMetrics;assignees:RecoveryAssignee[];canManage:boolean;
+ metrics:RecoveryCommitmentMetrics;assignees:RecoveryAssignee[];canManage:boolean;cycle?:RecoveryCycleMetrics;
 };
 export function recoveryDueState(row:RecoveryCommitmentRow,day:string):RecoveryCommitment['dueState'];
 export function summarizeRecoveryCommitments(rows:RecoveryCommitmentRow[]|null,day:string):RecoveryCommitmentMetrics;

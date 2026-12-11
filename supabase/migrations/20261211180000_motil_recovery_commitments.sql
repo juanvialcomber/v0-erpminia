@@ -84,7 +84,7 @@ BEGIN
  IF NEW.recovery_source_row_id IS NULL OR NEW.due_date IS NULL OR
    NEW.recovery_restriction IS NULL OR length(btrim(NEW.recovery_restriction)) NOT BETWEEN 3 AND 160 OR
    NEW.recovery_area IS NULL OR NEW.recovery_area NOT IN ('Mantenimiento','Bodega','Compras') OR
-   NEW.domain IS DISTINCT FROM CASE NEW.recovery_area WHEN 'Bodega' THEN 'warehouse' WHEN 'Compras' THEN 'coordination' ELSE 'maintenance' END OR
+   NEW.domain IS DISTINCT FROM (CASE NEW.recovery_area WHEN 'Bodega' THEN 'warehouse' WHEN 'Compras' THEN 'coordination' ELSE 'maintenance' END) OR
    NEW.source_reference IS DISTINCT FROM ('recovery:'||NEW.recovery_asset_id::text||':'||NEW.recovery_source_row_id::text) THEN
    RAISE EXCEPTION 'Incomplete recovery commitment' USING ERRCODE='22023';
  END IF;

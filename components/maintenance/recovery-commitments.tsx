@@ -10,6 +10,7 @@ const url='/api/maintenance/recovery-commitments?assignees=1';
 const field='w-full rounded-md border bg-background px-3 py-2 text-sm';
 const date=(value:string)=>value.split('-').reverse().join('-');
 const ratio=(value:{onTime:number;due:number}|null)=>value&&value.due>0?value.onTime+'/'+value.due:'Sin base';
+const days=(value:number|null|undefined)=>value==null?'Sin base':value.toLocaleString('es-CL',{maximumFractionDigits:1})+' días';
 async function fetcher(path:string):Promise<RecoveryCommitmentPayload>{
   const response=await fetch(path,{credentials:'include',cache:'no-store'});
   if(!response.ok)throw new Error('No se pudieron consultar los compromisos.');
@@ -56,6 +57,15 @@ export function RecoveryCommitments({focus}:{focus?:DailyRecoveryFocus}){
     </div>
     <p className="text-xs text-muted-foreground">Cumplimiento de compromisos exigibles: {ratio(data.metrics.original)} con fecha original · {ratio(data.metrics.current)} con fecha vigente. {data.metrics.reprogrammed} reprogramados.</p>
     <p className="text-xs text-muted-foreground">{data.metrics.observedDaysMean==null?'Sin duración comprobada todavía.':data.metrics.observedDaysMean.toLocaleString('es-CL',{maximumFractionDigits:1})+' días promedio entre reporte de origen y retorno validado ('+data.metrics.observedDaysCount+' compromisos). No equivale a tiempo efectivo de detención.'}</p>
+    {data.cycle?<details className="rounded-md border px-3 py-2 text-xs">
+      <summary className="cursor-pointer font-medium">Tiempo de recuperación y comparación</summary>
+      {data.cycle.state==='available'?<div className="space-y-1 pt-2 text-muted-foreground">
+        <p>Últimos 30 días: {data.cycle.recent.count} retornos · {days(data.cycle.recent.detectionToReturn)} entre reporte y retorno confirmado.</p>
+        <p>Primer inicio de OT vinculada dentro del intervalo: {data.cycle.recent.withIntervention}/{data.cycle.recent.count} casos con evidencia; {days(data.cycle.recent.detectionToIntervention)} desde reporte y {days(data.cycle.recent.interventionToReturn)} hasta retorno.</p>
+        <p>30 días anteriores: {data.cycle.baseline.count} retornos · {days(data.cycle.baseline.detectionToReturn)}.</p>
+        <p>{data.cycle.differenceDays==null?'Sin base comparable: mínimo cinco retornos por período.':data.cycle.differenceDays>=0?days(data.cycle.differenceDays)+' menos entre reportes y retornos.':days(-data.cycle.differenceDays)+' más entre reportes y retornos.'} Diferencia descriptiva de días calendario, no ahorro atribuible ni tiempo efectivo de detención.</p>
+      </div>:<p className="pt-2 text-muted-foreground">Evidencia temporal no comprobada.</p>}
+    </details>:null}
     {message?<p role="status" className="text-xs">{message}</p>:null}
     {active.length?<div className="divide-y divide-border">{active.map(item=><div key={item.id} className="space-y-1 py-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -63,6 +73,10 @@ export function RecoveryCommitments({focus}:{focus?:DailyRecoveryFocus}){
         <span className={item.dueState==='overdue'?'text-xs font-medium text-destructive':'text-xs text-muted-foreground'}>{item.dueState==='overdue'?'Vencido · ':''}{date(item.due_date)}</span>
       </div>
       <p className="text-xs">{item.recovery_restriction} · {item.assigneeName} ({item.recovery_area})</p>
+      {item.dependency?<div className="space-y-1 border-l-2 pl-2 text-xs">
+        <p className="font-medium">{item.dependency.label}</p>
+        <p className="text-muted-foreground">{item.dependency.nextAction}</p>
+      </div>:null}
       <p className="text-xs text-muted-foreground">Fecha original {date(item.recovery_original_due_date)} · {item.recovery_reschedules} reprogramaciones{item.status==='blocked'?' · Bloqueado':''}</p>
       {item.resolution_note?<p className="text-xs text-muted-foreground">{item.resolution_note}</p>:null}
       <div className="flex flex-wrap gap-2">

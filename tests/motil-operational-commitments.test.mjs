@@ -32,7 +32,7 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
             if (this.filters.status !== taskStatus || this.filters.assignee_profile_id !== assigneeAtWrite) return { data: null, error: null };
             return { data: { id: TASK, status: this.updatePayload.status }, error: null };
           }
-          return { data: { id: TASK, assignee_profile_id: assignee, status: taskStatus, source_reference: sourceReference }, error: null };
+          return { data: { id: TASK, assignee_profile_id: assignee, status: taskStatus, source_reference: sourceReference, domain:'warehouse',updated_at:'fixture' }, error: null };
         },
       };
       return query;
@@ -50,6 +50,9 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
     require(name) {
       if (name === 'next/server') return { NextResponse: { json(payload, options = {}) { return { payload, status: options.status || 200 }; } } };
       if (name === '@/lib/api/organization-context') return { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: actor, role, supabase }) };
+      if(name==='@/lib/api/module-access')return {MODULE_KEYS:{BODEGA_INVENTARIO:'bodega',FIN_COMPRAS:'compras',MANT_OPERACIONES:'mant'},requireModuleAccess:async()=>({authorized:false,response:{status:403}}),getModuleAccessLevel:async()=> 'SR'};
+      if(name==='@/lib/maintenance/load-recovery-cycle')return {loadRecoveryDependencies:async()=>({})};
+      if(name==='@/lib/maintenance/recovery-commitments.mjs')return {recoveryDueState:()=> 'open'};
       throw new Error('Unexpected import ' + name);
     }, console, Date, Set,
   });
@@ -137,4 +140,10 @@ test('a reassigned owner cannot overwrite a commitment and the generic route can
  const recovery=routeHarness({role:'admin',sourceReference:'recovery:asset:source'});
  assert.equal((await recovery.PATCH(recovery.request('done','Trabajo finalizado según revisión'))).status,409);
  assert.equal(recovery.calls.filter(call=>call.payload!==null).length,0);
+});
+
+test('assigned recovery updates require current area permission',async()=>{
+ const denied=routeHarness({sourceReference:'recovery:asset:source'});
+ assert.equal((await denied.PATCH(denied.request('in_progress'))).status,403);
+ assert.equal(denied.calls.filter(call=>call.payload!==null).length,0);
 });

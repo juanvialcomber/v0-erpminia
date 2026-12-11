@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
   const commitmentsPromise=loadRecoveryCommitments(context,santiagoDay()).then(result=>({
     state:result.state,date:result.date,metrics:result.metrics,
     items:result.items.map(item=>({id:item.id,recovery_asset_id:item.recovery_asset_id,assetName:item.assetName,
-      assigneeName:item.assigneeName,status:item.status,due_date:item.due_date,dueState:item.dueState})),
+      assigneeName:item.assigneeName,status:item.status,due_date:item.due_date,dueState:item.dueState,dependency:item.dependency?{label:item.dependency.label,state:item.dependency.state}:null})),
   }));
   const dailyRecoveryPromise=(async()=>{
     try{

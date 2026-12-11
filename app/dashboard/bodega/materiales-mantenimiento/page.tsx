@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
+import {useAssignedRecoveryTargets,recoveryTargets} from '@/components/actions/motil-commitments';
+import {prioritizeRecoveryRows} from '@/lib/maintenance/recovery-cycle.mjs';
 
 type Row = {
   requirementId: string;
@@ -91,12 +93,15 @@ function timeLabel(value: string | null | undefined) {
 export default function BodegaMaintenanceSupplyPage() {
   const { data, error, isLoading, mutate } = useSWR('/api/bodega/maintenance-supply', fetcher, { revalidateOnFocus: false });
   const [showHistorical, setShowHistorical] = useState(false);
+  const assigned=useAssignedRecoveryTargets('Bodega');
+  const targets=assigned.error?[]:recoveryTargets(assigned.data);
+  const targetOrders=new Map(targets.filter(item=>item.recovery_work_order_id).map(item=>[item.recovery_work_order_id,item]));
   const { ready: accessReady, canView } = useModuleAccess();
   const canOpenOrders = accessReady && canView('mant_operaciones');
 
   const sourceAuthority = data?.sourceAuthority;
   const rows = data?.rows || [];
-  const activeRows = rows.filter((row) => !isHistoricalOrder(row.workOrderStatus));
+  const activeRows = prioritizeRecoveryRows(rows.filter((row) => !isHistoricalOrder(row.workOrderStatus)),targets,row=>row.workOrderId);
   const historicalRows = rows.filter((row) => isHistoricalOrder(row.workOrderStatus));
   const visibleRows = showHistorical ? [...activeRows, ...historicalRows] : activeRows;
   const historicalLaudusCount = historicalRows.filter((row) => row.historicalLaudusConsumption).length;
@@ -160,6 +165,7 @@ export default function BodegaMaintenanceSupplyPage() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-semibold">{row.workOrderNumber || 'OT sin folio'}</p>
+                {!historical&&targetOrders.has(row.workOrderId)?<Badge variant="outline">Recuperación · {dateLabel(targetOrders.get(row.workOrderId)?.due_date)}</Badge>:null}
                 <Badge variant={historical ? 'outline' : 'secondary'}>{historical ? 'Histórica' : (row.workOrderStatus || 'Estado sin dato')}</Badge>
                 {row.priority ? <Badge variant="outline">{row.priority}</Badge> : null}
               </div>
