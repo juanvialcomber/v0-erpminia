@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const file=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+test('both surfaces reuse one daily report and OT recovery projection under the existing module and workshop scope',()=>{
+  const mail=file('lib/maintenance/daily-report-summary.ts');
+  const api=file('app/api/maintenance/control-tower/route.ts');
+  const home=file('components/dashboard/dashboard-home.tsx');
+  const tower=file('components/maintenance/control-tower-screen.tsx');
+  assert.match(mail,/loadDailyEquipmentRecovery\(context,exceptions\.entries\.map/);
+  assert.match(mail,/recoveryFocus:projectDailyRecoveryFocus\(day,summary\)/);
+  assert.match(api,/requireModuleAccess\(request, MODULE_KEYS\.MANT_OPERACIONES\)/);
+  assert.match(api,/access\.organizationId!==context\.organizationId\|\|access\.user\?\.id!==context\.userId/);
+  assert.match(api,/scope\.isWorkshopHead&&!scope\.personId/);
+  assert.match(api,/loadDailyReportSummary\(context,day,scope\.site\)/);
+  assert.match(home,/canView\('mant_operaciones'\)&&moduleAccess\.role!=='tecnico'/);
+  assert.match(home,/<WhatsappOperationalUpdates mode="maintenance" variant="work"\/>/);
+  assert.match(tower,/dailyIds\.has\(String\(row\.canonicalAssetId\)\)/);
+  assert.match(tower,/item\.nextAction/);
+  assert.match(tower,/row\.canonicalStatus \|\| 'Sin confirmación registrada'/);
+  assert.match(tower,/La ausencia de registros no confirma que toda la flota esté operativa/);
+});

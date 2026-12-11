@@ -28,6 +28,7 @@ import { StatePanel } from '@/components/ui/state-panel';
 import { cn } from '@/lib/utils';
 import { AVAILABILITY_EXCEPTION_LABELS } from '@/lib/maintenance/reported-availability-review.mjs';
 import type { ReviewSummary } from '@/lib/maintenance/reported-availability-review.mjs';
+import type { DailyRecoveryFocus } from '@/lib/maintenance/daily-recovery-focus.mjs';
 
 class TowerRequestError extends Error {
   constructor(readonly status: number) {
@@ -289,7 +290,7 @@ export default function MaintenanceControlTowerPage() {
       )}
       <section className="grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-lg border border-[var(--tower-border)] bg-[var(--tower-border)] md:grid-cols-5">
         <TopMetric tone="copper" icon={AlertTriangle} label="Atención" value={data?.summary?.attentionAssets} />
-        <TopMetric tone="ink" icon={ShieldAlert} label="Detenciones con señal vigente" value={data?.summary?.stoppedAssets} />
+        <TopMetric tone="ink" icon={ShieldAlert} label={data?.dailyRecovery?.state==='available'?'Fuera de servicio · reportados hoy':'Detenciones con señal vigente'} value={data?.dailyRecovery?.state==='available'?data.dailyRecovery.reported:data?.summary?.stoppedAssets} />
         <TopMetric tone="green" icon={Wrench} label="Órdenes abiertas" value={data?.summary?.openWorkOrders} />
         <TopMetric tone="copper" icon={TimerReset} label="Preventivas vencidas" value={data?.summary?.preventiveOverdue} />
         <TopMetric
@@ -404,53 +405,58 @@ function AnalysisSlide({ data }: { data: any }) {
 }
 
 function StoppedSlide({ data }: { data: any }) {
-  const rows = Array.isArray(data?.stoppedRows) ? data.stoppedRows : [];
+  const daily:DailyRecoveryFocus|null|undefined=data?.dailyRecovery;
+  const hasDaily=daily?.state==='available';
+  const dailyEntries=hasDaily?daily.entries:[];
+  const dailyIds=new Set(dailyEntries.map(item=>item.assetId));
+  const legacy=Array.isArray(data?.stoppedRows)?data.stoppedRows:[];
+  const canonicalById=new Map<string,string|null>((Array.isArray(data?.rows)?data.rows:[]).map((row:any)=>[String(row.canonicalAssetId),row.canonicalStatus||null]));
+  const otherRows=legacy.filter((row:any)=>!dailyIds.has(String(row.canonicalAssetId)));
+  const rows=[
+    ...dailyEntries.map(item=>[
+      item.name,item.mine||'Faena por conciliar',canonicalById.get(item.assetId)||'Sin confirmación registrada',
+      'Fuera de servicio informado · '+shortDate(daily?.date,true),
+      item.orderCount===null?'Por comprobar':item.orderNumbers.join(', ')||(item.orderCount?'OT vinculada':'Sin OT identificada'),
+      item.label+' · '+item.owner+' · '+item.nextAction,
+    ]),
+    ...otherRows.map((row:any)=>[
+      row.assetName,row.site,row.canonicalStatus || 'Sin confirmación registrada',
+      (row.currentReportedStatus||signalText(row))+' · '+ageLabel(row.latestSignalAgeHours),
+      row.openWorkOrderNumbers?.join(', ')||'Sin OT identificada',
+      row.partsPending?'Repuesto pendiente informado · revisar con Mantenimiento':'Comprobar condición y avance · Mantenimiento',
+    ]),
+  ];
   const review: ReviewSummary | undefined = data?.availabilityReview;
   const reportedStops = review?.totals && review.mines.reduce((count, mine) => count + (mine.reportedUnavailable ?? 0), 0);
-
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-3">
       <div className="grid gap-px overflow-hidden rounded-md border bg-border md:grid-cols-4">
-        <SmallMetric label="Detenciones con señal vigente" value={data?.summary?.stoppedAssets} />
-        <SmallMetric label="Críticos con OT" value={data?.summary?.criticalOpenWorkOrders} />
-        <SmallMetric label="OT abiertas" value={data?.summary?.openWorkOrders} />
-        <SmallMetric label="Repuestos pendientes" value={data?.summary?.partsPendingAssets} />
+        {hasDaily?<><SmallMetric label="Reportados fuera de servicio hoy" value={daily.reported}/>
+          <SmallMetric label="Sin OT activa identificada" value={daily.withoutOrder}/>
+          <SmallMetric label="Materiales por revisar" value={daily.materialsReview}/>
+          <SmallMetric label="Abastecimiento por revisar" value={daily.supplyReview}/></>:<>
+          <SmallMetric label="Detenciones con señal vigente" value={data?.summary?.stoppedAssets}/>
+          <SmallMetric label="Críticos con OT" value={data?.summary?.criticalOpenWorkOrders}/>
+          <SmallMetric label="OT abiertas" value={data?.summary?.openWorkOrders}/>
+          <SmallMetric label="Repuestos pendientes" value={data?.summary?.partsPendingAssets}/>
+        </>}
       </div>
-      {reportedStops != null && !!review?.cutoff && (
+      {hasDaily?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Corte {shortDate(daily.date,true)} · focos de revisión del detalle consultado, no causas confirmadas de detención. {(daily.unresolved??0)>0?number(daily.unresolved,0)+' equipos sin detalle completo. ':''}{otherRows.length>0?'Incluye otras señales vigentes.':''}</p>:null}
+      {!hasDaily&&reportedStops != null && !!review?.cutoff && (
         <p className="rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] px-4 py-2 text-sm text-[var(--tower-ink)]">
           Equipos informados como detenidos en el corte del {shortDate(review.cutoff, true)}: {number(reportedStops, 0)}.
         </p>
       )}
-      <Panel title="Detalle de equipos detenidos" subtitle="Sólo condiciones actuales respaldadas por evidencia">
-        {rows.length === 0 ? (
-          data?.summary?.stoppedAssets === 0 ? (
-            <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-6 py-8 text-center" role="status">
-              <span className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300" aria-hidden="true">
-                <CheckCircle2 className="h-7 w-7" strokeWidth={1.7} />
-              </span>
-              <p className="text-4xl font-semibold tracking-tight tabular-nums text-[var(--tower-ink)]">0</p>
-              <p className="text-xl font-semibold text-[var(--tower-ink)]">Sin detenciones vigentes reportadas</p>
-            </div>
-          ) : (
-            <div className="flex min-h-40 flex-col items-center justify-center rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] p-6 text-center" role="status">
-              <p className="text-xl font-semibold text-[var(--tower-ink)]">Sin datos suficientes</p>
-              <p className="mt-2 max-w-xl text-sm text-[var(--tower-ink-muted)]">No hay evidencia suficiente para confirmar el estado de detenciones.</p>
-            </div>
-          )
-        ) : (
-          <DataTable
-            headers={['Equipo', 'Faena', 'Estado confirmado', 'Última señal', 'Antigüedad', 'OT / bloqueo']}
+      <Panel title="Recuperación de equipos" subtitle="Estado confirmado, última señal y próxima revisión por área">
+        {rows.length===0?<div className="flex min-h-40 flex-col items-center justify-center rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] p-6 text-center" role="status">
+          <p className="text-xl font-semibold text-[var(--tower-ink)]">{hasDaily&&daily.reported===0?'Sin equipos fuera de servicio identificados en los reportes de hoy':'Sin detalle suficiente para comprobar la recuperación'}</p>
+          <p className="mt-2 max-w-xl text-sm text-[var(--tower-ink-muted)]">La ausencia de registros no confirma que toda la flota esté operativa.</p>
+        </div>:<DataTable
+            headers={['Equipo','Faena','Estado confirmado','Última señal','OT','Siguiente acción / área']}
             columnTemplate="1.8fr .75fr 1.15fr 1.45fr .65fr 1.2fr"
-            rows={rows.slice(0, 8).map((row: any) => [
-              row.assetName,
-              row.site,
-              row.canonicalStatus || 'Sin confirmación registrada',
-              row.currentReportedStatus || signalText(row),
-              ageLabel(row.latestSignalAgeHours),
-              `${row.openWorkOrderNumbers?.join(', ') || 'Sin OT'}${row.partsPending ? ' · Repuesto pendiente' : ''}`,
-            ])}
-          />
-        )}
+            rows={rows.slice(0, 8)}
+          />}
+        {rows.length>8?<p className="px-3 py-2 text-sm text-[var(--tower-ink-muted)]">Mostrando 8 de {rows.length} equipos con detalle.</p>:null}
       </Panel>
     </div>
   );

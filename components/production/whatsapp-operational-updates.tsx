@@ -58,16 +58,22 @@ function EquipmentRecoveryDetail({recovery}:{recovery?:DailyEquipmentRecovery}){
     {recovery.orders.length>3?<p className="py-2 text-xs text-muted-foreground">Ver las demás órdenes en la ficha del equipo.</p>:null}
   </div>;
 }
-export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActivityMode}){
+export function WhatsappOperationalUpdates({mode='overview',variant='area'}:{mode?:WhatsappActivityMode;variant?:'area'|'work'}){
+  const recoveryOnly=mode==='maintenance'&&variant==='work';
+  const title=recoveryOnly?'Recuperación de equipos · hoy':titles[mode];
   const {data,error,isLoading,mutate}=useSWR<Payload>(
     '/api/produccion/whatsapp-activity?mode='+encodeURIComponent(mode),fetcher,
     {refreshInterval:300000,revalidateOnFocus:true,revalidateOnReconnect:true,refreshWhenHidden:false,dedupingInterval:60000});
   const summary=data?.dailySummary;
   const mail=data?.mailSummary;
   const availableMail=mail?.state==='available';
-  return <section aria-label={titles[mode]} className="rounded-lg border border-border bg-card px-4 py-3 sm:px-5">
+  const focus=mail?.recoveryFocus;
+  const focusById=new Map(focus?.entries.map(item=>[item.assetId,item])??[]);
+  const orderedExceptions=[...(mail?.exceptions?.entries??[])].sort((a,b)=>
+    (focus?.entries.findIndex(item=>item.assetId===a.assetId)??0)-(focus?.entries.findIndex(item=>item.assetId===b.assetId)??0));
+  return <section aria-label={title} className="rounded-lg border border-border bg-card px-4 py-3 sm:px-5">
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <h2 className="text-base font-semibold">{titles[mode]}</h2>
+      <h2 className="text-base font-semibold">{title}</h2>
       {summary?.date?<span className="text-xs text-muted-foreground">{date(summary.date)}</span>:null}
     </div>
     {isLoading?<p role="status" className="mt-2 text-sm text-muted-foreground">Consultando novedades…</p>:null}
@@ -78,14 +84,17 @@ export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActi
     {!error&&summary?<div className="mt-3 space-y-2 text-sm">
       {availableMail&&mail.exceptions&&mail.exceptions.total>0?<div className="border-l-2 border-amber-500 pl-3">
         <p className="font-medium">{count(mail.exceptions.total)} {mail.exceptions.total===1?'equipo reportado fuera de servicio':'equipos reportados fuera de servicio'}</p>
-        <p className="text-xs text-muted-foreground">Ver más para revisar las OT y restricciones de recuperación. No es un cambio de estado confirmado.</p>
+        {focus?.state==='available'?<p className="mt-1 text-sm">{count(focus.withoutOrder)} sin OT activa identificada · {count(focus.materialsReview)} con materiales por revisar{(focus.supplyReview??0)>0?' · '+count(focus.supplyReview)+' con abastecimiento por revisar':''}{(focus.unresolved??0)>0?' · '+count(focus.unresolved)+' sin detalle comprobado':''}.</p>:null}
+        <p className="text-xs text-muted-foreground">Revisiones sugeridas en el detalle consultado; no son detenciones confirmadas ni causas acreditadas.</p>
       </div>:null}
-      {availableMail?<><p className="font-medium">{count(mail.reports)} versiones de reportes diarios recibidas</p>
+      {recoveryOnly&&focus?.state==='no_reports'?<p className="text-muted-foreground">Sin reportes diarios comprobados para esta fecha.</p>:null}
+      {recoveryOnly&&focus?.state==='available'&&focus.reported===0?<p className="text-muted-foreground">Sin equipos identificados como fuera de servicio en los reportes de hoy.</p>:null}
+      {!recoveryOnly&&availableMail?<><p className="font-medium">{count(mail.reports)} versiones de reportes diarios recibidas</p>
         <p className="text-muted-foreground">{count(mail.linked)} de {count(mail.observations)} registros vinculados a equipos{(mail.observations??0)>(mail.linked??0)?<> · <span className="text-foreground">{count((mail.observations??0)-(mail.linked??0))} sin vínculo válido</span></>:null}.</p></>:null}
       {mail?.state==='unavailable'?<p className="text-muted-foreground">No fue posible comprobar los reportes diarios.</p>:null}
-      {!data.scopeLimited?<p>{summary.observations>0?<><span className="font-medium">{count(summary.reports)} reportes con novedades</span>{summary.pending>0?<> · {count(summary.pending)} bloques informados como pendientes</>:null}.</>:<>Sin novedades clasificadas hoy.</>}</p>:null}
+      {!recoveryOnly&&!data.scopeLimited?<p>{summary.observations>0?<><span className="font-medium">{count(summary.reports)} reportes con novedades</span>{summary.pending>0?<> · {count(summary.pending)} bloques informados como pendientes</>:null}.</>:<>Sin novedades clasificadas hoy.</>}</p>:null}
       {data.scopeLimited?<p className="text-xs text-muted-foreground">Se muestran los reportes de tu faena. Las novedades sin faena confirmada no se incluyen.</p>:null}
-      {!data.scopeLimited&&data.sourceLimitReached?<p className="text-xs text-muted-foreground">Resumen de las fuentes recientes disponibles; cobertura no exhaustiva.</p>:null}
+      {!recoveryOnly&&!data.scopeLimited&&data.sourceLimitReached?<p className="text-xs text-muted-foreground">Resumen de las fuentes recientes disponibles; cobertura no exhaustiva.</p>:null}
       <p className="text-xs text-muted-foreground">Información reportada; no certifica la ejecución ni reemplaza el estado validado.</p>
       <details className="group border-t border-border pt-2">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-sm py-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
@@ -95,31 +104,32 @@ export function WhatsappOperationalUpdates({mode='overview'}:{mode?:WhatsappActi
           {availableMail&&mail.exceptions&&mail.exceptions.total>0?<section aria-label="Equipos reportados fuera de servicio" className="space-y-1">
             <h3 className="font-medium">Equipos que requieren comprobación</h3>
             <div className="divide-y divide-border">
-              {mail.exceptions.entries.map(item=><div key={item.assetId} className="py-3">
+              {orderedExceptions.map(item=><div key={item.assetId} className="py-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0"><p className="break-words font-medium">{item.name}</p>
                     <p className="text-xs text-muted-foreground">{item.mine||'Faena por conciliar'} · {item.conflict?'Reportes contradictorios':'Fuera de servicio informado'}</p></div>
                   <Link prefetch={false} href={'/dashboard/mantenimiento/equipos/'+encodeURIComponent(item.assetId)+'/ficha'} className="shrink-0 text-xs underline underline-offset-2">Ver equipo</Link>
                 </div>
+                {focusById.has(item.assetId)?<p className="mt-2 text-xs font-medium">{focusById.get(item.assetId)?.label} · {focusById.get(item.assetId)?.owner}</p>:null}
                 <EquipmentRecoveryDetail recovery={mail.recoveryByAsset?.[item.assetId]}/>
               </div>)}
             </div>
             {mail.exceptions.hiddenCount>0?<p className="text-xs text-muted-foreground">{count(mail.exceptions.hiddenCount)} equipos sin detalle disponible para este alcance.</p>:null}
           </section>:null}
-          {availableMail&&mail.mines.length>0?<div className="divide-y divide-border">
+          {!recoveryOnly&&availableMail&&mail.mines.length>0?<div className="divide-y divide-border">
             {mail.mines.map(mine=><div key={mine.mine} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
               <span className="font-medium">{mine.mine}</span>
               <span className="text-xs text-muted-foreground">{count(mine.linked)} de {count(mine.observations)} registros vinculados · {count(mine.reports)} versiones</span>
             </div>)}
           </div>:null}
-          {!data.scopeLimited?<><p className="text-xs text-muted-foreground">Última novedad: {when(data.latestReportedAt)}</p>
+          {!recoveryOnly&&!data.scopeLimited?<><p className="text-xs text-muted-foreground">Última novedad: {when(data.latestReportedAt)}</p>
             <div className="divide-y divide-border">{summary.categories.map(category=><div key={category.label} className="space-y-1 py-2">
               <p className="font-medium">{category.label}</p>
               <p className="text-xs text-muted-foreground">{count(category.observations)} bloques informados · {count(category.pending)} pendientes · {count(category.planned)} planificados · {count(category.reportedDone)} declarados realizados · {count(category.unclear)} por corroborar</p>
             </div>)}</div>
           </>:null}
           {mode==='maintenance'&&availableMail?<Link prefetch={false} href="/dashboard/mantenimiento/disponibilidad" className="text-sm underline underline-offset-2">Consultar disponibilidad</Link>:null}
-          {data.canViewEvidence?<p><Link prefetch={false} href="/dashboard/admin/whatsapp" className="text-sm underline underline-offset-2">Ver respaldo de mensajería</Link></p>:null}
+          {!recoveryOnly&&data.canViewEvidence?<p><Link prefetch={false} href="/dashboard/admin/whatsapp" className="text-sm underline underline-offset-2">Ver respaldo de mensajería</Link></p>:null}
         </div>
       </details>
     </div>:null}
