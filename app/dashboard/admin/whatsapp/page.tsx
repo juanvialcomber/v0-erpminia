@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { WhatsappFindingReview } from '@/components/whatsapp/whatsapp-finding-review';
 import { WhatsappOperationalLog } from '@/components/whatsapp/whatsapp-operational-log';
 import { WhatsappTriageInbox } from '@/components/whatsapp/whatsapp-triage-inbox';
+import { MetalReprocessPanel } from '@/components/whatsapp/metal-reprocess-panel';
 type Group={id?:string;chatId?:string;chat_id?:string;name?:string;display_name?:string;enabled?:boolean;last_received_at?:string|null};
 type GroupDiscovery={total:number;truncated:boolean;sources:{chats:boolean;contacts:boolean}};
 type Report={report_date:string;status:string;message_count:number;summary:string;truncated:boolean;findings:any[];source_scope_stale?:boolean};
@@ -172,6 +173,7 @@ export default function WhatsappAdminPage() {
         <div><h2 className="text-lg font-semibold">Evidencias de WhatsApp</h2>
           <p className="text-sm text-muted-foreground">Fotos, documentos y archivos originales protegidos. Las tablas leídas por IA quedan pendientes de revisión humana.</p>
         </div>
+        {evidenceConfigured&&groups.some(g=>g.enabled&&g.display_name?.trim().toLowerCase()==='planta patagua')?<MetalReprocessPanel/>:null}
         {!evidenceConfigured?<p className="rounded-lg border p-4 text-sm text-muted-foreground">La biblioteca de evidencias aún no está habilitada en este entorno.</p>:
         !evidence.length?<p className="rounded-lg border p-4 text-sm text-muted-foreground">Aún no hay adjuntos registrados.</p>:
         <div className="overflow-x-auto rounded-lg border">
