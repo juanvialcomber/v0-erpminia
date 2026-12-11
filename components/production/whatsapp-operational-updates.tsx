@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import type { WhatsappActivityMode, WhatsappActivityFeed } from '@/lib/messages/whatsapp-operational-projection.mjs';
 import type { DailyReportSummary } from '@/lib/maintenance/daily-report-summary';
 import type { DailyRecoveryOrder, DailyEquipmentRecovery } from '@/lib/maintenance/daily-equipment-recovery';
+import type { RecentRecoveryEntry } from '@/lib/maintenance/recovery-followup.mjs';
 
 type Payload=WhatsappActivityFeed & {sourceLimitReached?:boolean;scopeLimited?:boolean;canViewEvidence?:boolean;mailSummary?:DailyReportSummary|null};
 const titles:Record<WhatsappActivityMode,string>={
@@ -34,7 +35,7 @@ const materialStatus:Record<DailyRecoveryOrder['materials'],string>={
 function RecoveryOrderDetail({order}:{order:DailyRecoveryOrder}){
   const signals=[
     (order.shortageLines??0)>0?count(order.shortageLines)+' líneas con faltantes':null,
-    (order.reservedLines??0)>0?count(order.reservedLines)+' productos reservados':null,
+    (order.reservedLines??0)>0?count(order.reservedLines)+' productos con reserva por entregar':null,
     (order.openSupplyNeeds??0)>0?count(order.openSupplyNeeds)+' necesidades abiertas':null,
     (order.openRequests??0)>0?count(order.openRequests)+' solicitudes de compra abiertas':null,
     (order.pendingOrders??0)>0?count(order.pendingOrders)+' compras por recibir':null,
@@ -45,8 +46,25 @@ function RecoveryOrderDetail({order}:{order:DailyRecoveryOrder}){
       <span className="text-xs text-muted-foreground">{orderStatus[order.status||'']||'Estado por comprobar'}</span>
     </div>
     <p className="text-xs text-muted-foreground">{materialStatus[order.materials]}{signals.length?' · '+signals.join(' · '):''}</p>
+    {order.followup?<div className="space-y-1 text-xs text-muted-foreground">
+      <p>{order.followup.activityState==='available'?
+        <>Último registro {when(order.followup.lastActivityAt)}{order.followup.reviewActivity?' · '+count(order.followup.hoursSinceActivity)+' h sin nuevo registro de actividad':''}{!order.followup.lastProgressAt?' · Sin avance documentado posterior al alta':''}{order.followup.timerRunning?' · Cronómetro activo':''}</>:
+        <>Actividad reciente no comprobada{order.followup.timerRunning?' · Cronómetro activo':''}</>}</p>
+      {order.followup.purchaseState!=='available'?<p>Compromisos de compra por conciliar.</p>:null}
+      {order.followup.commitments.map((commitment,index)=><p key={index}>{commitment.number||'Orden de compra'} · {commitment.expectedDate?'Entrega prevista '+date(commitment.expectedDate):'Sin fecha de entrega'}{commitment.overdue?' · Atrasada':''}{commitment.status==='partially_received'?' · Recepción parcial':''}</p>)}
+      {(order.followup.purchaseCount??0)>order.followup.commitments.length?<p>Ver los demás compromisos en la OT.</p>:null}
+    </div>:null}
     <p className="text-xs">{order.owner} · {order.nextAction}</p>
   </div>;
+}
+function historyStateLabel(state:RecentRecoveryEntry['state']){
+  switch(state){
+    case 'available_validated':return 'Disponible según reporte validado';
+    case 'available_review':return 'Disponible informado, por validar';
+    case 'no_update':return 'Sin reporte de hoy';
+    case 'still_reported':return 'Fuera de servicio informado';
+    default:return 'Condición por conciliar';
+  }
 }
 function EquipmentRecoveryDetail({recovery}:{recovery?:DailyEquipmentRecovery}){
   if(recovery?.state==='restricted')return <p className="text-xs text-muted-foreground">Consulta tus órdenes asignadas en Mi trabajo.</p>;
@@ -68,6 +86,9 @@ export function WhatsappOperationalUpdates({mode='overview',variant='area'}:{mod
   const mail=data?.mailSummary;
   const availableMail=mail?.state==='available';
   const focus=mail?.recoveryFocus;
+  const history=mail?.recoveryHistory;
+  const historyById=new Map(history?.entries.map(item=>[item.assetId,item])??[]);
+  const outcomes=history?.state==='available'?history.entries.filter(item=>item.state!=='still_reported'):[];
   const focusById=new Map(focus?.entries.map(item=>[item.assetId,item])??[]);
   const orderedExceptions=[...(mail?.exceptions?.entries??[])].sort((a,b)=>
     (focus?.entries.findIndex(item=>item.assetId===a.assetId)??0)-(focus?.entries.findIndex(item=>item.assetId===b.assetId)??0));
@@ -110,12 +131,23 @@ export function WhatsappOperationalUpdates({mode='overview',variant='area'}:{mod
                     <p className="text-xs text-muted-foreground">{item.mine||'Faena por conciliar'} · {item.conflict?'Reportes contradictorios':'Fuera de servicio informado'}</p></div>
                   <Link prefetch={false} href={'/dashboard/mantenimiento/equipos/'+encodeURIComponent(item.assetId)+'/ficha'} className="shrink-0 text-xs underline underline-offset-2">Ver equipo</Link>
                 </div>
+                {historyById.get(item.assetId)?.state==='still_reported'?<p className="mt-1 text-xs text-muted-foreground">Reportado desde {date(historyById.get(item.assetId)!.observedSince)} · {count(historyById.get(item.assetId)!.reportedDays)} días con reporte consecutivo (no horas de detención).</p>:null}
                 {focusById.has(item.assetId)?<p className="mt-2 text-xs font-medium">{focusById.get(item.assetId)?.label} · {focusById.get(item.assetId)?.owner}</p>:null}
                 <EquipmentRecoveryDetail recovery={mail.recoveryByAsset?.[item.assetId]}/>
               </div>)}
             </div>
             {mail.exceptions.hiddenCount>0?<p className="text-xs text-muted-foreground">{count(mail.exceptions.hiddenCount)} equipos sin detalle disponible para este alcance.</p>:null}
           </section>:null}
+          {history?.state==='available'&&outcomes.length>0?<section aria-label="Seguimiento reciente" className="space-y-2 border-t border-border pt-2">
+            <h3 className="font-medium">Seguimiento últimos 7 días</h3>
+            <div className="divide-y divide-border">{outcomes.map(item=><Link key={item.assetId} prefetch={false}
+              href={'/dashboard/mantenimiento/equipos/'+encodeURIComponent(item.assetId)+'/ficha'} className="block py-2 hover:bg-muted/30">
+              <p className="font-medium">{item.name}</p>
+              <p className="text-xs text-muted-foreground">{item.mine||'Faena por conciliar'} · {historyStateLabel(item.state)} · último reporte {date(item.latestDay)}</p>
+            </Link>)}</div>
+          </section>:null}
+          {history?.state==='available'&&(history.hiddenCount??0)>0?<p className="text-xs text-muted-foreground">Seguimiento: {count(history.hiddenCount)} equipos sin detalle comprobable en este alcance.</p>:null}
+          {history?.state==='unavailable'?<p className="text-xs text-muted-foreground">Historial de recuperación no comprobado.</p>:null}
           {!recoveryOnly&&availableMail&&mail.mines.length>0?<div className="divide-y divide-border">
             {mail.mines.map(mine=><div key={mine.mine} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
               <span className="font-medium">{mine.mine}</span>

@@ -409,15 +409,23 @@ function StoppedSlide({ data }: { data: any }) {
   const hasDaily=daily?.state==='available';
   const dailyEntries=hasDaily?daily.entries:[];
   const dailyIds=new Set(dailyEntries.map(item=>item.assetId));
+  const history=daily?.history;
+  const outcomes=history?.state==='available'?history.entries.filter(item=>item.state!=='still_reported'):[];
+  const validated=outcomes.filter(item=>item.state==='available_validated');
+  const reportedReturns=outcomes.filter(item=>item.state==='available_review');
+  const uncertain=outcomes.filter(item=>item.state==='no_update'||item.state==='conflict_or_unknown');
   const legacy=Array.isArray(data?.stoppedRows)?data.stoppedRows:[];
   const canonicalById=new Map<string,string|null>((Array.isArray(data?.rows)?data.rows:[]).map((row:any)=>[String(row.canonicalAssetId),row.canonicalStatus||null]));
   const otherRows=legacy.filter((row:any)=>!dailyIds.has(String(row.canonicalAssetId)));
   const rows=[
     ...dailyEntries.map(item=>[
       item.name,item.mine||'Faena por conciliar',canonicalById.get(item.assetId)||'Sin confirmación registrada',
-      'Fuera de servicio informado · '+shortDate(daily?.date,true),
+      'Fuera de servicio informado · '+shortDate(daily?.date,true)+(item.observedSince?' · desde '+shortDate(item.observedSince):''),
       item.orderCount===null?'Por comprobar':item.orderNumbers.join(', ')||(item.orderCount?'OT vinculada':'Sin OT identificada'),
-      item.label+' · '+item.owner+' · '+item.nextAction,
+      item.label+' · '+item.owner+' · '+item.nextAction+
+        ((item.activityReviewOrders??0)>0?' · '+item.activityReviewOrders+' OT sin nuevo registro ≥48 h':'')+
+        ((item.reservationOrders??0)>0?' · '+item.reservationOrders+' OT con reserva por entregar':'')+
+        ((item.overduePurchases??0)>0?' · '+item.overduePurchases+' compras atrasadas':''),
     ]),
     ...otherRows.map((row:any)=>[
       row.assetName,row.site,row.canonicalStatus || 'Sin confirmación registrada',
@@ -447,9 +455,14 @@ function StoppedSlide({ data }: { data: any }) {
           Equipos informados como detenidos en el corte del {shortDate(review.cutoff, true)}: {number(reportedStops, 0)}.
         </p>
       )}
+      {history?.state==='available'?<div className="space-y-1 px-2 text-sm text-[var(--tower-ink-muted)]">
+        <p>Seguimiento 7 días: {number(validated.length,0)} disponibles en reporte validado · {number(reportedReturns.length,0)} disponibles informados por validar · {number(uncertain.length,0)} sin actualización o por conciliar.{(history.hiddenCount??0)>0?' '+number(history.hiddenCount,0)+' sin detalle.':''}</p>
+        {outcomes.length>0?<p className="break-words">{outcomes.slice(0,4).map(item=>item.name+' · '+(item.state==='available_validated'?'Reporte validado':item.state==='available_review'?'Por validar':item.state==='no_update'?'Sin reporte de hoy':'Por conciliar')).join(' | ')}{outcomes.length>4?' · '+(outcomes.length-4)+' más':''}</p>:null}
+      </div>:null}
+      {history?.state==='unavailable'?<p className="px-2 text-sm text-[var(--tower-ink-muted)]">Seguimiento histórico no comprobado.</p>:null}
       <Panel title="Recuperación de equipos" subtitle="Estado confirmado, última señal y próxima revisión por área">
-        {rows.length===0?<div className="flex min-h-40 flex-col items-center justify-center rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] p-6 text-center" role="status">
-          <p className="text-xl font-semibold text-[var(--tower-ink)]">{hasDaily&&daily.reported===0?'Sin equipos fuera de servicio identificados en los reportes de hoy':'Sin detalle suficiente para comprobar la recuperación'}</p>
+        {rows.length === 0?<div className="flex min-h-40 flex-col items-center justify-center rounded-md border border-[var(--tower-border)] bg-[var(--tower-surface-muted)] p-6 text-center" role="status">
+          {hasDaily&&daily.reported===0&&data?.summary?.stoppedAssets === 0?<><CheckCircle2 className="h-9 w-9 text-emerald-600 dark:text-emerald-300" aria-hidden="true"/><p className="text-xl font-semibold text-[var(--tower-ink)]">Sin detenciones vigentes reportadas en las fuentes consultadas</p></>:<><p className="text-xl font-semibold text-[var(--tower-ink)]">Sin datos suficientes</p><p className="mt-2 text-sm text-[var(--tower-ink-muted)]">No hay evidencia suficiente para confirmar el estado de detenciones.</p></>}
           <p className="mt-2 max-w-xl text-sm text-[var(--tower-ink-muted)]">La ausencia de registros no confirma que toda la flota esté operativa.</p>
         </div>:<DataTable
             headers={['Equipo','Faena','Estado confirmado','Última señal','OT','Siguiente acción / área']}
