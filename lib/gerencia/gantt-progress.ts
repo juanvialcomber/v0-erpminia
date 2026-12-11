@@ -1,3 +1,5 @@
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
+
 export type GanttGateState = 'verified' | 'pending' | 'blocked';
 
 export type GanttGate = {
@@ -212,7 +214,7 @@ export const ganttUnits: GanttUnit[] = [
     reviewedAt: null,
     sourceStatus: 'N/D',
     gates: gates('pending','pending','pending','pending','pending'),
-    nextDelivery: 'Definir baseline de ingreso y control operacional de planta.',
+    nextDelivery: 'Actualizar el corte de turnos y leyes; conciliar tratamiento y stock Minas–Planta con fuentes del mismo período.',
   },
   {
     key: 'finanzas',
@@ -230,7 +232,7 @@ export const ganttUnits: GanttUnit[] = [
       acceptance: 'Validación formal de Finanzas/Gerencia pendiente.',
     }),
     blocker: 'Validación operacional con Daniel/Gerencia pendiente.',
-    nextDelivery: 'Cerrar cola de conciliación y validación de Finanzas.',
+    nextDelivery: 'Conciliar la exposición observada en Laudus con OC, recepción, factura y pago; separar excepciones para revisión de Finanzas.',
   },
   {
     key: 'laboratorio',
@@ -361,7 +363,7 @@ export function overallProgress(units: GanttUnit[] = ganttUnits): number | null 
 }
 
 export function currentPhase(now = new Date()): string {
-  const iso = now.toISOString().slice(0, 10);
+  const iso = currentChileDate(now);
   const active = ganttUnits.find((unit) => unit.phase !== 'Transversal' && unit.startsOn <= iso && unit.endsOn >= iso);
   return active?.phase ?? 'Fuera del rango planificado';
 }

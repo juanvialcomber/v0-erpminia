@@ -8,6 +8,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import useSWR from 'swr';
 import { useAuth } from '@/hooks/use-auth';
+import Link from 'next/link';
+import type { GanttLiveEvidence } from '@/lib/gerencia/gantt-live-evidence';
 import { currentPhase, ganttUnits, overallProgress, unitProgress, type GanttUnit } from '@/lib/gerencia/gantt-progress';
 
 type GanttAssignee = { fullName: string; roleKey: string };
@@ -50,9 +52,71 @@ function sourceStatusLabel(status: GanttUnit['sourceStatus']) {
   return 'Calculado';
 }
 
+const sourceStateLabels: Record<string,string> = { missing:'Sin documento', conflict:'Fuentes contradictorias', unavailable:'Consulta no disponible' };
+const programStateLabels: Record<string,string> = { received:'Recibido · pendiente de aprobación', approved:'Aprobado para el período', missing:'Sin programa documentado', conflict:'Programas en conflicto', unavailable:'Consulta no disponible' };
+const purchaseStateLabels: Record<string,string> = { awaiting_quote:'Por cotizar', awaiting_award:'Por adjudicar', awaiting_receipt:'Por recibir', ready_for_issue:'Listas para entrega', received:'Recibidas', closed:'Cerradas', cancelled:'Anuladas', canceled:'Anuladas' };
+
+function cutoffLabel(value:string|null) {
+  return value ? date.format(new Date(value+'T12:00:00')) : 'Sin fecha';
+}
+const evidenceNumber=new Intl.NumberFormat('es-CL',{maximumFractionDigits:3});
+const amountLabel=(value:number|null|undefined)=>typeof value==='number'&&Number.isFinite(value)?evidenceNumber.format(value):'Sin respaldo';
+
+function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLiveEvidence|null}) {
+  if(!['minas','compras','planta','finanzas'].includes(unitKey))return null;
+  if(!evidence)return <p className="text-xs text-muted-foreground">No se pudo consultar el respaldo operacional de esta revisión.</p>;
+  if(unitKey==='minas'){
+    const m=evidence.minas;
+    if(!m)return <p className="text-xs text-muted-foreground">Los respaldos de Minas requieren acceso al módulo Producción.</p>;
+    return <div className="space-y-2 border-t pt-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Evidencia operacional · {cutoffLabel(evidence.day)}</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/produccion/minas">Revisar cierre y programa</Link></div>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {([['Stock Minas–Planta',m.stock],['Estadísticas de producción',m.statistics]] as const).map(([label,source])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 font-medium">{source.state==='available'?cutoffLabel(source.end):sourceStateLabels[source.state]??'No disponible'}</dd>{source.file?<p className="mt-1 break-words text-xs text-muted-foreground">{source.file}</p>:null}{source.end&&source.end<evidence.day?<p className="text-xs text-muted-foreground">Corte anterior a la jornada.</p>:null}</div>)}
+        <div><dt className="text-xs text-muted-foreground">Programa vigente al día</dt><dd className="mt-1 font-medium">{programStateLabels[m.program.state]??'No disponible'}</dd>{m.program.start&&m.program.end?<p className="mt-1 text-xs text-muted-foreground">{cutoffLabel(m.program.start)} – {cutoffLabel(m.program.end)}</p>:null}{m.program.source?<p className="break-words text-xs text-muted-foreground">{m.program.source}</p>:null}</div>
+      </dl>
+      {m.balance?<details className="rounded-md border px-3 py-2">
+        <summary className="cursor-pointer font-medium">Balance Minas–Planta · {m.balance.balancedDays}/{m.balance.expectedDays} días con balance de fuente</summary>
+        <p className="mt-2 text-xs text-muted-foreground">{cutoffLabel(m.balance.start)} – {cutoffLabel(m.balance.end)} · toneladas</p>
+        <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {([['Stock inicial',m.balance.openingTons],['Extracción Peumo',m.balance.peumoTons],['Extracción Don Jaime',m.balance.donJaimeTons],['Transporte informado',m.balance.transportTons],['Consumo',m.balance.consumptionTons],['Ajustes de apertura',m.balance.adjustmentsTons],['Stock final informado',m.balance.closingTons],['Diferencia residual',m.balance.residualTons]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{amountLabel(value)}</dd></div>)}
+        </dl>
+        {m.balance.exceptions.length>0?<div className="mt-3 border-t pt-2"><p className="font-medium">Excepciones del período ({m.balance.exceptions.length})</p><ul className="mt-1 space-y-1 text-xs">{m.balance.exceptions.map(item=><li key={item.date}>{cutoffLabel(item.date)} · {item.status==='source_balanced'?'Ajuste de apertura':item.status==='difference'?'Diferencia de balance':'Respaldo incompleto'}{item.adjustmentTons!==null&&item.adjustmentTons!==0?' · '+amountLabel(item.adjustmentTons)+' t':''}</li>)}</ul></div>:null}
+        <p className="mt-2 text-xs text-muted-foreground">Conciliación documental, no recepción física independiente ni aprobación del ajuste.</p>
+      </details>:null}
+      <p className="text-xs text-muted-foreground">El corte y el programa son respaldo de revisión. Un borrador no habilita una comparación con plan aprobado ni acredita cumplimiento.</p>
+    </div>;
+  }
+  if(unitKey==='planta'){
+    const p=evidence.planta;
+    if(!p)return <p className="text-xs text-muted-foreground">Los respaldos de Planta requieren acceso a Producción.</p>;
+    return <div className="space-y-2 border-t pt-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Planta</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/produccion/planta-metalurgia#reportes-planta">Revisar reportes metalúrgicos</Link></div>
+      {p.state==='available'?<><p>Último corte metalúrgico: <strong>{cutoffLabel(p.cutoff)}</strong>.</p><p>{amountLabel(p.days)} días con registros en el mes del corte · {amountLabel(p.shifts)} turnos identificados · {amountLabel(p.assayed)} con análisis reportado.</p>{p.cutoff&&p.cutoff<evidence.day?<p className="text-xs text-muted-foreground">Fuente anterior a la jornada. Actualizar reportes y conciliar consumo con Minas–Planta.</p>:null}</>:<p className="text-muted-foreground">{p.state==='missing'?'Sin corte metalúrgico registrado.':'Cobertura metalúrgica no verificable.'}</p>}
+      <p className="text-xs text-muted-foreground">Los turnos con análisis no certifican el cierre de producción.</p>
+    </div>;
+  }
+  if(unitKey==='finanzas'){
+    const p=evidence.finanzas;
+    if(!p)return <p className="text-xs text-muted-foreground">Los respaldos financieros requieren acceso a Finanzas.</p>;
+    return <div className="space-y-2 border-t pt-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Punto de partida · Finanzas</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/finanzas/compras">Conciliar OC, recepción, factura y pago</Link></div>
+      {p.state==='available'?<p><strong>{amountLabel(p.observedRows)}</strong> registros de facturas Laudus con saldo pendiente en CLP, al momento de consulta.</p>:<p className="text-muted-foreground">No se pudo comprobar la exposición financiera observada.</p>}
+      <p className="text-xs text-muted-foreground">Lectura de Laudus. No constituye una cuenta por pagar aprobada en MOTIL ni autoriza pagos. Conciliar factura, OC, recepción y pago.</p>
+    </div>;
+  }
+  const p=evidence.compras;
+  if(!p)return <p className="text-xs text-muted-foreground">Los respaldos de Compras requieren acceso al módulo Compras.</p>;
+  return <div className="space-y-2 border-t pt-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">Seguimiento operacional · {cutoffLabel(evidence.day)}</h4><Link className="text-sm font-medium underline underline-offset-4" href="/dashboard/compras/flujo">Revisar flujo de compras</Link></div>
+    {p.state==='available'?<><p>{p.total?.toLocaleString('es-CL')} solicitudes de origen operacional (todos los estados, no solo este período).{p.excludedUatRequests!==null&&p.excludedUatRequests>0?' '+amountLabel(p.excludedUatRequests)+' solicitudes de prueba excluidas.':''}</p>{p.stages.length?<dl className="flex flex-wrap gap-x-6 gap-y-2">{p.stages.map(stage=><div key={stage.status}><dt className="text-xs text-muted-foreground">{purchaseStateLabels[stage.status]??'Otro estado: '+stage.status}</dt><dd className="mt-1 font-medium tabular-nums">{stage.count.toLocaleString('es-CL')}</dd></div>)}</dl>:null}</>:<p className="text-muted-foreground">{p.state==='conflict'?'Hay solicitudes con estados contradictorios.':'No fue posible comprobar toda la cobertura de compras.'}</p>}
+    <p className="text-xs text-muted-foreground">Una solicitud lista para entrega no es una entrega realizada; ninguna etapa sustituye el visto bueno del área.</p>
+  </div>;
+}
+
 export default function GanttProgressPage() {
   const { user, loading, role } = useAuth();
   const [reviews, setReviews] = useState<AcceptanceReview[]>([]);
+  const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -77,6 +141,7 @@ export default function GanttProgressPage() {
         if (!response.ok) throw new Error(payload.error || 'No fue posible cargar el Gantt.');
         if (!active) return;
         setReviews(Array.isArray(payload.reviews) ? payload.reviews : []);
+        setOperationalEvidence(payload.operationalEvidence ?? null);
         setReviewableUnitKeys(Array.isArray(payload.reviewableUnitKeys) ? payload.reviewableUnitKeys : []);
       })
       .catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : 'No fue posible cargar el Gantt.'); })
@@ -135,7 +200,7 @@ export default function GanttProgressPage() {
       </header>
 
       <section className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-2 xl:grid-cols-4">
-        <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Avance general</p><p className="mt-1 text-3xl font-semibold tracking-tight">{displayOverall == null ? 'N/D' : `${displayOverall}%`}</p><p className="mt-1 text-xs text-muted-foreground">Promedio de las áreas que ya tienen una revisión.</p></div>
+        <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Avance de áreas revisadas</p><p className="mt-1 text-3xl font-semibold tracking-tight">{displayOverall == null ? 'N/D' : `${displayOverall}%`}</p><p className="mt-1 text-xs text-muted-foreground">Promedio de las áreas que ya tienen una revisión.</p></div>
         <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Etapa actual</p><p className="mt-1 text-xl font-semibold tracking-tight">{phase}</p><p className="mt-1 text-xs text-muted-foreground"></p></div>
         <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Áreas revisadas</p><p className="mt-1 text-xl font-semibold tracking-tight">{reviewedUnits} de {displayUnits.length} áreas</p><p className="mt-1 text-xs text-muted-foreground">Las áreas sin revisión no se cuentan en el promedio.</p></div>
         <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Cómo se calcula</p>{/* Regla de cálculo del modelo: 5 gates × 20%. La interfaz lo explica como cinco revisiones iguales. */}<p className="mt-1 text-xl font-semibold tracking-tight">5 revisiones iguales</p><p className="mt-1 text-xs text-muted-foreground">Archivos · Tareas · Permisos · Prueba · Visto bueno.</p></div>
@@ -159,6 +224,7 @@ export default function GanttProgressPage() {
               </div>
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{unit.gates.map((gate) => <details key={gate.key} className="rounded-md border bg-muted/10 px-3 py-2"><summary className="cursor-pointer text-xs font-medium">{gate.label}<span className="ml-2 text-[10px] text-muted-foreground">{stateLabel(gate.state)}</span></summary><p className="mt-2 text-xs text-muted-foreground">{gate.evidence || 'Sin evidencia registrada todavía.'}</p></details>)}</div>
               <div className="grid gap-3 rounded-md bg-muted/25 px-4 py-3 text-sm md:grid-cols-2"><div><p className="text-xs font-medium text-muted-foreground">Siguiente paso</p><p className="mt-1">{unit.nextDelivery}</p></div><div><p className="text-xs font-medium text-muted-foreground">Qué lo detiene</p><p className="mt-1">{unit.blocker || 'Sin bloqueo registrado.'}</p></div></div>
+              <OperationalEvidence unitKey={unit.key} evidence={operationalEvidence} />
                 {unit.workItems?.length ? (
                   <section className="space-y-3" aria-label={`Tareas de ${unit.name}`}>
                     <div>
