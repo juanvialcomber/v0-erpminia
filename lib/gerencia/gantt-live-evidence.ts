@@ -32,9 +32,9 @@ async function readMines(context: OrganizationSuccessContext, day: string): Prom
   ]);
   const d=stock.status==='fulfilled'?stock.value.document:null;
   const source=stock.status==='fulfilled'&&stock.value.state==='available'
-    ? summarizeGanttSource(d?[d]:[],null) : missingSource(stock.status==='fulfilled'?stock.value.state:'unavailable');
+    ? summarizeGanttSource(d?[d]:[],null,day) : missingSource(stock.status==='fulfilled'?stock.value.state:'unavailable');
   const statistical=statistics.status==='fulfilled'
-    ? summarizeGanttSource(statistics.value.data,statistics.value.error) : missingSource('unavailable');
+    ? summarizeGanttSource(statistics.value.data,statistics.value.error,day) : missingSource('unavailable');
   const p=program.status==='fulfilled'?program.value:null;
   let balance: NonNullable<GanttLiveEvidence['minas']>['balance']=null;
   if(stock.status==='fulfilled'&&stock.value.state==='available'&&d&&source.state==='available'&&d.period_end&&d.period_end<=day){
