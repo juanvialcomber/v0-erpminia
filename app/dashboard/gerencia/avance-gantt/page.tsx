@@ -3,6 +3,7 @@ import { OperationLinks } from '@/components/production/operation-links';
 
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { WeeklyTimeline } from './weekly-timeline';
+import { GanttAcceptanceMatrix } from '@/components/operations/gantt-acceptance-matrix';
 import { GanttManagementPerformance } from '@/components/operations/gantt-management-performance';
 import { OperationalExceptions } from '@/components/operations/operational-exceptions';
 import { LiveReviewOverview } from '@/components/operations/live-review-overview';
@@ -125,6 +126,7 @@ function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLi
 export default function GanttProgressPage() {
   const { user, loading, role } = useAuth();
   const [reviews, setReviews] = useState<AcceptanceReview[]>([]);
+  const [latestUnitReviews,setLatestUnitReviews]=useState<AcceptanceReview[]|null>(null);
   const [milestoneReviews, setMilestoneReviews] = useState<MinasGanttReview[] | null>(null);
   const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
@@ -154,6 +156,7 @@ export default function GanttProgressPage() {
         if (!response.ok) throw new Error(payload.error || 'No fue posible cargar el Gantt.');
         if (!active) return;
         setReviews(Array.isArray(payload.reviews) ? payload.reviews : []);
+        setLatestUnitReviews(Array.isArray(payload.latestUnitReviews)?payload.latestUnitReviews:null);
         setOperationalEvidence(payload.operationalEvidence ?? null);
         setMilestoneReviews(Array.isArray(payload.milestoneReviews) ? payload.milestoneReviews : null);
         setReviewableUnitKeys(Array.isArray(payload.reviewableUnitKeys) ? payload.reviewableUnitKeys : []);
@@ -165,13 +168,13 @@ export default function GanttProgressPage() {
 
   const latestByUnit = useMemo(() => {
     const latest = new Map<string, AcceptanceReview>();
-    for (const review of reviews) if (!latest.has(review.unit_key)) latest.set(review.unit_key, review);
+    for (const review of latestUnitReviews??[]) if (!latest.has(review.unit_key)) latest.set(review.unit_key, review);
     return latest;
-  }, [reviews]);
+  }, [latestUnitReviews]);
   const displayUnits = useMemo(() => ganttUnits.map((unit): GanttUnit => {
     const latest = latestByUnit.get(unit.key);
     if (!latest) return unit;
-    const state = latest.decision === 'accepted' ? 'verified' : 'blocked';
+    const state = latest.decision === 'accepted' ? (latest.evidence_reference?.trim()?'verified':'pending') : 'blocked';
     const decisionLabel = latest.decision === 'accepted' ? 'Aceptada' : 'Correcciones solicitadas';
     const evidence = `${decisionLabel} por ${latest.reviewer_name} el ${reviewDate.format(new Date(latest.created_at))}. ${latest.comment}${latest.evidence_reference ? ` Evidencia: ${latest.evidence_reference}` : ''}`;
     return { ...unit, gates: unit.gates.map((gate) => gate.key === 'acceptance' ? { ...gate, state, evidence } : gate) };
@@ -197,6 +200,7 @@ export default function GanttProgressPage() {
         setMilestoneReviews(current => [payload.review, ...(current ?? [])]);
       } else {
         setReviews(current => [payload.review, ...current]);
+        setLatestUnitReviews(current=>current?[payload.review,...current.filter(r=>r.unit_key!==payload.review.unit_key)]:null);
       }
       form.reset();
       setFormSuccess('Revisión guardada en el historial.');
@@ -227,6 +231,7 @@ export default function GanttProgressPage() {
       <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
       <OperationalExceptions areas={operationalEvidence?.reviewAreas} day={operationalEvidence?.day} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <GanttManagementPerformance/>
+      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} reviewable={reviewableUnitKeys}/>
       <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 

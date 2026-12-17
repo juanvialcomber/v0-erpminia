@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getUserModuleAccess, MODULE_KEYS } from '@/lib/api/module-access';
 import { readGanttLiveEvidence } from '@/lib/gerencia/gantt-live-evidence';
-import { minasGanttItems } from '@/lib/gerencia/gantt-progress';
+import { ganttUnits, minasGanttItems } from '@/lib/gerencia/gantt-progress';
 import { minasGanttReviewColumns, readMinasGanttReviews } from '@/lib/gerencia/minas-gantt-reviews';
 import type { MinasGanttReview } from '@/lib/gerencia/minas-gantt-types';
 import { isCalendarDate } from '@/lib/production/stock-reconciliation.mjs';
@@ -35,12 +35,17 @@ export async function GET(request: NextRequest) {
     .limit(200);
   if (error) return NextResponse.json({ error: 'No se pudo leer el historial de aceptación Gantt.' }, { status: 503 });
 
-  const [milestoneReviews, operationalEvidence] = await Promise.all([
+  const [milestoneReviews, operationalEvidence, latestResults] = await Promise.all([
     readMinasGanttReviews(context), readGanttLiveEvidence(context, moduleAccess.access),
+    Promise.all(ganttUnits.map(unit=>context.supabase.from('gantt_acceptance_reviews')
+      .select('id,unit_key,decision,reviewer_profile_id,reviewer_name,comment,evidence_reference,created_at')
+      .eq('organization_id',context.organizationId).eq('unit_key',unit.key).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1))),
   ]);
+  const latestUnitReviews=latestResults.some(r=>r.error)?null:latestResults.flatMap(r=>r.data??[]);
   return NextResponse.json({
     milestoneReviews,
     reviews: data || [],
+    latestUnitReviews,
     operationalEvidence,
     canReview: reviewer,
     reviewableUnitKeys: reviewer ? REVIEWABLE_UNIT_KEYS : [],
@@ -75,6 +80,8 @@ export async function POST(request: NextRequest) {
   if (evidenceReference && evidenceReference.length > 1000) {
     return NextResponse.json({ error: 'La referencia de evidencia no puede superar 1.000 caracteres.' }, { status: 422 });
   }
+
+  if(decision==='accepted'&&!evidenceReference)return NextResponse.json({error:'Adjunta una referencia de respaldo para aceptar el área o hito.'},{status:422});
 
   const review = {
     organization_id: context.organizationId,
