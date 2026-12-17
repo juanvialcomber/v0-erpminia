@@ -231,7 +231,7 @@ export default function GanttProgressPage() {
       <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
       <OperationalExceptions areas={operationalEvidence?.reviewAreas} day={operationalEvidence?.day} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <GanttManagementPerformance/>
-      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} reviewable={reviewableUnitKeys}/>
+      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} reviewable={reviewableUnitKeys} day={operationalEvidence?.day}/>
       <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 
