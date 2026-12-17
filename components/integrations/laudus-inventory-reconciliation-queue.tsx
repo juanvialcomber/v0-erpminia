@@ -52,8 +52,6 @@ type ReviewRow = {
 type Payload = {
   rows: ReviewRow[];
   canDecide: boolean;
-  latestCount?:{amount:string;unit:string;countedAt:string;decision:'approved_for_opening'|'recount_required'|null}|null;
-  countEvidenceUnavailable?:boolean;
   summary: { pending: number; mismatches: number; negativeStock: number };
 };
 
@@ -146,15 +144,6 @@ export function LaudusInventoryReconciliationQueue({focus,invalidFocus=false}:{f
             ].map(item=><div key={item.label} className="min-w-0"><p className="text-xs text-muted-foreground">{item.label}</p><p className="mt-1 break-words font-semibold tabular-nums">{fmt(item.value)}{item.value!==null&&row.unit?' '+row.unit:''}</p></div>)}
           </div>:<div className="rounded-md border p-3"><p className="text-sm font-medium">Saldo negativo registrado en Laudus</p>{row.negativePositions.length?row.negativePositions.map((position,i)=><div key={i} className="mt-2 flex items-start justify-between gap-3 text-sm"><span>{position.warehouse_name||'Bodega sin nombre'}</span><span className="font-medium tabular-nums">{fmt(position.warehouse_stock)} {row.unit||''}</span></div>):<p className="mt-2 text-sm text-muted-foreground">No hay detalle de las posiciones. Revisa la fuente antes de decidir.</p>}</div>}
           <p className="text-xs text-muted-foreground">Son saldos registrados, no una confirmación de existencia física. Diferencia = MOTIL menos Laudus.</p>
-          {focus&&<div className="rounded-md bg-muted/35 p-3 text-sm">
-            <p className="font-medium">Último conteo físico · Bodega Central</p>
-            {data.countEvidenceUnavailable?<p className="mt-1 text-xs text-muted-foreground">No pudimos verificar el conteo. Actualiza antes de decidir.</p>:
-             data.latestCount?<div className="mt-1 space-y-1">
-              <p className="tabular-nums">{data.latestCount.amount.replace(/\.(\d*?[1-9])0+$/,'.$1').replace(/\.0+$/,'').replace('.',',')} {data.latestCount.unit} · {dateLabel(data.latestCount.countedAt)}</p>
-              <p className="text-xs text-muted-foreground">{data.latestCount.decision==='approved_for_opening'?'Aprobado para apertura':data.latestCount.decision==='recount_required'?'Requiere reconteo':'Conteo registrado · sin confirmación de apertura'}. Esto no cambia el stock.</p>
-             </div>:<p className="mt-1 text-xs text-muted-foreground">Sin conteo físico registrado para este material.</p>}
-          </div>}
-          {focus&&<BodegaPendingDeliveries key={focus.productId} productId={focus.productId}/>}
           {countHref&&<Button asChild variant="outline" className="w-full"><Link href={countHref} prefetch={false}>Registrar conteo físico de este material</Link></Button>}
           {data.canDecide?<div className="space-y-3 border-t pt-4">
             <p className="text-sm font-medium">¿Es válida la evidencia de Laudus para este caso?</p>

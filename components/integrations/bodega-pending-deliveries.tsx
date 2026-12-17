@@ -50,8 +50,13 @@ export function BodegaPendingDeliveries({ productId }: { productId?: string }) {
   const [page, setPage] = useState(0);
   const params = new URLSearchParams({ mode: 'pending_reconciliation', page: String(page) });
   if (productId) params.set('productId', productId);
-  const { data, error, mutate } = useSWR('/api/bodega/vales?' + params, fetchPending, { shouldRetryOnError: false });
-  if (!error && !data) return null;
+  const { data, error, mutate, isLoading } = useSWR('/api/bodega/vales?' + params, fetchPending, { shouldRetryOnError: false });
+  if (!error && !data) {
+    if (!productId) return null;
+    return <p className="text-xs text-muted-foreground" role="status">
+      {isLoading ? 'Consultando vales del material…' : 'Sin acceso para verificar los vales de este material.'}
+    </p>;
+  }
   return <section className="space-y-2 rounded-md bg-muted/35 p-3 text-sm" aria-label="Entregas físicas pendientes">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-medium">Entregas físicas pendientes · Bodega Central</h3>
