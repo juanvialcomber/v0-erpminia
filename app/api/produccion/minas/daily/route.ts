@@ -5,7 +5,7 @@ import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess, getUserModuleAccess } from '@/lib/api/module-access';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
 import { compareReportedExtraction, extractionMonthEnd, currentChileDate, resolveDailyProgramDates } from '@/lib/production/engineering-plan-period.mjs';
-import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory } from '@/lib/production/stock-reconciliation.mjs';
+import { isCalendarDate, reconcileStockDay, buildDailyClosureHistory, summarizeMinasMonthToDate } from '@/lib/production/stock-reconciliation.mjs';
 import { readMinasStockSource } from '@/lib/production/minas-stock-source';
 import { readMiningRestrictions } from '@/lib/production/mining-restrictions';
 import { resolveMiningPlanningRole } from '@/lib/dashboard/mining-planning-home.mjs';
@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
   const stockDocument=stock.document;
   const daily=reconcileStockDay(stock.rows,stockDocument,requestedDate);
   const date = daily.date;
+  const stockPeriod=date&&daily.dates.includes(date)?summarizeMinasMonthToDate(stock.rows,stockDocument,date):null;
   const { currentDate: planDate, selectedDate: selectedProgramDate } = resolveDailyProgramDates(date, currentChileDate());
   const currentProgramPromise = readDocumentedProgram(context, planDate);
   const selectedProgramPromise = selectedProgramDate === planDate ? currentProgramPromise : readDocumentedProgram(context, selectedProgramDate);
@@ -159,7 +160,7 @@ export async function GET(request: NextRequest) {
     extraction: peumo.extraction, program: peumo.program,
     reconciliation: peumo.extraction.dailyTons !== null && peumo.program?.monthlyMineTons !== null && peumo.program && date && date >= peumo.program.periodStart && date <= peumo.program.periodEnd
       ? 'daily_schedule_missing' : 'pending_evidence',
-    mines, balance: daily.balance, planDate, history, monthlySummary, receivedProgram, selectedProgram, selectedProgramDate, review, restrictions,
+    mines, balance: daily.balance, stockPeriod, planDate, history, monthlySummary, receivedProgram, selectedProgram, selectedProgramDate, review, restrictions,
     sourceCutoff: stockDocument?.period_end ?? null,
     historicalPlantBalance: historicalResult.data?.length === 1 ? historicalResult.data[0] : null,
     planConflict: receivedProgram.state === 'conflict',
