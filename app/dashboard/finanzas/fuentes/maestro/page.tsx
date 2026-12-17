@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
 import { DANIEL_METRIC_LABELS } from '@/lib/finance/daniel-master';
-import type { DanielCalculation, DanielCalculationIssue, DanielMaster, DanielMasterCalculationRun, DanielMasterMetric, DanielMasterRow } from '@/lib/finance/daniel-master';
+import type { DanielCalculationTrace, DanielCalculation, DanielCalculationIssue, DanielMaster, DanielMasterCalculationRun, DanielMasterMetric, DanielMasterRow } from '@/lib/finance/daniel-master';
 
 const API = '/api/finance/sources/daniel-master';
 const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 3 });
@@ -86,6 +86,20 @@ export default function DanielMasterPage() {
 function DanielMasterContent() {
   const [manualSelection, setSelection] = useState<{ sheet: string; row?: number; cell?: string } | null>(null);
   const evidenceSection = useRef<HTMLElement>(null);
+  const traceSection = useRef<HTMLElement>(null);
+  const [traceMetric, setTraceMetric] = useState<DanielMasterMetric | null>(null);
+  const trace = useSWR<DanielCalculationTrace>(traceMetric ? `${API}?trace=${encodeURIComponent(traceMetric.id)}` : null, fetcher);
+  const traceData = trace.data?.metricId === traceMetric?.id ? trace.data : undefined;
+  useEffect(() => {
+    if (!traceMetric) return;
+    traceSection.current?.focus({ preventScroll: true });
+    traceSection.current?.scrollIntoView({ block: 'nearest' });
+  }, [traceMetric]);
+  function showCell(sheet: string, row: number, cell?: string) {
+    setSelection({ sheet, row, cell });
+    evidenceSection.current?.focus({ preventScroll: true });
+    evidenceSection.current?.scrollIntoView({ block: 'start' });
+  }
   const { data, error, isLoading, mutate } = useSWR<DanielMaster>(API, fetcher);
   const metricId = useSearchParams().get('metric');
   const linkedMetric = metricId ? data?.metrics.find((metric) => metric.id === metricId) : undefined;
@@ -164,6 +178,40 @@ function DanielMasterContent() {
         )}
       </section>
 
+      {traceMetric && (
+        <section ref={traceSection} tabIndex={-1} className="scroll-mt-24 space-y-3 rounded-md bg-primary/5 p-4" aria-label="Celdas usadas en el recálculo">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">Celdas usadas en el recálculo</h2>
+              <p className="text-sm text-muted-foreground">{DANIEL_METRIC_LABELS[traceMetric.code] ?? traceMetric.code} · {traceMetric.sheet} · {traceMetric.cell ?? 'Sin celda de origen'}</p>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={() => setTraceMetric(null)}>Cerrar insumos</Button>
+          </div>
+          {trace.isLoading && <p role="status" className="text-sm text-muted-foreground">Buscando celdas del maestro…</p>}
+          {trace.error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            <p>No se pudo consultar el recálculo.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void trace.mutate()}>Reintentar</Button>
+          </div>}
+          {traceData && <div className="space-y-2 text-sm">
+            <CalculationResult result={traceData.result} unit={traceMetric.unit} />
+            {traceData.result.status === 'blocked' && traceData.inputs.length > 0 && <p className="text-xs text-muted-foreground">Solo se muestran las celdas consultadas antes del bloqueo.</p>}
+            {traceData.inputs.length > 0 ? <>
+              <p className="text-xs text-muted-foreground">Los valores aquí son los guardados en Excel. Una celda de fórmula puede tener un resultado guardado distinto del recálculo.</p>
+              <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {traceData.inputs.map(input => <li key={input.address} className="min-w-0 rounded-md bg-card p-2">
+                  {input.kind === 'blank' ? <span className="font-medium">{input.address}</span> :
+                    <Button type="button" variant="link" size="sm" className="h-auto px-0" onClick={() => showCell(traceData.sheet, input.row, input.address)}>
+                      Ver {input.address}
+                    </Button>}
+                  <span className="ml-2 break-words">{input.kind === 'blank' ? 'Celda vacía' : input.kind === 'error' ? 'Error de Excel' : input.kind === 'formula' ? 'Fórmula' : 'Dato de origen'}{input.stored == null ? '' : ` · ${String(input.stored)}`}</span>
+                </li>)}
+              </ul>
+              {traceData.inputCount > traceData.inputs.length && <p className="text-xs text-muted-foreground">Mostrando {traceData.inputs.length} de {traceData.inputCount} celdas consultadas.</p>}
+            </> : <p className="text-xs text-muted-foreground">No hay otras celdas consultadas para este resultado.</p>}
+          </div>}
+        </section>
+      )}
+
       {groups.map(({ domain, title }) => {
         const items = metrics.filter((metric) => metric.domain === domain);
         return (
@@ -182,7 +230,10 @@ function DanielMasterContent() {
                   <tbody className="divide-y">
                     {items.map((metric) => (
                       <tr key={metric.id}>
-                        <th scope="row" className="px-4 py-2 font-medium">{DANIEL_METRIC_LABELS[metric.code] ?? metric.code}</th>
+                        <th scope="row" className="px-4 py-2 font-medium">
+                          {DANIEL_METRIC_LABELS[metric.code] ?? metric.code}
+                          {metric.cell && <Button variant="link" size="sm" type="button" className="block h-auto px-0 pt-1" onClick={() => setTraceMetric(metric)}>Ver insumos</Button>}
+                        </th>
                         <td className="whitespace-nowrap px-4 py-2">{metric.period ? month.format(new Date(metric.period)) : 'Sin período'}</td>
                         <td className="px-4 py-2">
                           <span className="whitespace-nowrap tabular-nums">{displayMetric(metric)}</span>

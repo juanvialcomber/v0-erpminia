@@ -1,6 +1,8 @@
 import type {
   DanielCalculation,
   DanielCalculationIssue,
+  DanielCalculationTrace,
+  DanielTraceInput,
   DanielMasterCell,
   DanielMasterMetric,
   DanielMasterRow,
@@ -25,7 +27,9 @@ class CalculationError extends Error {
   }
 }
 
-function calculateColumn(column: string, rows: DanielMasterRow[]) {
+type ObserveCell = (address: string, cell: DanielMasterCell | undefined) => void;
+
+function calculateColumn(column: string, rows: DanielMasterRow[], observe?: ObserveCell) {
   const addresses = new RegExp(`^${column}([1-9][0-9]*)$`);
   const cells = new Map<string, DanielMasterCell>();
   for (const row of rows) {
@@ -41,6 +45,7 @@ function calculateColumn(column: string, rows: DanielMasterRow[]) {
     if (!(Number(addresses.exec(address)?.[1]) <= 1_048_576) || visiting.size >= 128) {
       throw new CalculationError('unsupported_formula', address);
     }
+    observe?.(address, cells.get(address));
     if (visiting.has(address)) throw new CalculationError('circular_reference', address);
     if (computed.has(address)) return computed.get(address)!;
 
@@ -161,10 +166,11 @@ function agrees(first: number, second: number) {
 export function reconcileDanielMaster(
   metrics: DanielMasterMetric[],
   rowsBySheet: ReadonlyMap<string, DanielMasterRow[]>,
+  observe?: ObserveCell,
 ): Record<string, DanielCalculation> {
   const sheets = new Map(Object.entries(DANIEL_CALCULATION_COLUMNS).flatMap(([sheet, column]) => {
     const rows = rowsBySheet.get(sheet);
-    return rows ? [[sheet, calculateColumn(column, rows)] as const] : [];
+    return rows ? [[sheet, calculateColumn(column, rows, observe)] as const] : [];
   }));
 
   return Object.fromEntries(metrics.map((metric): [string, DanielCalculation] => {
@@ -197,4 +203,27 @@ export function reconcileDanielMaster(
       return [metric.id, { status: 'blocked', reason: error.reason, cell: error.cell }];
     }
   }));
+}
+
+
+export function traceDanielMetric(
+  metric: DanielMasterMetric,
+  rowsBySheet: ReadonlyMap<string, DanielMasterRow[]>,
+): DanielCalculationTrace {
+  const seen = new Set<string>();
+  const inputs: DanielTraceInput[] = [];
+  const result = reconcileDanielMaster([metric], rowsBySheet, (address, cell) => {
+    if (address === metric.cell || seen.has(address)) return;
+    seen.add(address);
+    if (inputs.length >= 40) return;
+    const kind = cell?.type === 'e' ? 'error'
+      : cell?.formula ? 'formula' : cell?.value == null ? 'blank' : 'value';
+    inputs.push({
+      address,
+      row: Number(address.match(/[0-9]+$/)?.[0]),
+      kind,
+      stored: kind === 'formula' ? cell?.cached ?? null : cell?.value ?? null,
+    });
+  })[metric.id];
+  return { metricId: metric.id, sheet: metric.sheet, cell: metric.cell, result, inputs, inputCount: seen.size };
 }

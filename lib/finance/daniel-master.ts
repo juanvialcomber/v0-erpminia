@@ -63,6 +63,22 @@ export type DanielMasterCalculationRun = {
   results: Record<string, DanielCalculation>;
 };
 
+export type DanielTraceInput = {
+  address: string;
+  row: number;
+  kind: 'value' | 'formula' | 'blank' | 'error';
+  stored: string | number | boolean | null;
+};
+
+export type DanielCalculationTrace = {
+  metricId: string;
+  sheet: string;
+  cell: string | null;
+  result: DanielCalculation;
+  inputs: DanielTraceInput[];
+  inputCount: number;
+};
+
 export const DANIEL_METRIC_LABELS: Record<string, string> = {
   operating_revenue: 'Ingresos operacionales',
   concentrate_sales: 'Ventas de concentrado',
