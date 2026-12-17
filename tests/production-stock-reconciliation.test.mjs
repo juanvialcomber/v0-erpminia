@@ -104,3 +104,38 @@ test('tiny negative floating-point residual is canonical positive zero',()=>{
     ? {...row,normalized_values:{...row.normalized_values,daily_actual_through_cutoff:{[previous]:10,[date]:16.000000000000004}}}:row);
   assert.equal(reconcileStockDay(r,doc,date).balance.deltas.stock,0);
 });
+
+test('evidence diagnostics identify each missing, duplicate, incompatible or invalid source without changing numeric truth',()=>{
+ const rows=fixture()
+  .filter(r=>r.record_type!=='stock_week_extraction_don_jaime')
+  .map(r=>r.record_type==='stock_week_transport_total'?row(r.record_type,{[date]:-8}):
+    r.record_type==='stock_week_consumption_plant'?row(r.record_type,{[date]:-2},{unit:'kg'}):
+    r.record_type==='stock_plant_balance_snapshot'?row(r.record_type,{[date]:16}):r);
+ rows.push({...rows.find(r=>r.record_type==='stock_week_extraction_peumo'),source_row:9});
+ const result=reconcileStockDay(rows,doc,date);
+ assert.deepEqual(result.balance.evidenceIssues.map(({field,code})=>[field,code]),[
+  ['peumo','duplicate_row'],['don_jaime','missing_row'],['transport','invalid_value'],
+  ['consumption','incompatible_row'],['opening','missing_value'],
+ ]);
+ assert.deepEqual(result.balance.evidenceIssues.find(r=>r.field==='transport'),{field:'transport',code:'invalid_value',sheet:'fixture',row:1});
+ assert.equal(result.balance.deltas.transport,null);
+ assert.equal(result.balance.closingCalculated,null);
+ assert.equal(result.balance.independentReceiptVerified,false);
+});
+
+test('overlapping sheets explain why nothing is selected; a real zero is not flagged as missing',()=>{
+ const rows=fixture();
+ const overlapping=rows.map(r=>({...r,source_sheet:'other sheet'}));
+ assert.deepEqual(reconcileStockDay([...rows,...overlapping],doc,date).balance.evidenceIssues,[
+  {field:'closure',code:'overlapping_sheets',sheet:null,row:null,sheets:['fixture','other sheet']},
+ ]);
+ assert.equal(reconcileStockDay(rows,doc,'2025-01-03').balance.evidenceIssues[0].code,'outside_period');
+ assert.equal(reconcileStockDay([],null,date).balance.evidenceIssues[0].code,'no_workbook');
+ const zeros=rows.map(r=>r.record_type==='stock_week_transport_total'?row(r.record_type,{[date]:0}):r);
+ const result=reconcileStockDay(zeros,doc,date);
+ assert.equal(result.balance.transport,0);
+ assert.equal(result.balance.evidenceIssues.some(issue=>issue.field==='transport'),false);
+ assert.equal(result.balance.status,'difference');
+ assert.equal(result.balance.independentReceiptVerified,false);
+ assert.deepEqual(reconcileStockDay(rows,doc,date).balance.evidenceIssues,[]);
+});

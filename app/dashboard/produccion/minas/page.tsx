@@ -3,6 +3,7 @@ import { OperationLinks } from '@/components/production/operation-links';
 
 import { operationDay } from '@/lib/production/operation-day.mjs';
 import Link from 'next/link';
+import { MinasStockEvidenceIssues,type StockEvidenceIssue } from '@/components/production/minas-stock-evidence-issues';
 import { MinasClosureReview } from '@/components/production/minas-closure-review';
 import type { ClosureReview, ClosureReviewState } from '@/lib/production/minas-closure-review.mjs';
 import { MinasProgramEvidence } from '@/components/production/minas-program-evidence';
@@ -34,6 +35,7 @@ type DailyResponse = {
   monthlySummary: { status: 'reported' | 'missing' | 'conflict' | 'unavailable'; cutoff: string | null; sourceFile: string | null; rows: MonthlyRow[] };
   balance: {
     invalidFlows?: Array<'transport' | 'consumption'>;
+    evidenceIssues?: StockEvidenceIssue[];
     status: BalanceStatus; opening: number | null; transport: number | null; consumption: number | null;
     calculatedChange: number | null; closingCalculated: number | null; closingReported: number | null;
     deltas: { transport: number | null; change: number | null; stock: number | null };
@@ -201,6 +203,7 @@ export default function ProduccionDiariaMinasPage() {
           </div>
           {data.review&&data.selectedDate?<MinasClosureReview key={data.selectedDate+'-'+(data.review.revision??'pending')+'-'+(data.review.latest?.id??'new')} review={data.review} date={data.selectedDate} onRecorded={()=>mutate()}/>:null}
         </>}
+        {!changingDay&&<MinasStockEvidenceIssues issues={balance.evidenceIssues}/>}
       </section>
       {!changingDay ? <>
       <section aria-labelledby="monthly-heading" className="space-y-4 border-t pt-5">
