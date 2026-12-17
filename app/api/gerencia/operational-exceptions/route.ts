@@ -12,7 +12,6 @@ import {isCalendarDate} from '@/lib/production/stock-reconciliation.mjs';
 export const dynamic='force-dynamic';
 const response=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const assignmentFields='id,title,assignee_profile_id,source_reference,due_date,status,resolution_note,updated_at';
-// Keep the complete select string literal so PostgREST can infer its fields.
 const assignmentFieldsWithEvidence=`${assignmentFields},gantt_creation_evidence` as const;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -20,9 +19,15 @@ export async function GET(request:NextRequest){
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
   if(ctx.role!=='admin'&&ctx.role!=='superadmin')return response({error:'Sólo administración puede asignar compromisos.'},403);
-  const list=(withEvidence:boolean)=>ctx.supabase.from('motil_operational_commitments')
-    .select(withEvidence?assignmentFieldsWithEvidence:assignmentFields,{count:'exact'})
-    .eq('organization_id',ctx.organizationId).like('source_reference','gantt-review:%').order('created_at',{ascending:false}).order('id').limit(100);
+  const list=(withEvidence:boolean)=>{
+    const commitments=ctx.supabase.from('motil_operational_commitments');
+    // Two separate selects keep PostgREST's projection parser from receiving a union.
+    const query=withEvidence
+      ? commitments.select(assignmentFieldsWithEvidence,{count:'exact'})
+      : commitments.select(assignmentFields,{count:'exact'});
+    return query.eq('organization_id',ctx.organizationId).like('source_reference','gantt-review:%')
+      .order('created_at',{ascending:false}).order('id').limit(100);
+  };
   const [roster,firstList,schedule]=await Promise.all([
     ctx.supabase.from('profiles').select('id,full_name,role,cargos!profiles_cargo_id_fkey(role_matrix!role_matrix_cargo_id_fkey(module_key,access_level))',{count:'exact'}).eq('organization_id',ctx.organizationId).eq('status','active').order('full_name').order('id').limit(500),
     list(true),
