@@ -18,9 +18,9 @@ type ContractItem = {
   project_name: string | null;
   responsible_area: string | null;
   responsible_person: string | null;
-  contract_value: number;
-  currency: string;
-  paid_amount: number;
+  contract_value: number | null;
+  currency: string | null;
+  paid_amount: number | null;
   paid_percentage: number | null;
   execution_percentage: number | null;
   delta_percentage_points: number | null;
@@ -34,8 +34,10 @@ type ContractItem = {
 
 type Payload = {
   data: ContractItem[];
+  coverage?: {available:number;total:number|null;complete:boolean};
   summary: {
     total: number;
+    without_financial_comparison?: number;
     without_execution: number;
     payment_ahead_of_execution: number;
     without_evidence: number;
@@ -55,12 +57,12 @@ const fetcher = async (url: string) => {
   return payload;
 };
 
-function money(value: number, currency: string) {
-  return new Intl.NumberFormat('es-CL', {
-    style: 'currency',
-    currency: currency || 'CLP',
-    maximumFractionDigits: 0,
-  }).format(value);
+function money(value: number | null, currency: string | null) {
+  if(value === null || !Number.isFinite(value)) return "Sin dato";
+  if (!currency || !/^[A-Z]{3}$/i.test(currency)) return value.toLocaleString('es-CL') + ' · Moneda sin confirmar';
+  try { return new Intl.NumberFormat('es-CL', {
+    style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: currency.toUpperCase()==='CLP'?0:2,
+  }).format(value); } catch { return value.toLocaleString('es-CL') + ' · Moneda sin confirmar'; }
 }
 
 function percentage(value: number | null) {
@@ -94,10 +96,12 @@ export default function ContractControlPage() {
         </p>
       </header>
 
-      <section className="grid overflow-hidden rounded-md border sm:grid-cols-5">
+      {data.coverage && !data.coverage.complete && <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">Vista parcial: {data.coverage.available} de {data.coverage.total ?? 'total no confirmado'} contratos. Los indicadores de abajo corresponden a esta selección.</p>}
+      <section className="grid overflow-hidden rounded-md border sm:grid-cols-3 xl:grid-cols-6">
         {[
           ['Contratos', data.summary.total],
           ['Sin avance', data.summary.without_execution],
+          ['Sin comparación financiera', data.summary.without_financial_comparison ?? 'N/D'],
           ['Pago > avance', data.summary.payment_ahead_of_execution],
           ['Sin respaldo', data.summary.without_evidence],
           ['Requieren revisión', data.summary.with_attention],

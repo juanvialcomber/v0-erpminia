@@ -3,6 +3,7 @@ import { OperationLinks } from '@/components/production/operation-links';
 
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { WeeklyTimeline } from './weekly-timeline';
+import { LiveReviewOverview } from '@/components/operations/live-review-overview';
 import { ManagementReview } from '@/components/operations/management-review';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -125,6 +126,7 @@ export default function GanttProgressPage() {
   const [milestoneReviews, setMilestoneReviews] = useState<MinasGanttReview[] | null>(null);
   const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
+  const [refreshVersion,setRefreshVersion] = useState(0);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
@@ -142,6 +144,8 @@ export default function GanttProgressPage() {
     if (loading) return;
     if (!user) { setLoadingReviews(false); return; }
     let active = true;
+    setLoadError('');
+    setLoadingReviews(true);
     fetch('/api/gerencia/gantt-acceptance', { credentials: 'include', cache: 'no-store' })
       .then(async (response) => {
         const payload = await response.json();
@@ -155,7 +159,7 @@ export default function GanttProgressPage() {
       .catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : 'No fue posible cargar el Gantt.'); })
       .finally(() => { if (active) setLoadingReviews(false); });
     return () => { active = false; };
-  }, [loading, user]);
+  }, [loading, user, refreshVersion]);
 
   const latestByUnit = useMemo(() => {
     const latest = new Map<string, AcceptanceReview>();
@@ -200,7 +204,7 @@ export default function GanttProgressPage() {
   }
 
   if (loading || loadingReviews) return <div className="flex min-h-[50vh] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-b-primary" /></div>;
-  if (!user || loadError) return <div className="flex min-h-[50vh] items-center justify-center p-4"><Card className="max-w-md border-destructive/30 bg-destructive/5"><CardContent className="flex gap-3 p-4"><AlertCircle className="h-5 w-5 shrink-0 text-destructive" /><div><h2 className="font-semibold text-destructive">Acceso no disponible</h2><p className="mt-1 text-sm text-muted-foreground">{loadError || 'Inicia sesión para consultar el avance Gantt.'}</p></div></CardContent></Card></div>;
+  if (!user || loadError) return <div className="flex min-h-[50vh] items-center justify-center p-4"><Card className="max-w-md border-destructive/30 bg-destructive/5"><CardContent className="flex gap-3 p-4"><AlertCircle className="h-5 w-5 shrink-0 text-destructive" /><div><h2 className="font-semibold text-destructive">Acceso no disponible</h2><p className="mt-1 text-sm text-muted-foreground">{loadError || 'Inicia sesión para consultar el avance Gantt.'}</p>{user&&<Button className="mt-3" variant="outline" onClick={()=>setRefreshVersion(n=>n+1)}>Reintentar</Button>}</div></CardContent></Card></div>;
 
   return (
     <div className="space-y-6">
@@ -218,7 +222,8 @@ export default function GanttProgressPage() {
         <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Cómo se calcula</p>{/* Regla de cálculo del modelo: 5 gates × 20%. La interfaz lo explica como cinco revisiones iguales. */}<p className="mt-1 text-xl font-semibold tracking-tight">5 revisiones iguales</p><p className="mt-1 text-xs text-muted-foreground">Archivos · Tareas · Permisos · Prueba · Visto bueno.</p></div>
       </section>
 
-      <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} />
+      <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
+      <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 
       <section className="overflow-hidden rounded-lg border bg-card" aria-label="Avance por área">

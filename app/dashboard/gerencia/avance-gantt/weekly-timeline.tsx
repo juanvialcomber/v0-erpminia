@@ -6,6 +6,8 @@ import { calendarColumns, ganttCalendar, milestoneState, plannedPercent, reportC
 import { ganttDevelopmentPlan } from '@/lib/gerencia/gantt-development-plan.mjs';
 import { unitProgress, overallProgress, type GanttUnit } from '@/lib/gerencia/gantt-progress';
 import type { MinasGanttReview } from '@/lib/gerencia/minas-gantt-types';
+import { reviewEvidenceRows } from '@/lib/gerencia/operational-review-evidence.mjs';
+import type { ReviewEvidence } from '@/lib/gerencia/operational-review-evidence';
 import { Dependencies } from './dependencies';
 
 const short = new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -16,7 +18,7 @@ const filters = ['Todas', 'Programadas para hoy', 'Bloqueadas', 'Hitos de Minas'
 const button = 'min-h-10 rounded-md px-3 text-xs font-medium hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground';
 const labelWidth = 172;
 
-export function WeeklyTimeline({ units, reviews = null }: { units: GanttUnit[]; reviews?: MinasGanttReview[] | null }) {
+export function WeeklyTimeline({ units, reviews = null, reviewAreas, evidenceAsOf }: { units: GanttUnit[]; reviews?: MinasGanttReview[] | null; reviewAreas?: ReviewEvidence; evidenceAsOf?: string }) {
   const [filter, setFilter] = useState('Todas');
   const [scale, setScale] = useState('Semana');
   const today = currentChileDate();
@@ -63,6 +65,7 @@ export function WeeklyTimeline({ units, reviews = null }: { units: GanttUnit[]; 
       ...items.map(i => [i.name, i.startsOn, i.endsOn, reviews ? i.detail.due : 'Sin verificar', i.owner, i.detail.status, !reviews ? 'Sin verificar' : i.detail.overdue ? 'Sí' : 'No']),
       [], ['Propuesta', 'Área', 'Tarea', 'Prioridad', 'Depende de'],
       ...ganttDevelopmentPlan.map(t => [t.key, t.unit, t.title, t.priority, t.dependsOn.join(', ')]),
+      [], ...reviewEvidenceRows(reviewAreas,evidenceAsOf),
     ]);
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));

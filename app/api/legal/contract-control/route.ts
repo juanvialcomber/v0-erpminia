@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
 
+import { contractComparison } from '@/lib/legal/contract-control.mjs';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
@@ -13,35 +14,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'No tienes acceso al módulo Legal' }, { status: 403 });
   }
 
-  const { data, error } = await context.supabase
+  const { data, error, count } = await context.supabase
     .from('contracts')
-    .select('id,contract_number,title,contract_type,status,contract_value,currency,paid_amount,execution_percentage,responsible_area,responsible_person,contractor_name,property_name,project_name,review_due_date,end_date,compliance_status,compliance_notes,file_url,updated_at')
+    .select('id,contract_number,title,contract_type,status,contract_value,currency,paid_amount,execution_percentage,responsible_area,responsible_person,contractor_name,property_name,project_name,review_due_date,end_date,compliance_status,compliance_notes,file_url,updated_at', {count:'exact'})
     .eq('organization_id', context.organizationId)
-    .order('updated_at', { ascending: false })
+    .order('updated_at', { ascending: false }).order('id')
     .limit(500);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const items = (data || []).map((row) => {
-    const contractValue = Number(row.contract_value || 0);
-    const paidAmount = Number(row.paid_amount || 0);
-    const executionPercentage = row.execution_percentage === null || row.execution_percentage === undefined
-      ? null
-      : Number(row.execution_percentage);
-    const paidPercentage = contractValue > 0 ? (paidAmount / contractValue) * 100 : null;
-    const deltaPercentagePoints =
-      paidPercentage !== null && executionPercentage !== null
-        ? paidPercentage - executionPercentage
-        : null;
-
-    const attentionReason =
-      deltaPercentagePoints !== null && deltaPercentagePoints > 0
-        ? 'El porcentaje pagado supera el avance físico informado.'
-        : executionPercentage === null
-          ? 'No existe avance físico informado.'
-          : !row.file_url
-            ? 'No hay respaldo documental visible.'
-            : null;
+    const {contractValue, paidAmount, executionPercentage, paidPercentage, delta: deltaPercentagePoints, attentionReason} = contractComparison(row);
 
     return {
       id: row.id,
@@ -55,7 +38,7 @@ export async function GET(request: NextRequest) {
       responsible_area: row.responsible_area,
       responsible_person: row.responsible_person,
       contract_value: contractValue,
-      currency: row.currency || 'CLP',
+      currency: row.currency || null,
       paid_amount: paidAmount,
       paid_percentage: paidPercentage,
       execution_percentage: executionPercentage,
@@ -73,8 +56,10 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     data: items,
     accessLevel: access,
+    coverage: { available: items.length, total: count, complete: count === items.length },
     summary: {
       total: items.length,
+      without_financial_comparison: items.filter(item => item.paid_percentage === null).length,
       without_execution: items.filter((item) => item.execution_percentage === null).length,
       payment_ahead_of_execution: items.filter((item) => (item.delta_percentage_points || 0) > 0).length,
       without_evidence: items.filter((item) => !item.has_evidence).length,

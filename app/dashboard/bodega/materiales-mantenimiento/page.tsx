@@ -50,6 +50,7 @@ type ResponseData = {
     latest_laudus_stock_date?: string | null;
   } | null;
   rows?: Row[];
+  coverage?: {total:number|null;loaded:number;linked:number;unlinked:number;complete:boolean};
   readOnly?: boolean;
   error?: string;
 };
@@ -146,7 +147,8 @@ export default function BodegaMaintenanceSupplyPage() {
 
     {error ? <StatePanel title="No se pudo cargar la relación" description={error.message} /> : null}
     {isLoading ? <StatePanel title="Cargando materiales de OT" description="Consultando requerimientos y la fuente de stock." /> : null}
-    {!isLoading && !error && rows.length === 0 ? <StatePanel title="Aún no hay materiales registrados para estas OT" description="Abre una OT vigente y registra sus materiales necesarios. No se crean solicitudes automáticamente." /> : null}
+    {!error && data?.coverage && !data.coverage.complete && <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">Cobertura parcial · {data.coverage.linked} vinculados de {data.coverage.total ?? 'total no confirmado'} requerimientos; {data.coverage.unlinked} sin vínculo OT/producto entre los revisados. Los filtros solo cubren registros vinculados.</p>}
+    {!isLoading && !error && rows.length === 0 ? <StatePanel title={data?.coverage?.complete ? "Aún no hay materiales registrados para estas OT" : "No hay materiales vinculados en la consulta"} description="Abre una OT vigente y registra sus materiales necesarios. No se crean solicitudes automáticamente." /> : null}
     {!isLoading && !error && rows.length > 0 && activeRows.length === 0 ? (
       <StatePanel title="Sin materiales solicitados en OT activas" description="Los materiales registrados pertenecen a OT finalizadas. Para nuevas solicitudes, Planificación debe registrar los materiales en una OT vigente; el historial no representa entregas pendientes." actions={canOpenOrders ? <Button asChild variant="outline" size="sm"><Link href="/dashboard/mantenimiento/ordenes-trabajo">Revisar OT activas</Link></Button> : undefined} />
     ) : null}
