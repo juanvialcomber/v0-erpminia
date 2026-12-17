@@ -1,3 +1,4 @@
+import {formatGanttEvidence,readGanttEvidence} from '../lib/gerencia/gantt-document-evidence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -62,7 +63,7 @@ test('real local SQL verifies only the exact current closure, independent active
   await close();
   const current=async()=>String((await db.query('select id from motil_operational_commitment_events where commitment_id=$1 order by id desc limit 1',[taskId])).rows[0].id);
   const first=await current();
-  const verify=(event,user=reviewer,organization=org)=>db.query('select public.motil_verify_gantt_closure($1,$2,$3,$4,$5,$6)',[organization,taskId,event,user,'Folio QA','Resultado verificado por revisión']);
+  const verify=(event,user=reviewer,organization=org,evidence='Folio QA')=>db.query('select public.motil_verify_gantt_closure($1,$2,$3,$4,$5,$6)',[organization,taskId,event,user,evidence,'Resultado verificado por revisión']);
   await db.exec('set role service_role');
   await assert.rejects(verify(first,owner),e=>e.code==='P0001');
   await assert.rejects(verify(first,foreign),e=>e.code==='42501');
@@ -74,7 +75,11 @@ test('real local SQL verifies only the exact current closure, independent active
   await assert.rejects(verify(first),e=>e.code==='P0001');
   await close();
   await assert.rejects(verify(first),e=>e.code==='P0001');
-  await verify(await current());
+  const recent=await current();
+  const document={id:uid(7),version:'2'};
+  await verify(recent,reviewer,org,formatGanttEvidence('Pág. 3',document));
+  const persisted=await db.query('select evidence_reference from motil_gantt_closure_verifications where closure_event_id=$1',[recent]);
+  assert.deepEqual(readGanttEvidence(persisted.rows[0].evidence_reference),{kind:'storage-checked',reference:'Pág. 3',document});
   assert.equal(Number((await db.query('select count(*) from motil_gantt_closure_verifications')).rows[0].count),2);
   await db.exec('reset role; set role authenticated');
   await assert.rejects(db.exec('select * from motil_gantt_closure_verifications'),e=>e.code==='42501');

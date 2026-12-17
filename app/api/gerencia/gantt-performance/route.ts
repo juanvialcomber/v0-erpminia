@@ -2,17 +2,16 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
 import {buildManagementPerformance,type PerformanceTask,type PerformanceEvent,type Verification,type AssignmentChange} from '@/lib/gerencia/gantt-management-performance.mjs';
-import {exceptionRuleForReference} from '@/lib/gerencia/operational-exceptions.mjs';
+import {formatGanttEvidence,ganttUuid} from '@/lib/gerencia/gantt-document-evidence.mjs';
+import {getClosedGanttArea,isGanttReviewer,verifyGanttDocument} from '@/lib/gerencia/gantt-documents.server';
 
 export const dynamic='force-dynamic';
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
-const admin=(role:string|undefined)=>role==='admin'||role==='superadmin';
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Task=Omit<PerformanceTask,'assignee'>;
 export async function GET(request:NextRequest){
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
-  if(!admin(ctx.role))return reply({error:'Sólo administración puede consultar el desempeño de compromisos.'},403);
+  if(!isGanttReviewer(ctx.role))return reply({error:'Sólo administración puede consultar el desempeño de compromisos.'},403);
   try{
     const org=ctx.organizationId;
     const tasks=await ctx.supabase.from('motil_operational_commitments')
@@ -61,25 +60,21 @@ export async function GET(request:NextRequest){
 export async function POST(request:NextRequest){
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
-  if(!admin(ctx.role))return reply({error:'Sólo administración puede verificar cierres.'},403);
-  const {id,closureId,evidence,note,documentId}=await request.json().catch(()=>({}))??{};
-  if(typeof id!=='string'||!uuid.test(id)||typeof closureId!=='string'||!/^\d{1,18}$/.test(closureId)||typeof evidence!=='string'||evidence.trim().length<5||evidence.trim().length>1000||typeof note!=='string'||note.trim().length<10||note.trim().length>2000)
-    return reply({error:'Indica una referencia de respaldo y una conclusión de revisión.'},422);
-  const task=await ctx.supabase.from('motil_operational_commitments').select('id,source_reference,status').eq('organization_id',ctx.organizationId).eq('id',id).maybeSingle();
-  if(task.error)return reply({error:'No se pudo comprobar el compromiso.'},503);
-  if(!task.data||!exceptionRuleForReference(task.data.source_reference)||task.data.status!=='done')return reply({error:'El cierre no está disponible para revisión.'},409);
-  let evidenceReference=evidence.trim();
-  if(documentId!==undefined&&documentId!==''){
-    if(typeof documentId!=='string'||!uuid.test(documentId))return reply({error:'Identificador documental inválido.'},422);
-    const area=exceptionRuleForReference(task.data.source_reference)?.[1];
-    const modules:Record<string,string[]>={mantenimiento:['mantenimiento'],bodega:['bodega'],hse:['prevención','prevencion','hse'],legal:['legal'],rrhh:['rrhh']};
-    const allowed=modules[area??'']??[];
-    const doc=await ctx.supabase.from('module_documents').select('id,module,document_name,version,file_path').eq('organization_id',ctx.organizationId).eq('id',documentId).eq('is_active',true).is('deleted_at',null).maybeSingle();
-    if(doc.error)return reply({error:'No se pudo consultar el respaldo documental.'},503);
-    if(!doc.data||!allowed.includes(doc.data.module)||!doc.data.file_path)return reply({error:'Documento no disponible para esta área.'},422);
-    const prefix='module_documents:'+doc.data.id+' · versión '+String(doc.data.version??'sin versión')+' · ';
-    evidenceReference=prefix+evidence.trim();
-    if(evidenceReference.length>1000)return reply({error:'La referencia documental supera el límite permitido.'},422);
+  if(!isGanttReviewer(ctx.role))return reply({error:'Sólo administración puede verificar cierres.'},403);
+  const {id,closureId,evidence,note,documentId,documentVersion}=await request.json().catch(()=>({}))??{};
+  if(typeof id!=='string'||!ganttUuid.test(id)||typeof closureId!=='string'||!/^\d{1,18}$/.test(closureId)||typeof evidence!=='string'||evidence.trim().length>1000||typeof note!=='string'||note.trim().length<10||note.trim().length>2000)
+    return reply({error:'Indica un respaldo y una conclusión de revisión.'},422);
+  const area=await getClosedGanttArea(ctx,id);
+  if(!area.ok)return reply({error:area.error},area.status);
+  const hasDocument=documentId!==undefined&&documentId!=='';
+  if(hasDocument&&(typeof documentId!=='string'||!ganttUuid.test(documentId)||typeof documentVersion!=='string'||documentVersion.length>80))
+    return reply({error:'Selecciona una versión válida del documento.'},422);
+  const document=hasDocument?{id:documentId as string,version:documentVersion as string}:undefined;
+  const evidenceReference=formatGanttEvidence(evidence,document);
+  if(!evidenceReference)return reply({error:'Indica una referencia manual válida o acorta el comentario del documento.'},422);
+  if(document){
+    const file=await verifyGanttDocument(request,ctx,area.value,document);
+    if(!file.ok)return reply({error:file.error},file.status);
   }
   const result=await ctx.supabase.rpc('motil_verify_gantt_closure',{p_organization_id:ctx.organizationId,p_commitment_id:id,p_closure_event_id:closureId,p_reviewer_profile_id:ctx.userId,p_evidence_reference:evidenceReference,p_review_note:note.trim()});
   if(result.error?.code==='23505'||result.error?.code==='P0001')return reply({error:'El cierre cambió, ya fue verificado o requiere un revisor independiente.'},409);

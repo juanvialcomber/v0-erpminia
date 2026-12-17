@@ -2,6 +2,7 @@
 
 import {useState,type FormEvent} from 'react';
 import useSWR from 'swr';
+import {GanttDocumentPicker,ganttDocumentHref,type GanttDocument} from './gantt-document-picker';
 import {weeklyPerformanceCsv,type ManagementPerformance,type ModuleMetrics,type Metrics} from '@/lib/gerencia/gantt-management-performance.mjs';
 
 const button='min-h-10 rounded-md border px-3 text-sm font-medium disabled:opacity-50';
@@ -37,7 +38,7 @@ export function GanttManagementPerformance(){
   const [weekIndex,setWeekIndex]=useState(0);
   const [selected,setSelected]=useState('');
   const [evidence,setEvidence]=useState('');
-  const [documentId,setDocumentId]=useState('');
+  const [selectedDocument,setSelectedDocument]=useState<GanttDocument|null>(null);
   const [note,setNote]=useState('');
   const [saving,setSaving]=useState(false);
   const [message,setMessage]=useState('');
@@ -55,10 +56,10 @@ export function GanttManagementPerformance(){
     e.preventDefault();if(!closure?.canVerify||saving)return;
     setSaving(true);setFailure('');setMessage('');
     try{
-      const response=await fetch('/api/gerencia/gantt-performance',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:closure.id,closureId:closure.closureId,evidence,note,documentId:documentId.trim()})});
+      const response=await fetch('/api/gerencia/gantt-performance',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:closure.id,closureId:closure.closureId,evidence,note,...(selectedDocument?{documentId:selectedDocument.id,documentVersion:selectedDocument.version}:{})})});
       const body=await response.json();
       if(!response.ok)throw new Error(body.error||'No se pudo registrar la verificación.');
-      setMessage('Verificación registrada para este cierre.');setSelected('');setEvidence('');setDocumentId('');setNote('');await mutate();
+      setMessage('Verificación registrada para este cierre.');setSelected('');setEvidence('');setSelectedDocument(null);setNote('');await mutate();
     }catch(e){setFailure(e instanceof Error?e.message:'No se pudo verificar.');}finally{setSaving(false);}
   }
   function exportWeek(){
@@ -75,9 +76,9 @@ export function GanttManagementPerformance(){
     {error&&<p role="alert" className="p-4 text-sm text-destructive">{error.message} No se muestran indicadores incompletos.</p>}
     {data&&!error&&<>
       <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
-        {[['Cumplimiento en plazo',data.summary.rate===null?'N/D':data.summary.rate+'%',data.summary.onTime+' de '+data.summary.due+' exigibles'],['Compromisos vencidos',data.summary.overdue,data.queue.filter(c=>c.level==='critical').length+' críticos'],['Terminados',data.summary.completed,'Resultado informado'],['Cierres verificados',data.verificationAvailable?data.summary.verified:'N/D','Revisión independiente']].map(([title,value,detail])=><div key={title} className="min-w-0 rounded-md border p-3"><p className="text-xs text-muted-foreground">{title}</p><p className="my-1 text-2xl font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{detail}</p></div>)}
+        {[['Cumplimiento en plazo',data.summary.rate===null?'N/D':data.summary.rate+'%',data.summary.onTime+' de '+data.summary.due+' exigibles'],['Compromisos vencidos',data.summary.overdue,data.queue.filter(c=>c.level==='critical').length+' críticos'],['Terminados',data.summary.completed,'Resultado informado'],['Cierres verificados',data.verificationAvailable?data.summary.verified:'N/D','Revisión independiente'],['Cobertura documental',data.documentCoverage?.rate==null?'N/D':data.documentCoverage.rate+'%',data.documentCoverage?data.documentCoverage.checked+' de '+data.documentCoverage.eligible+' cierres con selector disponible':'Verificación no disponible']].map(([title,value,detail])=><div key={title} className="min-w-0 rounded-md border p-3"><p className="text-xs text-muted-foreground">{title}</p><p className="my-1 text-2xl font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{detail}</p></div>)}
       </div>
-      <p className="px-4 pb-4 text-xs text-muted-foreground">Los indicadores miden compromisos de la carta Gantt, no cumplimiento operacional completo ni avance aprobado. Las fechas límite de hoy aún no son exigibles.</p>
+      <p className="px-4 pb-4 text-xs text-muted-foreground">Los indicadores miden compromisos de la carta Gantt, no cumplimiento operacional completo ni avance aprobado. Las fechas límite de hoy aún no son exigibles. La cobertura documental sólo cuenta archivos comprobados al verificar; no incluye referencias manuales ni documentos anteriores sin comprobación.</p>
       <div className="space-y-3 border-t p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Escalamiento por vencimiento</h3><a className="text-sm text-primary underline underline-offset-4" href="/dashboard/acciones">Gestionar acciones</a></div>
         <p className="text-xs text-muted-foreground">Crítico: 7+ días o prioridad urgente. Gerencia: 3+ días o prioridad alta. Seguimiento: demás vencidos. La cola no envía avisos externos.</p>
@@ -105,12 +106,14 @@ export function GanttManagementPerformance(){
           <div className="flex flex-wrap justify-between gap-2"><h4 className="break-words text-sm font-medium">{item.title}</h4><span className={'rounded border px-2 py-1 text-xs '+(item.receipt?'text-emerald-700 dark:text-emerald-300':'text-amber-700 dark:text-amber-300')}>{item.receipt?'Verificado':data.verificationAvailable?'Pendiente de revisión':'Sin verificación disponible'}</span></div>
           <p className="text-xs text-muted-foreground">{area[item.module]} · {item.assignee} · Terminado {item.closedOn}</p>
           <p className="break-words text-sm">{item.note||'Sin resultado informado'}</p>
-          {item.receipt?<div className="space-y-1 rounded border bg-muted/20 p-2 text-xs"><p className="break-words">Respaldo: {item.receipt.evidence}</p><p className="break-words">Conclusión: {item.receipt.note}</p></div>:item.canVerify?<button className={button} disabled={saving} onClick={()=>{setSelected(item.id);setEvidence('');setDocumentId('');setNote('');setMessage('');setFailure('');}}>Verificar cierre</button>:data.verificationAvailable?<p className="text-xs text-muted-foreground">Requiere un administrador independiente y un resultado documentado.</p>:null}
+          {item.receipt?<div className="space-y-1 rounded border bg-muted/20 p-2 text-xs"><p className="font-medium">{item.receipt.kind==='storage-checked'?'Archivo comprobado al verificar':item.receipt.kind==='legacy-document'?'Documento registrado sin comprobación de archivo':'Referencia manual'}</p>
+          {item.receipt.reference&&<p className="break-words">Respaldo: {item.receipt.reference}</p>}
+          {item.receipt.document&&<a className="inline-block text-primary underline" target="_blank" rel="noopener noreferrer" href={ganttDocumentHref(item.id,{closureId:item.closureId})}>Abrir versión verificada{item.receipt.document.version?' (v'+item.receipt.document.version+')':''}</a>}<p className="break-words">Conclusión: {item.receipt.note}</p></div>:item.canVerify?<button className={button} disabled={saving} onClick={()=>{setSelected(item.id);setEvidence('');setSelectedDocument(null);setNote('');setMessage('');setFailure('');}}>Verificar cierre</button>:data.verificationAvailable?<p className="text-xs text-muted-foreground">Requiere un administrador independiente y un resultado documentado.</p>:null}
           {selected===item.id&&item.canVerify&&<form className="grid gap-3 rounded-md border bg-muted/20 p-3" onSubmit={verify}>
-            <label className="grid gap-1 text-xs font-medium">ID de documento registrado (opcional)<input className={field} value={documentId} onChange={e=>setDocumentId(e.target.value)} maxLength={36} pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" placeholder="UUID del documento"/><span className="font-normal text-muted-foreground">Si lo indicas, se comprobará que pertenece a la organización y al área del compromiso.</span></label>
-            <label className="grid gap-1 text-xs font-medium">Referencia de respaldo<input className={field} required minLength={5} maxLength={1000} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder="Documento, folio o enlace revisado"/></label>
+            <GanttDocumentPicker key={item.id+':'+item.closureId} commitmentId={item.id} selected={selectedDocument} onSelect={setSelectedDocument} disabled={saving}/>
+            <label className="grid gap-1 text-xs font-medium">{selectedDocument?'Comentario de respaldo (opcional)':'Referencia manual de respaldo'}<input className={field} required={!selectedDocument} minLength={selectedDocument?undefined:5} maxLength={selectedDocument?650:1000} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder={selectedDocument?'Qué parte del documento respalda el cierre':'Documento, folio o enlace revisado'}/></label>
             <label className="grid gap-1 text-xs font-medium">Conclusión de verificación<textarea className={field} required minLength={10} maxLength={2000} rows={3} value={note} onChange={e=>setNote(e.target.value)} placeholder="Qué se comprobó y cuál fue el resultado"/></label>
-            <div className="flex flex-wrap gap-2"><button className={button+' bg-primary text-primary-foreground'} disabled={saving||evidence.trim().length<5||note.trim().length<10}>{saving?'Guardando…':'Confirmar verificación'}</button><button type="button" className={button} disabled={saving} onClick={()=>setSelected('')}>Cancelar</button></div>
+            <div className="flex flex-wrap gap-2"><button className={button+' bg-primary text-primary-foreground'} disabled={saving||(!selectedDocument&&evidence.trim().length<5)||note.trim().length<10}>{saving?'Guardando…':'Confirmar verificación'}</button><button type="button" className={button} disabled={saving} onClick={()=>setSelected('')}>Cancelar</button></div>
           </form>}
         </article>)}</div>
         {closures.length>closureLimit&&<button className={button} onClick={()=>setClosureLimit(n=>n+10)}>Mostrar más ({closures.length-closureLimit})</button>}
