@@ -1,5 +1,6 @@
 'use client';
 
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { WeeklyTimeline } from './weekly-timeline';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -215,7 +216,7 @@ export default function GanttProgressPage() {
         <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Cómo se calcula</p>{/* Regla de cálculo del modelo: 5 gates × 20%. La interfaz lo explica como cinco revisiones iguales. */}<p className="mt-1 text-xl font-semibold tracking-tight">5 revisiones iguales</p><p className="mt-1 text-xs text-muted-foreground">Archivos · Tareas · Permisos · Prueba · Visto bueno.</p></div>
       </section>
 
-      <WeeklyTimeline units={displayUnits} />
+      <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} />
 
       <section className="overflow-hidden rounded-lg border bg-card" aria-label="Avance por área">
         <div className="border-b px-5 py-4"><h2 className="text-lg font-semibold">Áreas</h2><p className="text-sm text-muted-foreground">Revisa las tareas pendientes y el siguiente paso de cada área.</p></div>
@@ -242,7 +243,7 @@ export default function GanttProgressPage() {
               <OperationalEvidence unitKey={unit.key} evidence={operationalEvidence} />
               {developmentTasks.length ? <section className="space-y-3" aria-label={`Plan de programación de ${unit.name}`}>
                 <div><h4 className="font-semibold">Plan de programación · {unit.name}</h4><p className="text-xs text-muted-foreground">{developmentTasks.length} tareas propuestas dentro de la etapa original. Las fuentes identificadas son un punto de partida: hay que verificar cada Excel antes de programar. Este plan no acredita avance, aceptación ni autoriza al worker autónomo.</p></div>
-                <div className="grid gap-3 xl:grid-cols-2">{developmentTasks.map(task => <article key={task.key} className="rounded-md border p-3 text-xs">
+                <div className="grid gap-3 xl:grid-cols-2">{developmentTasks.map(task => <article key={task.key} id={"tarea-" + task.key} tabIndex={-1} className="scroll-mt-24 rounded-md border p-3 text-xs">
                   <div className="flex items-start justify-between gap-3"><h5 className="text-sm font-medium">{task.title}</h5><span className="shrink-0 rounded-full border px-2 py-0.5 font-medium">{task.priority} · propuesta</span></div>
                   <p className="mt-2 text-muted-foreground"><span className="font-medium text-foreground">Clave:</span> {task.key}</p>
                   <p className="mt-1 text-muted-foreground"><span className="font-medium text-foreground">Fuente ({task.sourceState === 'metadata' ? 'metadatos identificados' : 'por confirmar'}):</span> {task.source}</p>
@@ -271,7 +272,7 @@ export default function GanttProgressPage() {
                           : item.state === 'blocked' ? 'Bloqueado'
                           : milestoneReviews === null ? 'Estado sin verificar' : 'Pendiente';
                         const overdue = milestoneReviews !== null && current?.decision !== 'accepted'
-                          && dueOn < (operationalEvidence?.day ?? '');
+                          && dueOn < currentChileDate();
                         return (
                           <article key={item.key} id={"hito-" + item.key} tabIndex={-1} className="scroll-mt-24 rounded-md border p-3">
                           <div className="flex items-start justify-between gap-3">
