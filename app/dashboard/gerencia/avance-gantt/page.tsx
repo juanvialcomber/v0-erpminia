@@ -130,6 +130,7 @@ export default function GanttProgressPage() {
   const [milestoneReviews, setMilestoneReviews] = useState<MinasGanttReview[] | null>(null);
   const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
+  const [acceptanceEnabledUnitKeys, setAcceptanceEnabledUnitKeys] = useState<string[]|null>(null);
   const [refreshVersion,setRefreshVersion] = useState(0);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -159,6 +160,7 @@ export default function GanttProgressPage() {
         setLatestUnitReviews(Array.isArray(payload.latestUnitReviews)?payload.latestUnitReviews:null);
         setOperationalEvidence(payload.operationalEvidence ?? null);
         setMilestoneReviews(Array.isArray(payload.milestoneReviews) ? payload.milestoneReviews : null);
+        setAcceptanceEnabledUnitKeys(Array.isArray(payload.acceptanceEnabledUnitKeys) ? payload.acceptanceEnabledUnitKeys : null);
         setReviewableUnitKeys(Array.isArray(payload.reviewableUnitKeys) ? payload.reviewableUnitKeys : []);
       })
       .catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : 'No fue posible cargar el Gantt.'); })
@@ -231,7 +233,7 @@ export default function GanttProgressPage() {
       <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
       <OperationalExceptions areas={operationalEvidence?.reviewAreas} day={operationalEvidence?.day} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <GanttManagementPerformance/>
-      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} reviewable={reviewableUnitKeys} day={operationalEvidence?.day}/>
+      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} reviewable={reviewableUnitKeys} enabled={acceptanceEnabledUnitKeys} bodegaPilot={operationalEvidence?.bodegaPilot} day={operationalEvidence?.day}/>
       <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 
