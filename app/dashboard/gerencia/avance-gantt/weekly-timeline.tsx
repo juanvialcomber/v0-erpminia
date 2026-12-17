@@ -94,7 +94,7 @@ export function WeeklyTimeline({ units, reviews = null, reviewAreas, evidenceAsO
       <div className="mx-4 mb-3 grid grid-cols-2 gap-1 sm:flex sm:flex-wrap">
         {filters.map(label => <button key={label} type="button" aria-pressed={label === filter} onClick={() => setFilter(label)} className={button}>{label}</button>)}
       </div>
-      {filter === 'Dependencias' ? <Dependencies /> : <>
+      {filter === 'Dependencias' ? <Dependencies areaNames={Object.fromEntries(units.map(unit=>[unit.key,unit.name]))} /> : <>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs">
           <div className="flex rounded-lg border p-0.5" role="group" aria-label="Escala">
             {['Día', 'Semana', 'Mes'].map(label => <button key={label} type="button" aria-pressed={label === scale} onClick={() => setScale(label)} className={button}>{label}</button>)}
