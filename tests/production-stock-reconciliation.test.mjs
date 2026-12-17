@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileStockDay, buildDailyClosureHistory, summarizeStockPeriod } from '../lib/production/stock-reconciliation.mjs';
+import { reconcileStockDay, buildDailyClosureHistory, summarizeMinasMonthToDate, summarizeStockPeriod } from '../lib/production/stock-reconciliation.mjs';
 const date = '2025-01-02', previous = '2025-01-01';
 const doc = { period_start: previous, period_end: date, source_file: 'fixture.xlsx', source_file_sha256: 'fixture' };
 const row = (record_type, daily, extra={}) => ({record_type,source_row:1,source_sheet:'fixture',normalized_values:{unit:'t',cutoff:date,daily_actual_through_cutoff:daily,...extra}});
@@ -138,4 +138,37 @@ test('overlapping sheets explain why nothing is selected; a real zero is not fla
  assert.equal(result.balance.status,'difference');
  assert.equal(result.balance.independentReceiptVerified,false);
  assert.deepEqual(reconcileStockDay(rows,doc,date).balance.evidenceIssues,[]);
+});
+
+
+test('Minas month-to-date retains the workbook cutoff but does not include a later closing',()=>{
+ const cutoff='2025-01-04';
+ const document={...doc,period_end:cutoff};
+ const rows=fixture().map(r=>({...r,normalized_values:{...r.normalized_values,cutoff,
+   daily_actual_through_cutoff:{...r.normalized_values.daily_actual_through_cutoff,[cutoff]:999}}}));
+ const summary=summarizeMinasMonthToDate(rows,document,date);
+ assert.equal(summary.start,previous);
+ assert.equal(summary.end,date);
+ assert.equal(summary.sourceCutoff,cutoff);
+ assert.equal(summary.expectedDays,2);
+ assert.equal(summary.closingTons,16);
+ assert.equal(summary.transportTons,null);
+ assert.equal(summary.independentReceiptVerified,false);
+ assert.ok(summary.exceptions.every(issue=>issue.date<=date));
+ assert.equal(summarizeMinasMonthToDate(rows,document,'2025-02-01'),null);
+ assert.equal(summarizeStockPeriod(rows,document,{start:'2024-12-31',end:date}).expectedDays,0);
+});
+
+test('Minas period excludes January in a February view and identifies days with no source input',()=>{
+ const start='2025-01-30', cutoff='2025-02-04', feb='2025-02-02';
+ const document={...doc,period_start:start,period_end:cutoff};
+ const rows=fixture().map(r=>({...r,source_sheet:'febrero',normalized_values:{...r.normalized_values,week_start:feb,cutoff,
+   daily_actual_through_cutoff:{[feb]:r.record_type==='stock_week_consumption_plant'?-2:6}}}));
+ const summary=summarizeMinasMonthToDate(rows,document,feb);
+ assert.equal(summary.start,'2025-02-01');
+ assert.equal(summary.expectedDays,2);
+ assert.equal(summary.peumoTons,null);
+ assert.equal(summary.openingTons,null);
+ assert.equal(summary.exceptions[0].date,'2025-02-01');
+ assert.equal(summary.exceptions[0].status,'pending_evidence');
 });

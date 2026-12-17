@@ -3,6 +3,7 @@ import { OperationLinks } from '@/components/production/operation-links';
 
 import { operationDay } from '@/lib/production/operation-day.mjs';
 import Link from 'next/link';
+import { MinasStockPeriod,type MinasStockPeriodSummary } from '@/components/production/minas-stock-period';
 import { MinasStockEvidenceIssues,type StockEvidenceIssue } from '@/components/production/minas-stock-evidence-issues';
 import { MinasClosureReview } from '@/components/production/minas-closure-review';
 import type { ClosureReview, ClosureReviewState } from '@/lib/production/minas-closure-review.mjs';
@@ -29,6 +30,7 @@ type DailyResponse = {
   selectedProgram?:DocumentedProgram;
   selectedProgramDate?:string;
   review?:ClosureReview|null;
+  stockPeriod?:MinasStockPeriodSummary|null;
   restrictions?:MiningRestrictions|null;
   selectedDate: string | null; availableDates: string[]; sourceCutoff: string | null; planDate: string;
   mines: Mine[]; planConflict: boolean; history: Day[];
@@ -206,6 +208,7 @@ export default function ProduccionDiariaMinasPage() {
         {!changingDay&&<MinasStockEvidenceIssues issues={balance.evidenceIssues}/>}
       </section>
       {!changingDay ? <>
+      {data.stockPeriod&&data.stockPeriod.end===data.selectedDate&&<MinasStockPeriod period={data.stockPeriod} availableDates={dates} onChooseDate={chooseDate}/>}
       <section aria-labelledby="monthly-heading" className="space-y-4 border-t pt-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="monthly-heading" className="text-lg font-semibold">Producción y programa mensual</h2><Link href="/dashboard/produccion/inteligencia" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline">Ver Mina / Sector <ArrowRight className="size-4" aria-hidden="true"/></Link></div>
         <MinasProgramEvidence day={data.selectedDate} mines={data.mines} program={data.selectedProgram}/>
