@@ -5,6 +5,8 @@ import { operationDay } from '@/lib/production/operation-day.mjs';
 import Link from 'next/link';
 import { MinasClosureReview } from '@/components/production/minas-closure-review';
 import type { ClosureReview, ClosureReviewState } from '@/lib/production/minas-closure-review.mjs';
+import { MinasProgramEvidence } from '@/components/production/minas-program-evidence';
+import type { MineProgram } from '@/lib/production/minas-program-evidence.mjs';
 import { DocumentedProgramSummary } from '@/components/production/documented-program';
 import type { DocumentedProgram } from '@/lib/production/documented-program';
 import type { MiningRestrictions } from '@/lib/production/mining-restrictions';
@@ -16,12 +18,11 @@ import { StatePanel } from '@/components/ui/state-panel';
 import { cn } from '@/lib/utils';
 
 type Source = { file: string; sha256: string; sheet: string | null; row: number | null; cutoff: string | null };
-type Program = { code: string; periodStart: string; periodEnd: string; monthlyMineTons: number | null; approvedBy: string | null; sourceReference: string | null; source: { file: string } | null };
-type Mine = { key: string; name: string; extraction: { dailyTons: number | null; source: Source | null }; program: Program | null };
+type Mine = { key: string; name: string; extraction: { dailyTons: number | null; source: Source | null }; program: MineProgram | null };
 type BalanceStatus = 'source_balanced' | 'difference' | 'pending_evidence';
 type Day = { date: string; peumoTons: number | null; donJaimeTons: number | null; closingTons: number | null; status: BalanceStatus; adjustment: number | null; needsReview: boolean; workflowPending?:boolean; workflowState?:ClosureReviewState|null };
 type Metric = { amount: number; unit:string; sheet: string | null; row: number | null };
-type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: Metric | null; target: Metric | null; gap: number | null; compliance: number | null; monthProgress?:number|null; remaining?:number|null; projection?:{amount:number;unit:string;elapsedDays:number;totalDays:number}|null; closureCoverage?:{through:string|null;days:number;expectedDays:number|null} };
+type MonthlyRow = { key: string; name: string; actual: Metric | null; expected: Metric | null; target: Metric | null; gap: number | null; referenceRatio?: number | null; monthProgress?:number|null; remaining?:number|null; projection?:{amount:number;unit:string;elapsedDays:number;totalDays:number}|null; closureCoverage?:{through:string|null;days:number;expectedDays:number|null} };
 type DailyResponse = {
   receivedProgram?:DocumentedProgram;
   selectedProgram?:DocumentedProgram;
@@ -204,13 +205,14 @@ export default function ProduccionDiariaMinasPage() {
       {!changingDay ? <>
       <section aria-labelledby="monthly-heading" className="space-y-4 border-t pt-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 id="monthly-heading" className="text-lg font-semibold">Producción y programa mensual</h2><Link href="/dashboard/produccion/inteligencia" className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline">Ver Mina / Sector <ArrowRight className="size-4" aria-hidden="true"/></Link></div>
+        <MinasProgramEvidence day={data.selectedDate} mines={data.mines} program={data.selectedProgram}/>
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] xl:gap-8">
           <div className="min-w-0 space-y-4">
-            <div><h3 className="text-base font-semibold">Avance frente a la referencia informada</h3><p className="mt-1 text-xs text-muted-foreground">{data.monthlySummary.cutoff?dayLabel(data.monthlySummary.cutoff)+' · Estadísticas de extracción del mismo período.':'No hay estadísticas disponibles para el día seleccionado.'}</p></div>
+            <div><h3 className="text-base font-semibold">Avance frente a la referencia informada</h3><p className="mt-1 text-xs text-muted-foreground">{data.monthlySummary.cutoff?dayLabel(data.monthlySummary.cutoff)+' · Estadística del período; no mide cumplimiento de un programa aprobado.':'No hay estadísticas disponibles para el día seleccionado.'}</p></div>
             {data.monthlySummary.status==='reported'?data.monthlySummary.rows.map(row=><div key={row.key} className="space-y-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{row.name}</span><span className={cn('font-semibold tabular-nums',row.compliance===null?'text-muted-foreground':row.compliance>=100?'text-secondary':'text-primary')}>{row.compliance===null?'Sin comparación':percentages.format(row.compliance)+'%'}</span></div>
-              {row.compliance!==null?<div role="meter" aria-label={'Cumplimiento al corte '+row.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,Math.max(0,row.compliance))} aria-valuetext={percentages.format(row.compliance)+' por ciento del plan al corte'} className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn('h-full rounded-full',row.compliance>=100?'bg-secondary':'bg-primary')} style={{width:Math.min(100,Math.max(0,row.compliance))+'%'}}/></div>:null}
-              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm"><span>Real <strong className="tabular-nums">{metricQuantity(row.actual)}</strong></span><span className="text-muted-foreground">Esperado al corte {metricQuantity(row.expected)}</span></div>
+              <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm"><span className="font-semibold">{row.name}</span><span className={cn('font-semibold tabular-nums',row.referenceRatio==null?'text-muted-foreground':row.referenceRatio>=100?'text-secondary':'text-primary')}>{row.referenceRatio==null?'Sin comparación':percentages.format(row.referenceRatio)+'%'}</span></div>
+              {row.referenceRatio!=null?<div role="meter" aria-label={'Relación con la referencia estadística de '+row.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,Math.max(0,row.referenceRatio))} aria-valuetext={percentages.format(row.referenceRatio)+' por ciento de la referencia estadística al corte'} className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn('h-full rounded-full',row.referenceRatio>=100?'bg-secondary':'bg-primary')} style={{width:Math.min(100,Math.max(0,row.referenceRatio))+'%'}}/></div>:null}
+              <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm"><span>Real <strong className="tabular-nums">{metricQuantity(row.actual)}</strong></span><span className="text-muted-foreground">Referencia al corte {metricQuantity(row.expected)}</span></div>
               <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>Meta mensual de la estadística: {metricQuantity(row.target)}</span><span>Desviación: {row.gap===null?'Sin comparación':(row.gap>0?'+':'')+tons.format(row.gap)+' '+(row.actual?.unit??'t')}</span></div>
                {row.monthProgress!=null||row.remaining!=null?<p className="text-xs text-muted-foreground">Avance mensual de referencia: {row.monthProgress==null?'Sin comparación':percentages.format(row.monthProgress)+'%'} · Pendiente: {row.remaining==null?'Sin dato':tons.format(row.remaining)+' '+(row.actual?.unit??'')}</p>:null}
                {row.projection?<p className="text-xs text-muted-foreground">Escenario de cierre al ritmo calendario: {tons.format(row.projection.amount)} {row.projection.unit} ({row.projection.elapsedDays}/{row.projection.totalDays} días). No es un plan aprobado.</p>:null}

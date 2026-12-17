@@ -130,7 +130,8 @@ export async function GET(request: NextRequest) {
       const monthDays=through?Number(through.slice(8,10)):null;
       const days=through?baseHistory.filter(day=>day.date.slice(0,7)===through.slice(0,7)&&day.date<=through):[];
       const closureDays=days.filter(day=>typeof (mine.key==='peumo'?day.peumoTons:day.donJaimeTons)==='number').length;
-      return {key:mine.key,name:mine.name,actual,expected,target,...comparison,closureCoverage:{through,days:closureDays,expectedDays:monthDays}};
+      // The workbook reference does not prove an approved daily schedule.
+      return {key:mine.key,name:mine.name,actual,expected,target,...comparison,referenceRatio:comparison.compliance,compliance:null,closureCoverage:{through,days:closureDays,expectedDays:monthDays}};
     }),
   };
   const matrix=await getUserModuleAccess(context.userId);
