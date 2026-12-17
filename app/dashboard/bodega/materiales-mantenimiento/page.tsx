@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
 import {useAssignedRecoveryTargets,recoveryTargets} from '@/components/actions/motil-commitments';
+import {replenishmentWindow,type Replenishment} from '@/lib/bodega/replenishment-review.mjs';
 import {prioritizeRecoveryRows} from '@/lib/maintenance/recovery-cycle.mjs';
 
 type Row = {
@@ -40,6 +41,7 @@ type Row = {
   operationalResolution: string | null;
   stockSourceDate: string | null;
   stockSyncedAt: string | null;
+  replenishment?: Replenishment | null;
 };
 
 type ResponseData = {
@@ -51,6 +53,7 @@ type ResponseData = {
   } | null;
   rows?: Row[];
   coverage?: {total:number|null;loaded:number;linked:number;unlinked:number;complete:boolean};
+  reportingDay?: string;
   readOnly?: boolean;
   error?: string;
 };
@@ -93,12 +96,41 @@ function timeLabel(value: string | null | undefined) {
   return new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santiago' }).format(new Date(value));
 }
 
+const replenishmentLabels: Record<Replenishment['state'], string> = {
+  unavailable: 'No se pudo verificar el abastecimiento',
+  review: 'Revisar vínculos o cantidades antes de volver a solicitar',
+  not_linked: 'Sin solicitud operativa vinculada a este material',
+  requested: 'Solicitud existente · sin OC vinculada',
+  ordered: 'OC existente · sin cantidad aceptada registrada',
+  receipt_partial: 'Recepción aceptada parcial · revisar saldo y entrega a la OT',
+  receipt_complete: 'Cantidad ordenada recibida y aceptada · verificar entrega a la OT',
+};
+const windowLabels = {overdue:'Vencidas',this_week:'Esta semana',later:'Próximas semanas',undated:'Sin fecha'};
+const windowOrder = ['overdue','this_week','later','undated'] as const;
+
+function ReplenishmentEvidence({value,shortage}:{value:Replenishment;shortage:number|null}) {
+  const fmt = (amount:string) => amount.replace('.', ',') + (value.unit ? ' ' + value.unit : '');
+  return <div className="mt-3 space-y-1 rounded-md bg-muted/35 p-3 text-sm" aria-label="Seguimiento de reposición">
+    <p className="font-medium">{replenishmentLabels[value.state]}</p>
+    {shortage !== null && shortage > 0 && <p className="text-xs text-muted-foreground">Faltante registrado: {quantity(shortage,null)}. No es un conteo físico ni se descuenta de los vales.</p>}
+    {value.requestNumber && <p className="text-xs">Solicitud {value.requestNumber}{value.orderNumber && ' · OC ' + value.orderNumber}</p>}
+    {value.ordered !== null && <p className="text-xs tabular-nums">Ordenado: {fmt(value.ordered)} · Aceptado en recepción: {value.accepted !== null ? fmt(value.accepted) : 'Sin registro'}</p>}
+    {value.accepted !== null && <p className="text-xs text-muted-foreground">La recepción en Compras no confirma que el material se haya entregado a la OT ni que siga disponible.</p>}
+  </div>;
+}
+
 export default function BodegaMaintenanceSupplyPage() {
   const { data, error, isLoading, mutate } = useSWR('/api/bodega/maintenance-supply', fetcher, { revalidateOnFocus: false });
   const [showHistorical, setShowHistorical] = useState(false);
   const [query,setQuery] = useState('');
   const [scope,setScope] = useState('all');
-  useEffect(()=>{const id=new URLSearchParams(window.location.search).get('ot'); if(id){setQuery(id);setShowHistorical(true)}},[]);
+  const [week,setWeek] = useState<string>('all');
+  useEffect(()=>{
+    const params=new URLSearchParams(window.location.search);
+    const id=params.get('ot');
+    if(id){setQuery(id);setShowHistorical(true)}
+    if(params.get('vista')==='reposicion')setScope('replenishment');
+  },[]);
   const assigned=useAssignedRecoveryTargets('Bodega');
   const targets=assigned.error?[]:recoveryTargets(assigned.data);
   const targetOrders=new Map(targets.filter(item=>item.recovery_work_order_id).map(item=>[item.recovery_work_order_id,item]));
@@ -110,8 +142,12 @@ export default function BodegaMaintenanceSupplyPage() {
   const activeRows = prioritizeRecoveryRows(rows.filter((row) => !isHistoricalOrder(row.workOrderStatus)),targets,row=>row.workOrderId);
   const historicalRows = rows.filter((row) => isHistoricalOrder(row.workOrderStatus));
   const candidates = showHistorical ? [...activeRows, ...historicalRows] : activeRows;
-  const visibleRows = reviewSearch(candidates,query,['workOrderId','workOrderNumber','workOrderTitle','productCode','productName'])
-    .filter(row=>scope==='all'||(!isHistoricalOrder(row.workOrderStatus)&&materialNeedsReview(row)));
+  const weeklyRows = activeRows.filter(row=>row.replenishment);
+  const dueWindow = (row:Row) => replenishmentWindow(row.requiredDate,data?.reportingDay??'');
+  const visibleRows = reviewSearch(scope==='replenishment'?weeklyRows:candidates,query,['workOrderId','workOrderNumber','workOrderTitle','productCode','productName'])
+    .filter(row=>scope==='all'||(scope==='replenishment'?(week==='all'||week===dueWindow(row)):(!isHistoricalOrder(row.workOrderStatus)&&materialNeedsReview(row))));
+  if(scope==='replenishment') visibleRows.sort((a,b)=>windowOrder.indexOf(dueWindow(a))-windowOrder.indexOf(dueWindow(b)) ||
+    (a.requiredDate??'9999-12-31').localeCompare(b.requiredDate??'9999-12-31'));
   const historicalLaudusCount = historicalRows.filter((row) => row.historicalLaudusConsumption).length;
   const authorityCurrent = sourceAuthority?.authority_state === 'laudus_primary';
 
@@ -167,7 +203,18 @@ export default function BodegaMaintenanceSupplyPage() {
         </div>
       </div>
       <ReviewToolbar query={query} onQuery={setQuery} placeholder="OT, código o material" filter={scope} onFilter={setScope}
-        options={ [['all','Todos'],['review','Por conciliar']] } count={visibleRows.length} total={candidates.length}/>
+        options={ [['all','Todos'],['review','Por conciliar'],['replenishment','Reposición de OT']] } count={visibleRows.length} total={scope==='replenishment'?weeklyRows.length:candidates.length}/>
+      {scope==='replenishment' && <div className="space-y-2 rounded-md bg-muted/30 p-3 text-sm">
+        <p className="font-medium">Reposición semanal</p>
+        <p className="text-xs text-muted-foreground">Revisa primero si ya existe una solicitud o una recepción para el material. La vista no crea compras ni cambia consumos.</p>
+        {data?.reportingDay && <label className="flex flex-wrap items-center gap-2 text-xs">Fecha requerida
+          <select aria-label="Fecha requerida" className="rounded-md bg-background px-2 py-1" value={week} onChange={event=>setWeek(event.target.value)}>
+            <option value="all">Todas</option>
+            {windowOrder.map(value=><option key={value} value={value}>{windowLabels[value]} · {weeklyRows.filter(row=>dueWindow(row)===value).length}</option>)}
+          </select>
+        </label>}
+        {!data?.coverage?.complete && <p className="text-xs text-muted-foreground">Los conteos cubren solo los requerimientos vinculados de esta consulta.</p>}
+      </div>}
       {!visibleRows.length && <p className="text-sm text-muted-foreground">Sin materiales para esta selección.</p>}
       {visibleRows.map((row) => {
         const historical = isHistoricalOrder(row.workOrderStatus);
@@ -180,6 +227,7 @@ export default function BodegaMaintenanceSupplyPage() {
                 {!historical&&targetOrders.has(row.workOrderId)?<Badge variant="outline">Recuperación · {dateLabel(targetOrders.get(row.workOrderId)?.due_date)}</Badge>:null}
                 <Badge variant={historical ? 'outline' : 'secondary'}>{historical ? 'Histórica' : (row.workOrderStatus || 'Estado sin dato')}</Badge>
                 {row.priority ? <Badge variant="outline">{row.priority}</Badge> : null}
+                {scope==='replenishment' && <Badge variant="outline">{windowLabels[dueWindow(row)]}{row.requiredDate?' · '+dateLabel(row.requiredDate):''}</Badge>}
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{row.workOrderTitle || 'Sin título de OT'} · {row.productCode || 'Sin código'} · {row.productName || 'Producto sin nombre'}</p>
             </div>
@@ -192,6 +240,7 @@ export default function BodegaMaintenanceSupplyPage() {
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Estado del requerimiento</p><p className="mt-1 font-medium">{row.historicalLaudusConsumption ? 'Consumo histórico considerado en Laudus' : historical ? 'Histórico · sin compra pendiente' : row.requirementStatus === 'procurement_needed' ? 'Compra por revisar' : row.requirementStatus === 'fulfilled' ? 'Atendido' : row.requirementStatus === 'pending' ? 'Pendiente de revisión' : 'Estado sin confirmar'}</p></div>
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Último dato de stock</p><p className="mt-1 font-medium">{timeLabel(row.stockSyncedAt)}</p></div>
           </div>
+          {!historical && row.replenishment && <ReplenishmentEvidence value={row.replenishment} shortage={row.historicalShortage}/>}
           {row.reportedInstalledQuantity !== null ? (
             <p className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
               Supervisión declaró {quantity(row.reportedInstalledQuantity, row.unit)} como instalados.
