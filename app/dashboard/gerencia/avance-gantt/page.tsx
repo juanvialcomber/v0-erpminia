@@ -3,6 +3,7 @@ import { OperationLinks } from '@/components/production/operation-links';
 
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { WeeklyTimeline } from './weekly-timeline';
+import { ManagementReview } from '@/components/operations/management-review';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, CircleDashed, Clock3, UserRound } from 'lucide-react';
@@ -218,6 +219,7 @@ export default function GanttProgressPage() {
       </section>
 
       <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} />
+      <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 
       <section className="overflow-hidden rounded-lg border bg-card" aria-label="Avance por área">
         <div className="border-b px-5 py-4"><h2 className="text-lg font-semibold">Áreas</h2><p className="text-sm text-muted-foreground">Revisa las tareas pendientes y el siguiente paso de cada área.</p></div>

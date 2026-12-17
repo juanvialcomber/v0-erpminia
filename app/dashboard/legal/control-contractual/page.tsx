@@ -1,5 +1,8 @@
 'use client';
 
+import { useState } from 'react';
+import { ReviewToolbar } from '@/components/operations/review-toolbar';
+import { reviewSearch, contractMatches } from '@/lib/operations-review.mjs';
 import useSWR from 'swr';
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
@@ -66,6 +69,8 @@ function percentage(value: number | null) {
 }
 
 export default function ContractControlPage() {
+  const [query,setQuery]=useState('');
+  const [filter,setFilter]=useState('all');
   const { data, error, isLoading } = useSWR<Payload>('/api/legal/contract-control', fetcher, {
     revalidateOnFocus: false,
   });
@@ -78,6 +83,7 @@ export default function ContractControlPage() {
     return <StatePanel tone="error" title="Control contractual no disponible" description="No se estiman avances ni pagos faltantes." />;
   }
 
+  const visible=reviewSearch(data.data,query,['contract_number','title','contractor_name','responsible_person','responsible_area']).filter(item=>contractMatches(item,filter));
   return (
     <div className="space-y-5">
       <header className="border-b border-border/70 pb-4">
@@ -103,8 +109,11 @@ export default function ContractControlPage() {
         ))}
       </section>
 
+      <ReviewToolbar query={query} onQuery={setQuery} placeholder="Contrato, contratista o responsable" filter={filter} onFilter={setFilter}
+        options={ [['all','Todos'],['attention','Requieren revisión'],['evidence','Sin respaldo'],['advance','Sin avance'],['payment','Pago > avance']] }
+        count={visible.length} total={data.data.length}/>
       <section className="divide-y overflow-hidden rounded-md border">
-        {data.data.length ? data.data.map((item) => (
+        {visible.length ? visible.map((item) => (
           <article key={item.id} className="p-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
               <div className="min-w-0">
@@ -119,6 +128,7 @@ export default function ContractControlPage() {
                   {[item.contractor_name, item.property_name, item.project_name].filter(Boolean).join(' · ') || 'Sin contexto adicional registrado'}
                 </p>
                 {item.attention_reason ? <p className="mt-2 text-sm">{item.attention_reason}</p> : null}
+                <a href={'/dashboard/legal/pagos-facturas?contrato='+encodeURIComponent(item.id)+'#contratos-financieros'} className="mt-2 inline-block text-xs text-primary underline">Consultar respaldo financiero</a>
               </div>
 
               <div className="shrink-0 text-xs text-muted-foreground md:text-right">
@@ -138,7 +148,7 @@ export default function ContractControlPage() {
           </article>
         )) : (
           <p className="p-4 text-sm text-muted-foreground">
-            No hay contratos registrados en la fuente canónica. MOTIL no simula avances ni pagos.
+            {data.data.length ? 'Sin contratos para esta selección.' : 'No hay contratos registrados en la fuente canónica.'}
           </p>
         )}
       </section>

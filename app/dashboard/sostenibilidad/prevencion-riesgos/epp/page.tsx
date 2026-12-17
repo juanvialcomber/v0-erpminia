@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -65,6 +65,7 @@ export default function EPPPage() {
   const { canEdit } = useModuleAccess();
   const canEditEpp = canEdit('hse_epp');
   const [searchTerm, setSearchTerm] = useState('');
+  useEffect(()=>{const cargo=new URLSearchParams(window.location.search).get('cargo');if(cargo)setSearchTerm(cargo)},[]);
   const [selectedCargo, setSelectedCargo] = useState<string>('');
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);

@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ReviewToolbar } from '@/components/operations/review-toolbar';
+import { materialNeedsReview, reviewSearch } from '@/lib/operations-review.mjs';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { AlertTriangle, Boxes, RefreshCw } from 'lucide-react';
@@ -93,6 +95,9 @@ function timeLabel(value: string | null | undefined) {
 export default function BodegaMaintenanceSupplyPage() {
   const { data, error, isLoading, mutate } = useSWR('/api/bodega/maintenance-supply', fetcher, { revalidateOnFocus: false });
   const [showHistorical, setShowHistorical] = useState(false);
+  const [query,setQuery] = useState('');
+  const [scope,setScope] = useState('all');
+  useEffect(()=>{const id=new URLSearchParams(window.location.search).get('ot'); if(id){setQuery(id);setShowHistorical(true)}},[]);
   const assigned=useAssignedRecoveryTargets('Bodega');
   const targets=assigned.error?[]:recoveryTargets(assigned.data);
   const targetOrders=new Map(targets.filter(item=>item.recovery_work_order_id).map(item=>[item.recovery_work_order_id,item]));
@@ -103,7 +108,9 @@ export default function BodegaMaintenanceSupplyPage() {
   const rows = data?.rows || [];
   const activeRows = prioritizeRecoveryRows(rows.filter((row) => !isHistoricalOrder(row.workOrderStatus)),targets,row=>row.workOrderId);
   const historicalRows = rows.filter((row) => isHistoricalOrder(row.workOrderStatus));
-  const visibleRows = showHistorical ? [...activeRows, ...historicalRows] : activeRows;
+  const candidates = showHistorical ? [...activeRows, ...historicalRows] : activeRows;
+  const visibleRows = reviewSearch(candidates,query,['workOrderId','workOrderNumber','workOrderTitle','productCode','productName'])
+    .filter(row=>scope==='all'||(!isHistoricalOrder(row.workOrderStatus)&&materialNeedsReview(row)));
   const historicalLaudusCount = historicalRows.filter((row) => row.historicalLaudusConsumption).length;
   const authorityCurrent = sourceAuthority?.authority_state === 'laudus_primary';
 
@@ -157,6 +164,9 @@ export default function BodegaMaintenanceSupplyPage() {
           ) : null}
         </div>
       </div>
+      <ReviewToolbar query={query} onQuery={setQuery} placeholder="OT, código o material" filter={scope} onFilter={setScope}
+        options={ [['all','Todos'],['review','Por conciliar']] } count={visibleRows.length} total={candidates.length}/>
+      {!visibleRows.length && <p className="text-sm text-muted-foreground">Sin materiales para esta selección.</p>}
       {visibleRows.map((row) => {
         const historical = isHistoricalOrder(row.workOrderStatus);
         const stateLabel = row.historicalLaudusConsumption ? 'Histórico Laudus' : reconciliationLabel[row.stockReconciliationState] || 'Revisar fuente';
@@ -171,6 +181,7 @@ export default function BodegaMaintenanceSupplyPage() {
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{row.workOrderTitle || 'Sin título de OT'} · {row.productCode || 'Sin código'} · {row.productName || 'Producto sin nombre'}</p>
             </div>
+            {canOpenOrders && <Link className="text-xs text-primary underline" href={'/dashboard/mantenimiento/ordenes-trabajo/'+encodeURIComponent(row.workOrderId)+'#materiales-ot'}>Abrir OT</Link>}
             <Badge variant={row.stockReconciliationState === 'aligned' ? 'secondary' : 'outline'}>{stateLabel}</Badge>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

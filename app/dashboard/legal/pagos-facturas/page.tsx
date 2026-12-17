@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import useSWR from 'swr';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, Clock3, CircleDollarSign, FileWarning } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -40,6 +40,8 @@ export default function LegalPaymentsInvoicesPage(){
  const {data:recon}=useSWR<ReconPayload>('/api/legal/contract-po-reconciliation',fetcher,{revalidateOnFocus:false});
  const {data:requestReady,mutate:mutateRequestReady}=useSWR<RequestReadyPayload>('/api/legal/payment-request-readiness',fetcher,{revalidateOnFocus:false});
  const {data:traceReadiness}=useSWR<TraceReadinessPayload>('/api/legal/invoice-trace-readiness',fetcher,{revalidateOnFocus:false});
+ const [contractId,setContractId]=useState('');
+ useEffect(()=>{setContractId(new URLSearchParams(window.location.search).get('contrato')||'')},[]);
  const [confirmRequestId,setConfirmRequestId]=useState<string|null>(null);
  const [requestingId,setRequestingId]=useState<string|null>(null);
  const [requestMessage,setRequestMessage]=useState<string|null>(null);
@@ -110,7 +112,7 @@ export default function LegalPaymentsInvoicesPage(){
    ].map(([label,value],i)=><div key={String(label)} className={`px-4 py-3 ${i?'border-t sm:border-l sm:border-t-0':''}`}><p className="text-[11px] uppercase text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{value}</p></div>)}
   </section>
 
-  {requestReady ? <section className="overflow-hidden rounded-md border">
+  {requestReady && !contractId ? <section className="overflow-hidden rounded-md border">
    <div className="flex flex-col gap-3 border-b bg-muted/20 px-4 py-3 md:flex-row md:items-start md:justify-between">
     <div>
      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Siguiente gate</p>
@@ -149,10 +151,12 @@ export default function LegalPaymentsInvoicesPage(){
    <article className="rounded-md border p-4"><FileWarning className="h-4 w-4 text-muted-foreground"/><p className="mt-3 text-sm font-semibold">Sin pago verificado</p><p className="mt-1 text-xs text-muted-foreground">{data.summary.unpaid_invoices} facturas siguen impagas o pendientes según evidencia financiera.</p></article>
   </section>
 
-  <section className="overflow-hidden rounded-md border">
+  <section id="contratos-financieros" className="scroll-mt-24 overflow-hidden rounded-md border">
    <div className="border-b bg-muted/20 px-4 py-3"><h2 className="text-sm font-semibold">Contratos y estado financiero</h2><p className="mt-1 text-xs text-muted-foreground">{data.policy.warning}</p></div>
    <div className="divide-y">
-    {data.data.map(item=><article key={item.id} className="p-4">
+    {contractId && <div className="flex flex-wrap justify-between gap-2 p-3 text-xs"><span>Detalle contractual filtrado. Los totales superiores y la conciliación OC inferior son generales.</span><button type="button" onClick={()=>setContractId('')} className="text-primary underline">Ver todos</button></div>}
+    {contractId&&!data.data.some(item=>item.id===contractId)&&<p className="p-4 text-sm">Sin coincidencia contractual en la fuente disponible.</p>}
+    {data.data.filter(item=>!contractId||item.id===contractId).map(item=><article key={item.id} className="p-4">
      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
       <div className="min-w-0">
        <div className="flex flex-wrap items-center gap-2"><Badge variant="outline">{item.contract_number||'Sin número'}</Badge>{item.laudus?<Badge variant="secondary">Proveedor conciliado</Badge>:<Badge variant="outline">Falta conciliación</Badge>}</div>
