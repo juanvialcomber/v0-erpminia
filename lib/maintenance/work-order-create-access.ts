@@ -69,10 +69,12 @@ export async function getMaintenanceWorkOrderCreationCapability(
   );
 
   const canCreate = Boolean(person?.id) && accessLevel === 'ED' && isMaintenanceWorkOrderCreatorCargo(cargoName);
+  const canCreateSelf = Boolean(person?.id) && normalizeCargo(cargoName).startsWith('mecánico');
   const canCreateEmergency = Boolean(person?.id) && isEmergencyWorkOrderCreatorCargo(cargoName);
 
   return {
     canCreate,
+    canCreateSelf,
     canCreateEmergency,
     emergencySelfAssignOnly: canCreateEmergency && !canCreate,
     accessLevel,

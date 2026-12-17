@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
     const creationCapability = await getMaintenanceWorkOrderCreationCapability(context);
     const workshopScope = await resolveWorkshopHeadScope(context);
-    const canCreateWorkOrder = creationCapability.canCreate;
+    const canCreateWorkOrder = creationCapability.canCreate || creationCapability.canCreateSelf;
     const canCreateEmergencyWorkOrder = creationCapability.canCreateEmergency;
 
     const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
@@ -70,6 +70,7 @@ export async function GET(request: NextRequest) {
       canEdit: accessLevel === 'ED' || hasAssignedOperationalWork,
       canCreateWorkOrder,
       canCreateEmergencyWorkOrder,
+      selfAssignOnly: creationCapability.canCreateSelf && !creationCapability.canCreate,
       emergencySelfAssignOnly: creationCapability.emergencySelfAssignOnly,
       personId: creationCapability.personId,
       personName: creationCapability.personName,
