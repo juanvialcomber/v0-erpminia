@@ -1,10 +1,10 @@
 'use client';
 
+import {GanttPersistentEscalation} from './gantt-persistent-escalation';
+import type {PersistentEscalation} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
 import {useState,type FormEvent} from 'react';
 import useSWR from 'swr';
 import {GanttEarlyWarning} from './gantt-early-warning';
-import {GanttPersistentEscalation} from './gantt-persistent-escalation';
-import type {PersistentEscalation} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
 import {GanttDocumentPicker,ganttDocumentHref,type GanttDocument} from './gantt-document-picker';
 import {weeklyPerformanceCsv,type ManagementPerformance,type ModuleMetrics,type Metrics} from '@/lib/gerencia/gantt-management-performance.mjs';
 
