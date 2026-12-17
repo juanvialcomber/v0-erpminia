@@ -62,13 +62,26 @@ export async function POST(request:NextRequest){
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
   if(!admin(ctx.role))return reply({error:'Sólo administración puede verificar cierres.'},403);
-  const {id,closureId,evidence,note}=await request.json().catch(()=>({}))??{};
+  const {id,closureId,evidence,note,documentId}=await request.json().catch(()=>({}))??{};
   if(typeof id!=='string'||!uuid.test(id)||typeof closureId!=='string'||!/^\d{1,18}$/.test(closureId)||typeof evidence!=='string'||evidence.trim().length<5||evidence.trim().length>1000||typeof note!=='string'||note.trim().length<10||note.trim().length>2000)
     return reply({error:'Indica una referencia de respaldo y una conclusión de revisión.'},422);
   const task=await ctx.supabase.from('motil_operational_commitments').select('id,source_reference,status').eq('organization_id',ctx.organizationId).eq('id',id).maybeSingle();
   if(task.error)return reply({error:'No se pudo comprobar el compromiso.'},503);
   if(!task.data||!exceptionRuleForReference(task.data.source_reference)||task.data.status!=='done')return reply({error:'El cierre no está disponible para revisión.'},409);
-  const result=await ctx.supabase.rpc('motil_verify_gantt_closure',{p_organization_id:ctx.organizationId,p_commitment_id:id,p_closure_event_id:closureId,p_reviewer_profile_id:ctx.userId,p_evidence_reference:evidence.trim(),p_review_note:note.trim()});
+  let evidenceReference=evidence.trim();
+  if(documentId!==undefined&&documentId!==''){
+    if(typeof documentId!=='string'||!uuid.test(documentId))return reply({error:'Identificador documental inválido.'},422);
+    const area=exceptionRuleForReference(task.data.source_reference)?.[1];
+    const modules:Record<string,string[]>={mantenimiento:['mantenimiento'],bodega:['bodega'],hse:['prevención','prevencion','hse'],legal:['legal'],rrhh:['rrhh']};
+    const allowed=modules[area??'']??[];
+    const doc=await ctx.supabase.from('module_documents').select('id,module,document_name,version,file_path').eq('organization_id',ctx.organizationId).eq('id',documentId).eq('is_active',true).is('deleted_at',null).maybeSingle();
+    if(doc.error)return reply({error:'No se pudo consultar el respaldo documental.'},503);
+    if(!doc.data||!allowed.includes(doc.data.module)||!doc.data.file_path)return reply({error:'Documento no disponible para esta área.'},422);
+    const prefix='module_documents:'+doc.data.id+' · versión '+String(doc.data.version??'sin versión')+' · ';
+    evidenceReference=prefix+evidence.trim();
+    if(evidenceReference.length>1000)return reply({error:'La referencia documental supera el límite permitido.'},422);
+  }
+  const result=await ctx.supabase.rpc('motil_verify_gantt_closure',{p_organization_id:ctx.organizationId,p_commitment_id:id,p_closure_event_id:closureId,p_reviewer_profile_id:ctx.userId,p_evidence_reference:evidenceReference,p_review_note:note.trim()});
   if(result.error?.code==='23505'||result.error?.code==='P0001')return reply({error:'El cierre cambió, ya fue verificado o requiere un revisor independiente.'},409);
   if(result.error?.code==='42501')return reply({error:'No autorizado para verificar el cierre.'},403);
   if(result.error)return reply({error:'No se pudo registrar la revisión; comprueba la disponibilidad del registro de verificaciones.'},503);

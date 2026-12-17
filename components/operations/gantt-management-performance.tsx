@@ -37,6 +37,7 @@ export function GanttManagementPerformance(){
   const [weekIndex,setWeekIndex]=useState(0);
   const [selected,setSelected]=useState('');
   const [evidence,setEvidence]=useState('');
+  const [documentId,setDocumentId]=useState('');
   const [note,setNote]=useState('');
   const [saving,setSaving]=useState(false);
   const [message,setMessage]=useState('');
@@ -54,10 +55,10 @@ export function GanttManagementPerformance(){
     e.preventDefault();if(!closure?.canVerify||saving)return;
     setSaving(true);setFailure('');setMessage('');
     try{
-      const response=await fetch('/api/gerencia/gantt-performance',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:closure.id,closureId:closure.closureId,evidence,note})});
+      const response=await fetch('/api/gerencia/gantt-performance',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:closure.id,closureId:closure.closureId,evidence,note,documentId:documentId.trim()})});
       const body=await response.json();
       if(!response.ok)throw new Error(body.error||'No se pudo registrar la verificación.');
-      setMessage('Verificación registrada para este cierre.');setSelected('');setEvidence('');setNote('');await mutate();
+      setMessage('Verificación registrada para este cierre.');setSelected('');setEvidence('');setDocumentId('');setNote('');await mutate();
     }catch(e){setFailure(e instanceof Error?e.message:'No se pudo verificar.');}finally{setSaving(false);}
   }
   function exportWeek(){
@@ -104,8 +105,9 @@ export function GanttManagementPerformance(){
           <div className="flex flex-wrap justify-between gap-2"><h4 className="break-words text-sm font-medium">{item.title}</h4><span className={'rounded border px-2 py-1 text-xs '+(item.receipt?'text-emerald-700 dark:text-emerald-300':'text-amber-700 dark:text-amber-300')}>{item.receipt?'Verificado':data.verificationAvailable?'Pendiente de revisión':'Sin verificación disponible'}</span></div>
           <p className="text-xs text-muted-foreground">{area[item.module]} · {item.assignee} · Terminado {item.closedOn}</p>
           <p className="break-words text-sm">{item.note||'Sin resultado informado'}</p>
-          {item.receipt?<div className="space-y-1 rounded border bg-muted/20 p-2 text-xs"><p className="break-words">Respaldo: {item.receipt.evidence}</p><p className="break-words">Conclusión: {item.receipt.note}</p></div>:item.canVerify?<button className={button} disabled={saving} onClick={()=>{setSelected(item.id);setEvidence('');setNote('');setMessage('');setFailure('');}}>Verificar cierre</button>:data.verificationAvailable?<p className="text-xs text-muted-foreground">Requiere un administrador independiente y un resultado documentado.</p>:null}
+          {item.receipt?<div className="space-y-1 rounded border bg-muted/20 p-2 text-xs"><p className="break-words">Respaldo: {item.receipt.evidence}</p><p className="break-words">Conclusión: {item.receipt.note}</p></div>:item.canVerify?<button className={button} disabled={saving} onClick={()=>{setSelected(item.id);setEvidence('');setDocumentId('');setNote('');setMessage('');setFailure('');}}>Verificar cierre</button>:data.verificationAvailable?<p className="text-xs text-muted-foreground">Requiere un administrador independiente y un resultado documentado.</p>:null}
           {selected===item.id&&item.canVerify&&<form className="grid gap-3 rounded-md border bg-muted/20 p-3" onSubmit={verify}>
+            <label className="grid gap-1 text-xs font-medium">ID de documento registrado (opcional)<input className={field} value={documentId} onChange={e=>setDocumentId(e.target.value)} maxLength={36} pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" placeholder="UUID del documento"/><span className="font-normal text-muted-foreground">Si lo indicas, se comprobará que pertenece a la organización y al área del compromiso.</span></label>
             <label className="grid gap-1 text-xs font-medium">Referencia de respaldo<input className={field} required minLength={5} maxLength={1000} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder="Documento, folio o enlace revisado"/></label>
             <label className="grid gap-1 text-xs font-medium">Conclusión de verificación<textarea className={field} required minLength={10} maxLength={2000} rows={3} value={note} onChange={e=>setNote(e.target.value)} placeholder="Qué se comprobó y cuál fue el resultado"/></label>
             <div className="flex flex-wrap gap-2"><button className={button+' bg-primary text-primary-foreground'} disabled={saving||evidence.trim().length<5||note.trim().length<10}>{saving?'Guardando…':'Confirmar verificación'}</button><button type="button" className={button} disabled={saving} onClick={()=>setSelected('')}>Cancelar</button></div>
