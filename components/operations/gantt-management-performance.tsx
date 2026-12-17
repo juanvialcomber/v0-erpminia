@@ -1,13 +1,14 @@
 'use client';
 
 import {managementSnapshotCsv} from '@/lib/gerencia/gantt-management-export.mjs';
+import {filterGanttOverdueQueue,overdueCountsByAssignee,workloadOwnerLabels} from '@/lib/gerencia/gantt-workload.mjs';
 import {GanttExecutiveRisk} from './gantt-executive-risk';
 import {executiveRiskTargets,type ExecutiveRisk} from '@/lib/gerencia/gantt-executive-risk.mjs';
 import {GanttRecurringExceptions} from './gantt-recurring-exceptions';
 import type {RecurrencePeriod} from '@/lib/gerencia/gantt-recurring-exceptions.mjs';
 import {GanttPersistentEscalation} from './gantt-persistent-escalation';
 import type {PersistentEscalation} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
-import {useState,type FormEvent} from 'react';
+import {useRef,useState,type FormEvent} from 'react';
 import useSWR from 'swr';
 import {GanttEarlyWarning} from './gantt-early-warning';
 import {GanttCorrectivePriority} from './gantt-corrective-priority';
@@ -63,13 +64,17 @@ export function GanttManagementPerformance(){
   const [message,setMessage]=useState('');
   const [failure,setFailure]=useState('');
   const [queueScope,setQueueScope]=useState('all');
+  const [queueOwnerId,setQueueOwnerId]=useState<string|null>(null);
+  const overduePanel=useRef<HTMLDivElement>(null);
   const [showVerified,setShowVerified]=useState(false);
   const [queueLimit,setQueueLimit]=useState(10);
   const [closureLimit,setClosureLimit]=useState(10);
   if(data===null)return null;
   const week=data?.weeks[weekIndex]??data?.weeks[0];
   const closure=data?.closures.find(c=>c.id===selected);
-  const queue=data?.queue.filter(c=>queueScope==='all'||c.level===queueScope)??[];
+  const queue=filterGanttOverdueQueue(data?.queue??[],{level:queueScope,assigneeId:queueOwnerId});
+  const ownerLabels=workloadOwnerLabels(data?.workload??[]);
+  const overdueByOwner=overdueCountsByAssignee(data?.queue??[]);
   const closures=data?.closures.filter(c=>showVerified||!c.receipt)??[];
   async function verify(e:FormEvent){
     e.preventDefault();if(!closure?.canVerify||saving)return;
@@ -80,6 +85,19 @@ export function GanttManagementPerformance(){
       if(!response.ok)throw new Error(body.error||'No se pudo registrar la verificación.');
       setMessage('Verificación registrada para este cierre.');setSelected('');setEvidence('');setSelectedDocument(null);setNote('');await mutate();
     }catch(e){setFailure(e instanceof Error?e.message:'No se pudo verificar.');}finally{setSaving(false);}
+  }
+  function openOwnerOverdue(id:string){
+    setQueueOwnerId(id);
+    setQueueScope('all');
+    setQueueLimit(10);
+    overduePanel.current?.focus({preventScroll:true});
+    overduePanel.current?.scrollIntoView({block:'start'});
+  }
+  function clearOwnerOverdue(){
+    setQueueOwnerId(null);
+    setQueueScope('all');
+    setQueueLimit(10);
+    overduePanel.current?.focus({preventScroll:true});
   }
   function exportWeek(){
     if(!week||!data)return;
@@ -94,7 +112,7 @@ export function GanttManagementPerformance(){
     {isLoading&&!data&&<p role="status" className="p-4 text-sm text-muted-foreground">Cargando historial…</p>}
     {error&&<p role="alert" className="p-4 text-sm text-destructive">{error.message} No se muestran indicadores incompletos.</p>}
     {data&&!error&&<>
-      {data.executiveRisk&&<GanttExecutiveRisk overview={data.executiveRisk}/>}
+      {data.executiveRisk&&<GanttExecutiveRisk overview={data.executiveRisk} onOpenOverdue={clearOwnerOverdue}/>}
       {snapshotCsv&&<div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
         <p className="text-xs text-muted-foreground">Semana en curso, riesgos al corte y cobertura documental. Sin nombres ni datos de origen.</p>
         <button type="button" className={button} disabled={isValidating} onClick={()=>downloadCsv(snapshotCsv,'motil-resumen-gestion-'+data.day+'.csv')}>Exportar resumen de gestión CSV</button>
@@ -105,9 +123,13 @@ export function GanttManagementPerformance(){
       <p className="px-4 pb-4 text-xs text-muted-foreground">Los indicadores miden compromisos de la carta Gantt, no cumplimiento operacional completo ni avance aprobado. Las fechas límite de hoy aún no son exigibles. La cobertura documental sólo cuenta archivos comprobados al verificar; no incluye referencias manuales ni documentos anteriores sin comprobación.</p>
       {Array.isArray(data.correctivePriority)&&<div id={executiveRiskTargets.today} className="scroll-mt-24" tabIndex={-1}><GanttCorrectivePriority items={data.correctivePriority}/></div>}
       {Array.isArray(data.riskQueue)&&<div id={executiveRiskTargets.upcoming} className="scroll-mt-24" tabIndex={-1}><GanttEarlyWarning items={data.riskQueue}/></div>}
-      <div id={executiveRiskTargets.overdue} className="scroll-mt-24 space-y-3 border-t p-4" tabIndex={-1}>
+      <div ref={overduePanel} id={executiveRiskTargets.overdue} aria-label="Cola de compromisos vencidos" role="region" className="scroll-mt-24 space-y-3 border-t p-4" tabIndex={-1}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Escalamiento por vencimiento</h3><a className="text-sm text-primary underline underline-offset-4" href="/dashboard/acciones">Gestionar acciones</a></div>
         <p className="text-xs text-muted-foreground">Crítico: 7+ días o prioridad urgente. Gerencia: 3+ días o prioridad alta. Seguimiento: demás vencidos. La cola no envía avisos externos.</p>
+        {queueOwnerId!==null&&<div className="flex flex-wrap items-center gap-2 text-sm">
+          <p role="status">Responsable: {ownerLabels.get(queueOwnerId)??'No disponible'} · {queue.length} en esta selección</p>
+          <button type="button" className={button} onClick={clearOwnerOverdue}>Quitar filtro de responsable</button>
+        </div>}
         <div className="flex flex-wrap gap-2">{[['all','Todos'],['critical','Crítico'],['management','Gerencia'],['followup','Seguimiento']].map(([key,label])=><button key={key} className={button+' aria-pressed:bg-primary aria-pressed:text-primary-foreground'} aria-pressed={queueScope===key} onClick={()=>{setQueueScope(key);setQueueLimit(10);}}>{label}</button>)}</div>
         {queue.length?<div className="divide-y rounded-md border">{queue.slice(0,queueLimit).map(item=><article key={item.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto]"><div><h4 className="break-words text-sm font-medium">{item.title}</h4><p className="mt-1 break-words text-xs text-muted-foreground">{item.assignee} · {status[item.status]??item.status} · Vence {item.dueDate}</p></div><div className="flex flex-wrap items-center gap-2 sm:justify-end"><span className={'rounded border px-2 py-1 text-xs '+tone[item.level]}>{level[item.level]}</span><span className="text-sm font-semibold tabular-nums">{item.days} d</span></div></article>)}</div>:<p className="text-sm text-muted-foreground">Sin compromisos vencidos en esta selección.</p>}
         {queue.length>queueLimit&&<button className={button} onClick={()=>setQueueLimit(n=>n+10)}>Mostrar más ({queue.length-queueLimit})</button>}
@@ -117,7 +139,12 @@ export function GanttManagementPerformance(){
       <div className="space-y-3 border-t p-4">
         <h3 className="font-semibold">Carga por responsable</h3>
         <p className="text-xs text-muted-foreground">Compromisos Gantt asignados, no horas trabajadas ni evaluación individual.</p>
-        {(data.workload??[]).length?<div className="divide-y rounded-md border">{data.workload.map(row=><article key={row.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_1fr_1fr_1fr_1fr] sm:items-center"><h4 className="break-words text-sm font-medium">{row.name}</h4><div className="grid grid-cols-2 gap-2 sm:contents">{[[row.active,'Activos'],[row.overdue,'Vencidos'],[row.dueToday,'Vencen hoy'],[row.blocked,'Bloqueados']].map(([n,label])=><div key={label}><p className="text-xs text-muted-foreground">{label}</p><p className="font-semibold tabular-nums">{n}</p></div>)}</div></article>)}</div>:<p className="text-sm text-muted-foreground">Sin responsables con compromisos registrados.</p>}
+        {(data.workload??[]).length?<div className="divide-y rounded-md border">{data.workload.map(row=><article key={row.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_1fr_1fr_1fr_1fr] sm:items-center"><h4 className="break-words text-sm font-medium">{ownerLabels.get(row.id)}</h4><div className="grid grid-cols-2 gap-2 sm:contents">{[[row.active,'Activos'],[row.overdue,'Vencidos'],[row.dueToday,'Vencen hoy'],[row.blocked,'Bloqueados']].map(([n,label])=><div key={label}>
+          <p className="text-xs text-muted-foreground">{label}</p>
+          {label==='Vencidos'&&row.overdue>0&&row.overdue===overdueByOwner.get(row.id)?
+            <button type="button" className="min-h-9 min-w-9 rounded text-left font-semibold tabular-nums text-primary underline underline-offset-4" aria-label={'Ver vencidos de '+ownerLabels.get(row.id)} onClick={()=>openOwnerOverdue(row.id)}>{n}</button>:
+            <p className="font-semibold tabular-nums">{n}</p>}
+        </div>)}</div></article>)}</div>:<p className="text-sm text-muted-foreground">Sin responsables con compromisos registrados.</p>}
       </div>
       <div className="space-y-3 border-t p-4">
         <h3 className="font-semibold">Cumplimiento histórico por módulo</h3>

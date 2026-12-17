@@ -7,7 +7,7 @@ const signals=[
 const areaNames:Record<string,string>={mantenimiento:'Mantenimiento',bodega:'Bodega',rrhh:'RRHH',hse:'HSE',legal:'Legal'};
 const link=(key:keyof typeof executiveRiskTargets)=>'#'+executiveRiskTargets[key];
 
-export function GanttExecutiveRisk({overview}:{overview:ExecutiveRisk}){
+export function GanttExecutiveRisk({overview,onOpenOverdue}:{overview:ExecutiveRisk;onOpenOverdue?:()=>void}){
   const {day,activeCount,total,areas,recurrence}=overview;
   return <section className="space-y-3 border-b bg-muted/25 p-4" aria-label="Resumen ejecutivo de riesgos Gantt">
     <div>
@@ -17,7 +17,7 @@ export function GanttExecutiveRisk({overview}:{overview:ExecutiveRisk}){
       <p className="mt-1 text-xs text-muted-foreground">Un compromiso puede aparecer en varias tarjetas, pero sólo cuenta una vez en el total. La vista cubre compromisos registrados, no toda la operación.</p>
     </div>
     <nav className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5" aria-label="Ir al detalle de riesgos">
-      {signals.map(([key,label])=><a className="min-w-0 rounded-md bg-card p-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2" key={key} href={link(key)}>
+      {signals.map(([key,label])=><a className="min-w-0 rounded-md bg-card p-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2" key={key} href={link(key)} onClick={key==='overdue'?onOpenOverdue:undefined}>
         <span className="break-words text-xs text-muted-foreground">{label}</span>
         <strong className={'block text-lg tabular-nums '+(key==='today'&&total[key]?'text-red-800 dark:text-red-200':'')}>{total[key]}</strong>
         <span className="text-xs text-primary underline underline-offset-2">Ver detalle</span>
