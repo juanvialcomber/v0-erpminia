@@ -25,3 +25,7 @@ test('no phantom current marker or active areas outside the calendar', () => {
     assert.ok(rows.every(row => !row.active))
   }
 })
+
+test('an empty milestone plan has no calendar or current marker', () => {
+  assert.deepEqual(ganttCalendar([], '2026-12-17'), { weeks: [], rows: [], todayPercent: null })
+})

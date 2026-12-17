@@ -273,7 +273,7 @@ export default function GanttProgressPage() {
                         const overdue = milestoneReviews !== null && current?.decision !== 'accepted'
                           && dueOn < (operationalEvidence?.day ?? '');
                         return (
-                          <article key={item.key} className="rounded-md border p-3">
+                          <article key={item.key} id={"hito-" + item.key} tabIndex={-1} className="scroll-mt-24 rounded-md border p-3">
                           <div className="flex items-start justify-between gap-3">
                             <div>{item.group ? <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{item.group}</p> : null}<h5 className="text-sm font-medium">{item.title}</h5></div>
                             <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${item.state === 'blocked' ? 'border-destructive/40 text-destructive' : 'text-muted-foreground'}`}>
