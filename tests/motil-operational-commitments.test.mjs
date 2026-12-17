@@ -15,7 +15,7 @@ const OTHER = '22222222-2222-4222-8222-222222222222';
 const ORG = '33333333-3333-4333-8333-333333333333';
 const TASK = '44444444-4444-4444-8444-444444444444';
 
-function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskStatus = 'open', taskOrg = ORG, sourceReference = 'fixture:task', assigneeAtWrite = assignee } = {}) {
+function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskStatus = 'open', taskOrg = ORG, sourceReference = 'fixture:task', assigneeAtWrite = assignee, exceptionAccess = false } = {}) {
   const calls = [];
   const supabase = {
     from(table) {
@@ -50,6 +50,7 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
     require(name) {
       if (name === 'next/server') return { NextResponse: { json(payload, options = {}) { return { payload, status: options.status || 200 }; } } };
       if (name === '@/lib/api/organization-context') return { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: actor, role, supabase }) };
+      if(name==='@/lib/gerencia/exception-access')return {canAccessException:async()=>exceptionAccess};
       if(name==='@/lib/api/module-access')return {MODULE_KEYS:{BODEGA_INVENTARIO:'bodega',FIN_COMPRAS:'compras',MANT_OPERACIONES:'mant'},requireModuleAccess:async()=>({authorized:false,response:{status:403}}),getModuleAccessLevel:async()=> 'SR'};
       if(name==='@/lib/maintenance/load-recovery-cycle')return {loadRecoveryDependencies:async()=>({})};
       if(name==='@/lib/maintenance/load-recovery-link-receipts')return {loadVerifiedRecoveryLinks:async()=>new Set()};
@@ -154,4 +155,14 @@ test('assigned recovery updates require current area permission',async()=>{
  const denied=routeHarness({sourceReference:'recovery:asset:source'});
  assert.equal((await denied.PATCH(denied.request('in_progress'))).status,403);
  assert.equal(denied.calls.filter(call=>call.payload!==null).length,0);
+});
+
+test('assigned Gantt corrective action requires current source permission',async()=>{
+ const sourceReference='gantt-review:ot-overdue:2026-12-17';
+ const denied=routeHarness({sourceReference});
+ assert.equal((await denied.PATCH(denied.request('in_progress'))).status,403);
+ assert.equal(denied.calls.filter(call=>call.payload!==null).length,0);
+ const allowed=routeHarness({sourceReference,exceptionAccess:true});
+ assert.equal((await allowed.PATCH(allowed.request('in_progress'))).status,200);
+ assert.equal(allowed.calls.find(call=>call.payload!==null).filters.updated_at,'fixture');
 });
