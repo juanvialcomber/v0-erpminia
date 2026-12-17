@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import {GanttFollowupRecommendations} from './gantt-followup-recommendations';
 import type {RecurrencePeriod} from '@/lib/gerencia/gantt-recurring-exceptions.mjs';
 
 const areas:Record<string,string>={mantenimiento:'Mantenimiento',bodega:'Bodega',rrhh:'RRHH',hse:'HSE',legal:'Legal'};
@@ -52,5 +53,6 @@ export function GanttRecurringExceptions({periods}:{periods:RecurrencePeriod[]})
         </details>
       </li>)}
     </ul>}
+    <GanttFollowupRecommendations key={area} periods={periods} area={area}/>
   </section>;
 }
