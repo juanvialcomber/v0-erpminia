@@ -49,8 +49,16 @@ export default function ValesPage() {
  const [folio,setFolio]=useState('');
  const [folioError,setFolioError]=useState('');
  const [view,setView]=useState<'active'|'history'>('active');
- useEffect(()=>{setQr(new URLSearchParams(window.location.search).get('qr')||'');},[]);
- const {data,error,isLoading,mutate}=useSWR<Data>(`/api/bodega/vales${qr?'?qr='+encodeURIComponent(qr):folio?'?folio='+encodeURIComponent(folio):'?view='+view}`,fetcher);
+ const [routeReady,setRouteReady]=useState(false);
+ useEffect(()=>{
+  const params=new URLSearchParams(window.location.search);
+  const qrValue=params.get('qr')||'';
+  const folioValue=parseVoucherFolio(params.get('folio'));
+  setQr(qrValue);
+  if(!qrValue&&params.getAll('folio').length===1&&folioValue){setFolio(folioValue);setFolioInput(folioValue);}
+  setRouteReady(true);
+ },[]);
+ const {data,error,isLoading,mutate}=useSWR<Data>(routeReady?`/api/bodega/vales${qr?'?qr='+encodeURIComponent(qr):folio?'?folio='+encodeURIComponent(folio):'?view='+view}`:null,fetcher);
  const [creating,setCreating]=useState(false),[order,setOrder]=useState(''),[receiver,setReceiver]=useState(''),[reason,setReason]=useState(''),[search,setSearch]=useState('');
  const [products,setProducts]=useState<Product[]>([]),[lines,setLines]=useState<(Product&{quantity:string})[]>([]);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');

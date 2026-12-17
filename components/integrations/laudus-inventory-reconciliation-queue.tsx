@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
+import { BodegaPendingDeliveries } from '@/components/integrations/bodega-pending-deliveries';
 import { LaudusSourceMark } from '@/components/integrations/laudus-source-mark';
 import { ArrowRight, CheckCircle2, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -115,11 +116,12 @@ export function LaudusInventoryReconciliationQueue({focus,invalidFocus=false}:{f
   }
 
   if (invalidFocus) return <section role="alert" className="space-y-2 rounded-md bg-muted/30 p-4"><p>El enlace de conciliación no es válido.</p><Link href="/dashboard/bodega/conciliar" className="text-sm text-primary underline">Volver a todos los casos</Link></section>;
-  if (error) return <section role="alert" className="space-y-3 rounded-lg border border-destructive/30 p-4"><p>No pudimos consultar las diferencias. Vuelve a intentarlo antes de decidir.</p><Button variant="outline" size="sm" onClick={()=>void mutate()}>Reintentar</Button></section>;
+  if (error) return <div className="space-y-4">{!focus&&<BodegaPendingDeliveries/>}<section role="alert" className="space-y-3 rounded-lg border border-destructive/30 p-4"><p>No pudimos consultar las diferencias. Vuelve a intentarlo antes de decidir.</p><Button variant="outline" size="sm" onClick={()=>void mutate()}>Reintentar</Button></section></div>;
   if (isLoading || !data) return <p role="status" className="py-4 text-sm text-muted-foreground">Cargando materiales pendientes…</p>;
 
   return <section className="space-y-4" aria-label="Materiales por conciliar">
     {message&&<p role={message.error?'alert':'status'} className={message.error?'text-sm text-destructive':'text-sm text-foreground'}>{message.text}</p>}
+    {!focus&&<BodegaPendingDeliveries/>}
     {focus&&<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Caso de conciliación seleccionado</p><Button size="sm" variant="outline" asChild><Link href="/dashboard/bodega/conciliar">Ver todos los casos</Link></Button></div>}
     {focus&&rows.length===0?<p className="text-sm text-muted-foreground">Este caso ya no está abierto o no está disponible para tu cuenta.</p>:rows.length===0?<div className="flex items-center gap-3 rounded-lg border p-4"><CheckCircle2 className="h-5 w-5 shrink-0"/><div><p className="font-medium">Sin diferencias pendientes en esta consulta</p><p className="text-xs text-muted-foreground">El resultado no confirma por sí solo el saldo físico.</p></div></div>:<>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -152,6 +154,7 @@ export function LaudusInventoryReconciliationQueue({focus,invalidFocus=false}:{f
               <p className="text-xs text-muted-foreground">{data.latestCount.decision==='approved_for_opening'?'Aprobado para apertura':data.latestCount.decision==='recount_required'?'Requiere reconteo':'Conteo registrado · sin confirmación de apertura'}. Esto no cambia el stock.</p>
              </div>:<p className="mt-1 text-xs text-muted-foreground">Sin conteo físico registrado para este material.</p>}
           </div>}
+          {focus&&<BodegaPendingDeliveries key={focus.productId} productId={focus.productId}/>}
           {countHref&&<Button asChild variant="outline" className="w-full"><Link href={countHref} prefetch={false}>Registrar conteo físico de este material</Link></Button>}
           {data.canDecide?<div className="space-y-3 border-t pt-4">
             <p className="text-sm font-medium">¿Es válida la evidencia de Laudus para este caso?</p>
