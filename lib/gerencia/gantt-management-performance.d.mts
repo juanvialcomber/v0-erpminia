@@ -1,3 +1,4 @@
+import type {EarlyWarning} from './gantt-early-warning.mjs';
 import type {GanttDocumentCoverage,GanttEvidenceReceipt} from './gantt-document-evidence.mjs';
 import type {Workload} from './gantt-workload.mjs';
 export type PerformanceTask={id:string;title:string;source_reference:string;status:string;assignee_profile_id:string;assignee:string;priority:string;due_date:string|null;created_at:string};
@@ -7,7 +8,7 @@ export type Verification={closure_event_id:string|number;commitment_id:string;ev
 export type Metrics={total:number;due:number;onTime:number;completed:number;verified:number;overdue:number;blocked:number;rate:number|null};
 export type ModuleMetrics=Metrics&{key:string;name:string};
 export type PerformanceWeek={start:string;end:string;cutoff:string;partial:boolean;summary:Metrics;modules:ModuleMetrics[]};
-export type ManagementPerformance={day:string;verificationAvailable:boolean;documentCoverage:GanttDocumentCoverage|null;workload:Workload[];summary:Metrics;modules:ModuleMetrics[];weeks:PerformanceWeek[];queue:{id:string;title:string;module:string;assignee:string;dueDate:string;status:string;days:number;level:'critical'|'management'|'followup'}[];closures:{id:string;title:string;module:string;assignee:string;closureId:string;closedOn:string;note:string|null;receipt:(GanttEvidenceReceipt&{evidence:string;note:string;verifiedAt:string})|null;canVerify:boolean}[]};
+export type ManagementPerformance={day:string;verificationAvailable:boolean;documentCoverage:GanttDocumentCoverage|null;workload:Workload[];summary:Metrics;modules:ModuleMetrics[];weeks:PerformanceWeek[];riskQueue:EarlyWarning[];queue:{id:string;title:string;module:string;assignee:string;dueDate:string;status:string;days:number;level:'critical'|'management'|'followup'}[];closures:{id:string;title:string;module:string;assignee:string;closureId:string;closedOn:string;note:string|null;receipt:(GanttEvidenceReceipt&{evidence:string;note:string;verifiedAt:string})|null;canVerify:boolean}[]};
 export function shiftDay(day:string,n:number):string;
 export function weekStart(day:string):string;
 export function buildManagementPerformance(tasks:PerformanceTask[],events:PerformanceEvent[],receipts:Verification[],day:string,reviewer:string,verificationAvailable?:boolean,schedule?:AssignmentChange[]):ManagementPerformance;

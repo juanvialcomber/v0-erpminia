@@ -2,6 +2,7 @@
 
 import {useState,type FormEvent} from 'react';
 import useSWR from 'swr';
+import {GanttEarlyWarning} from './gantt-early-warning';
 import {GanttDocumentPicker,ganttDocumentHref,type GanttDocument} from './gantt-document-picker';
 import {weeklyPerformanceCsv,type ManagementPerformance,type ModuleMetrics,type Metrics} from '@/lib/gerencia/gantt-management-performance.mjs';
 
@@ -79,6 +80,7 @@ export function GanttManagementPerformance(){
         {[['Cumplimiento en plazo',data.summary.rate===null?'N/D':data.summary.rate+'%',data.summary.onTime+' de '+data.summary.due+' exigibles'],['Compromisos vencidos',data.summary.overdue,data.queue.filter(c=>c.level==='critical').length+' críticos'],['Terminados',data.summary.completed,'Resultado informado'],['Cierres verificados',data.verificationAvailable?data.summary.verified:'N/D','Revisión independiente'],['Cobertura documental',data.documentCoverage?.rate==null?'N/D':data.documentCoverage.rate+'%',data.documentCoverage?data.documentCoverage.checked+' de '+data.documentCoverage.eligible+' cierres con selector disponible':'Verificación no disponible']].map(([title,value,detail])=><div key={title} className="min-w-0 rounded-md border p-3"><p className="text-xs text-muted-foreground">{title}</p><p className="my-1 text-2xl font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{detail}</p></div>)}
       </div>
       <p className="px-4 pb-4 text-xs text-muted-foreground">Los indicadores miden compromisos de la carta Gantt, no cumplimiento operacional completo ni avance aprobado. Las fechas límite de hoy aún no son exigibles. La cobertura documental sólo cuenta archivos comprobados al verificar; no incluye referencias manuales ni documentos anteriores sin comprobación.</p>
+      {Array.isArray(data.riskQueue)&&<GanttEarlyWarning items={data.riskQueue}/>}
       <div className="space-y-3 border-t p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Escalamiento por vencimiento</h3><a className="text-sm text-primary underline underline-offset-4" href="/dashboard/acciones">Gestionar acciones</a></div>
         <p className="text-xs text-muted-foreground">Crítico: 7+ días o prioridad urgente. Gerencia: 3+ días o prioridad alta. Seguimiento: demás vencidos. La cola no envía avisos externos.</p>
