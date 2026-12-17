@@ -1,5 +1,5 @@
 import type { OrganizationSuccessContext } from '@/lib/api/organization-context';
-import { DANIEL_CALCULATION_COLUMNS, reconcileDanielMaster } from '@/lib/finance/daniel-master-engine';
+import { DANIEL_CALCULATION_COLUMNS, reconcileDanielMaster, traceDanielMetric } from '@/lib/finance/daniel-master-engine';
 import type { DanielMaster, DanielMasterCalculationRun, DanielMasterMetric, DanielMasterRow } from '@/lib/finance/daniel-master';
 
 // The audited workbook identity, including the cover/title discrepancy.
@@ -70,11 +70,11 @@ export function danielMasterSource(context: OrganizationSuccessContext) {
     return { document, sheets: sheets.data, metrics: indicators };
   }
 
-  async function calculate(master: DanielMaster): Promise<DanielMasterCalculationRun> {
+  async function calculationRows(master: DanielMaster, metrics: DanielMasterMetric[]) {
     const rowsBySheet = new Map<string, DanielMasterRow[]>();
     await Promise.all(master.sheets.map(async (entry) => {
       if (!entry.row_level_materialized || !Object.hasOwn(DANIEL_CALCULATION_COLUMNS, entry.source_sheet)
-        || !master.metrics.some((metric) => metric.sheet === entry.source_sheet)) return;
+        || !metrics.some((metric) => metric.sheet === entry.source_sheet)) return;
 
       const { data, error } = await rawRows(entry.source_sheet, 'source_row,source_values')
         .returns<DanielMasterRow[]>();
@@ -86,8 +86,18 @@ export function danielMasterSource(context: OrganizationSuccessContext) {
       }
     }));
 
-    return { results: reconcileDanielMaster(master.metrics, rowsBySheet) };
+    return rowsBySheet;
   }
 
-  return { fromSource, rawRows, read, calculate };
+  async function calculate(master: DanielMaster): Promise<DanielMasterCalculationRun> {
+    return { results: reconcileDanielMaster(master.metrics, await calculationRows(master, master.metrics)) };
+  }
+
+  async function trace(master: DanielMaster, metricId: string) {
+    const metric = master.metrics.find(item => item.id === metricId);
+    if (!metric) return null;
+    return traceDanielMetric(metric, await calculationRows(master, [metric]));
+  }
+
+  return { fromSource, rawRows, read, calculate, trace };
 }
