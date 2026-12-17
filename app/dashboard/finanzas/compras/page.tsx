@@ -4,6 +4,7 @@ import useSWR from 'swr';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { PurchaseOrderEvidence } from '@/components/finance/purchase-order-evidence';
+import { LaudusOrderTrace } from '@/components/finance/laudus-order-trace';
 import type { PurchaseTraceReview } from '@/lib/finance/purchase-trace-review.mjs';
 type Payment={id:string;amount:number;currency:string|null;payment_date:string;reconciled_at:string|null};
 type Payable={id:string;currency:string|null;approved_amount:number;paid_amount:number;outstanding_amount:number;status:string;payments:Payment[]};
@@ -26,6 +27,7 @@ export default function FinancePurchasesPage(){
  const {data,error,isLoading,mutate}=useSWR('/api/finance/purchase-trace?page='+page,fetcher,{revalidateOnFocus:false});
  return <main className="space-y-5">
  <header className="space-y-2"><p className="text-xs text-muted-foreground">Administración y Finanzas</p><h1 className="text-2xl font-semibold">Compras</h1><p className="text-sm text-muted-foreground">Seguimiento financiero desde la orden hasta el pago. Las recepciones son evidencia de Bodega, no una autorización de pago.</p><div className="flex flex-wrap gap-4 text-sm underline"><Link href="/dashboard/finanzas">Volver a Finanzas</Link><Link href="/dashboard/finanzas/conciliacion">Conciliación de facturas</Link><Link href="/dashboard/compras">Operación de Compras</Link></div></header>
+ <LaudusOrderTrace />
  <section className="space-y-3"><h2 className="font-semibold">Trazabilidad de órdenes operativas</h2>
  {error?<div role="alert" className="space-y-2"><p>No se pudo verificar la cadena de documentos.</p><Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button></div>:isLoading||!data?<p role="status">Consultando órdenes…</p>:<>
  <p className="text-xs text-muted-foreground">{data.total.toLocaleString('es-CL')} órdenes con solicitud de origen operacional verificada. Excluye pruebas UAT, órdenes sin origen comprobado y el histórico de Laudus.</p>
