@@ -1,5 +1,6 @@
 'use client';
 
+import {exceptionRuleForReference} from '@/lib/gerencia/operational-exceptions.mjs';
 import { useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
@@ -62,6 +63,8 @@ function taskModuleHref(item: Commitment): string {
     const asset=item.source_reference.split(':')[1];
     return '/dashboard/mantenimiento/equipos/'+encodeURIComponent(asset)+'/ficha';
   }
+  const exception=exceptionRuleForReference(item.source_reference);
+  if(exception)return ({mantenimiento:'/dashboard/mantenimiento/ordenes-trabajo',bodega:'/dashboard/bodega/materiales-mantenimiento',rrhh:'/dashboard/rrhh',hse:'/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones',legal:'/dashboard/legal/control-contractual'} as Record<string,string>)[exception[1]]||'/dashboard/acciones';
   const action = item.source_reference.split(':').pop() || '';
   return taskRoutes[action] ||
     (item.domain === 'maintenance'
@@ -121,7 +124,7 @@ export function MotilCommitments({area}:{area?:'Bodega'|'Compras'}={}) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Compromisos con responsable</p>
-          <h2 className="mt-1 text-xl font-semibold">{area?'Recuperación de equipos':'Bodega y Mantenimiento'}</h2>
+          <h2 className="mt-1 text-xl font-semibold">{area?'Recuperación de equipos':'Compromisos operacionales'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {data?.can_view_team
               ? 'Vista de equipo: compromisos por responsable.'

@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import {canAccessException} from '@/lib/gerencia/exception-access';
 import {MODULE_KEYS,requireModuleAccess,getModuleAccessLevel} from '@/lib/api/module-access';
 import {loadRecoveryDependencies} from '@/lib/maintenance/load-recovery-cycle';
 import {loadVerifiedRecoveryLinks} from '@/lib/maintenance/load-recovery-link-receipts';
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
 
   const permitted=new Map<string,boolean>();
   const rows=[];
+  const exceptionWriters=new Set<string>();
   for(const row of data||[]){
     if(row.source_reference?.startsWith('recovery:')){
       const key=recoveryModule(row.domain);
@@ -88,6 +90,10 @@ export async function GET(request: NextRequest) {
         permitted.set(key,level==='ED'||level==='LEC');
       }
       if(!permitted.get(key))continue;
+    }
+    if(row.source_reference?.startsWith('gantt-review:')){
+      if(!await canAccessException(ctx.userId,ctx.role,row.source_reference))continue;
+      if(await canAccessException(ctx.userId,ctx.role,row.source_reference,true))exceptionWriters.add(row.id);
     }
     rows.push(row);
   }
@@ -109,7 +115,7 @@ export async function GET(request: NextRequest) {
       ...row,
       resolution_note:displayRecoveryLinkNote(row.resolution_note),
       assignee_name: names.get(row.assignee_profile_id) || 'Responsable asignado',
-      can_update: row.assignee_profile_id === ctx.userId || isAdmin,
+      can_update: (row.assignee_profile_id === ctx.userId || isAdmin) && (!row.source_reference?.startsWith('gantt-review:') || exceptionWriters.has(row.id)),
     })),
     scope: showTeam ? 'team' : 'mine',
     can_view_team: isAdmin,
@@ -148,6 +154,7 @@ export async function PATCH(request: NextRequest) {
   if (!isAdmin && current.assignee_profile_id !== ctx.userId) {
     return NextResponse.json({ error: 'No autorizado para actualizar este compromiso' }, { status: 403 });
   }
+  if(current.source_reference?.startsWith('gantt-review:')&&!await canAccessException(ctx.userId,ctx.role,current.source_reference,true))return NextResponse.json({error:'No tienes permiso de gestión del área'},{status:403});
   if (current.source_reference?.startsWith('recovery:') && (status === 'done' || status === 'open' || current.status === 'done')) {
     return NextResponse.json({ error: 'El retorno debe confirmarse desde Recuperación de equipos con reporte validado.' }, { status: 409 });
   }
@@ -187,7 +194,7 @@ export async function PATCH(request: NextRequest) {
     .eq('id', id)
     .eq('status', current.status)
     .eq('assignee_profile_id', current.assignee_profile_id);
-  if(recovery)update=update.eq('updated_at',current.updated_at).eq('domain',current.domain);
+  if(recovery||current.source_reference?.startsWith('gantt-review:'))update=update.eq('updated_at',current.updated_at).eq('domain',current.domain);
   const {data:updated,error:writeError}=await update.select('id, status, updated_at')
     .maybeSingle();
 
