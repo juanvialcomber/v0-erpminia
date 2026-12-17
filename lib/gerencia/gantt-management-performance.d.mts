@@ -1,0 +1,11 @@
+export type PerformanceTask={id:string;title:string;source_reference:string;status:string;assignee_profile_id:string;assignee:string;priority:string;due_date:string|null;created_at:string};
+export type PerformanceEvent={id:string|number;commitment_id:string;created_at:string;status:string;previous_status:string|null;actor_profile_id:string|null;resolution_note:string|null};
+export type Verification={closure_event_id:string|number;commitment_id:string;evidence_reference:string;review_note:string;verified_at:string};
+export type Metrics={total:number;due:number;onTime:number;completed:number;verified:number;overdue:number;blocked:number;rate:number|null};
+export type ModuleMetrics=Metrics&{key:string;name:string};
+export type PerformanceWeek={start:string;end:string;cutoff:string;partial:boolean;summary:Metrics;modules:ModuleMetrics[]};
+export type ManagementPerformance={day:string;verificationAvailable:boolean;summary:Metrics;modules:ModuleMetrics[];weeks:PerformanceWeek[];queue:{id:string;title:string;module:string;assignee:string;dueDate:string;status:string;days:number;level:'critical'|'management'|'followup'}[];closures:{id:string;title:string;module:string;assignee:string;closureId:string;closedOn:string;note:string|null;receipt:{evidence:string;note:string;verifiedAt:string}|null;canVerify:boolean}[]};
+export function shiftDay(day:string,n:number):string;
+export function weekStart(day:string):string;
+export function buildManagementPerformance(tasks:PerformanceTask[],events:PerformanceEvent[],receipts:Verification[],day:string,reviewer:string,verificationAvailable?:boolean):ManagementPerformance;
+export function weeklyPerformanceCsv(week:PerformanceWeek,verificationAvailable:boolean):string;
