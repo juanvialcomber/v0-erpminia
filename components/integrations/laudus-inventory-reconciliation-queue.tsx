@@ -149,7 +149,7 @@ export function LaudusInventoryReconciliationQueue({focus,invalidFocus=false}:{f
             {data.countEvidenceUnavailable?<p className="mt-1 text-xs text-muted-foreground">No pudimos verificar el conteo. Actualiza antes de decidir.</p>:
              data.latestCount?<div className="mt-1 space-y-1">
               <p className="tabular-nums">{data.latestCount.amount.replace(/\.(\d*?[1-9])0+$/,'.$1').replace(/\.0+$/,'').replace('.',',')} {data.latestCount.unit} · {dateLabel(data.latestCount.countedAt)}</p>
-              <p className="text-xs text-muted-foreground">{data.latestCount.decision==='approved_for_opening'?'Aprobado para apertura':data.latestCount.decision==='recount_required'?'Requiere reconteo':'Pendiente de segunda revisión'}. Esto no cambia el stock.</p>
+              <p className="text-xs text-muted-foreground">{data.latestCount.decision==='approved_for_opening'?'Aprobado para apertura':data.latestCount.decision==='recount_required'?'Requiere reconteo':'Conteo registrado · sin confirmación de apertura'}. Esto no cambia el stock.</p>
              </div>:<p className="mt-1 text-xs text-muted-foreground">Sin conteo físico registrado para este material.</p>}
           </div>}
           {countHref&&<Button asChild variant="outline" className="w-full"><Link href={countHref} prefetch={false}>Registrar conteo físico de este material</Link></Button>}
