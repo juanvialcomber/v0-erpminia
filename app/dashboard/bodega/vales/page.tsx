@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
+import {checkVoucherDeliveryQuantity,voucherLineProgress} from '@/lib/bodega/voucher-quantity.mjs';
+import {parseVoucherFolio,voucherIsExpired} from '@/lib/bodega/voucher-queue.mjs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,9 +11,9 @@ type Person = { id: string; full_name: string };
 type InventoryContext = { operational_quantity: string | number | null; legacy_motil_quantity: string | number | null; quantity_delta: string | number | null; reconciliation_state: string; laudus_stock_date: string | null; laudus_synced_at: string | null };
 type ExistingVoucher = { folio: number; status: string; remainingQuantity: string | number };
 type Product = { id: string; product_code: string; name: string; unit: string; inventoryContext?: InventoryContext; duplicateWorkOrderId?: string | null; duplicateCheckUnavailable?: boolean; existingVouchers?: ExistingVoucher[] };
-type Line = { id: string; canonical_product_id:string; product_name: string; product_code: string; unit: string; quantity: string; delivered: string; stockReconciled?: boolean; stockReconciliationPending?: boolean };
+type Line = { id: string; canonical_product_id:string; product_name: string; product_code: string; unit: string; quantity: string; delivered: string; quantity_exact?:string; delivered_exact?:string; stockReconciled?: boolean; stockReconciliationPending?: boolean };
 type Voucher = { id: string; folio: number; status: string; requested_by: string; receiver_id: string; work_order_id: string; reason: string; decision_reason: string; expires_at: string; created_at: string; qr_reference: string; warehouse_consumption_voucher_lines: Line[] };
-type Data = { requesters: {profile_id:string;expires_at:string;profiles:{full_name:string}}[]; rows: Voucher[]; users: Person[]; warehouses: {id:string;name:string}[]; orders: {id:string;work_order_number:string;title:string}[]; actorId: string; access: {can_request:boolean;can_approve:boolean;can_deliver:boolean}; settings: {deliveries_enabled:boolean;weekend_authorizations?:boolean} };
+type Data = { checkedAt?:string; requesters: {profile_id:string;expires_at:string;profiles:{full_name:string}}[]; rows: Voucher[]; users: Person[]; warehouses: {id:string;name:string}[]; orders: {id:string;work_order_number:string;title:string}[]; actorId: string; access: {can_request:boolean;can_approve:boolean;can_deliver:boolean}; settings: {deliveries_enabled:boolean;weekend_authorizations?:boolean} };
 const labels: Record<string,string> = { pending:'Por aprobar', approved:'Aprobado', rejected:'Rechazado', delivered:'Entregado', cancelled:'Anulado' };
 function formatQuantity(value: string | number | null | undefined) {
  if(value===null||value===undefined)return 'sin dato';
@@ -43,9 +45,12 @@ function requestQuantityWarning(quantity:string,context?:InventoryContext) {
 async function fetcher(url:string) { const r=await fetch(url,{cache:'no-store'}); const d=await r.json(); if(!r.ok) throw new Error(d.error); return d; }
 export default function ValesPage() {
  const [qr,setQr]=useState('');
+ const [folioInput,setFolioInput]=useState('');
+ const [folio,setFolio]=useState('');
+ const [folioError,setFolioError]=useState('');
  const [view,setView]=useState<'active'|'history'>('active');
  useEffect(()=>{setQr(new URLSearchParams(window.location.search).get('qr')||'');},[]);
- const {data,error,isLoading,mutate}=useSWR<Data>(`/api/bodega/vales${qr?'?qr='+encodeURIComponent(qr):'?view='+view}`,fetcher);
+ const {data,error,isLoading,mutate}=useSWR<Data>(`/api/bodega/vales${qr?'?qr='+encodeURIComponent(qr):folio?'?folio='+encodeURIComponent(folio):'?view='+view}`,fetcher);
  const [creating,setCreating]=useState(false),[order,setOrder]=useState(''),[receiver,setReceiver]=useState(''),[reason,setReason]=useState(''),[search,setSearch]=useState('');
  const [products,setProducts]=useState<Product[]>([]),[lines,setLines]=useState<(Product&{quantity:string})[]>([]);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -54,18 +59,33 @@ export default function ValesPage() {
  const person=(id:string)=>data?.users.find(p=>p.id===id)?.full_name||'Usuario no disponible';
  const ot=(id:string)=>data?.orders.find(p=>p.id===id)?.work_order_number||'OT vinculada';
  async function command(action:string,payload:Record<string,unknown>) {
+  if (action==='deliver'){
+   const voucher=data?.rows.find(row=>row.id===payload.voucherId);
+   const line=voucher?.warehouse_consumption_voucher_lines.find(row=>row.id===payload.lineId);
+   const quantityCheck=checkVoucherDeliveryQuantity(payload.quantity,line?.quantity_exact,line?.delivered_exact);
+   if(quantityCheck==='invalid'||quantityCheck==='too_much'){
+    setMessage(quantityCheck==='invalid'?'Indica una cantidad positiva con hasta seis decimales.':'La cantidad supera el saldo pendiente de esta línea.');
+    return;
+   }
+  }
   const fingerprint=JSON.stringify({action,payload});
   if(retry.current?.fingerprint!==fingerprint) retry.current={fingerprint,id:crypto.randomUUID()};
   setBusy(true);setMessage('');
-  try { const r=await fetch('/api/bodega/vales',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,payload:{...payload,requestId:retry.current.id}})}); const d=await r.json(); if(!r.ok) throw new Error(d.error); retry.current=null;setMessage(action==='deliver'&&payload.unreconciledStockConfirmed===true?'Entrega registrada y enviada a la cola de conciliación. El saldo de inventario no cambió; Bodega debe revisar el conteo.':'Vale actualizado.');if(action==='create'){setCreating(false);setLines([]);setReason('');}await mutate(); }
+  try { const r=await fetch('/api/bodega/vales',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,payload:{...payload,requestId:retry.current.id}})}); const d=await r.json(); if(!r.ok) throw new Error(d.error); retry.current=null;setMessage(action==='deliver'?'Entrega física registrada. Revisa el saldo pendiente del vale y, si aparece, el aviso de conciliación.':'Vale actualizado.');if(action==='create'){setCreating(false);setLines([]);setReason('');}await mutate(); }
   catch(e){setMessage(e instanceof Error?e.message:'No se pudo registrar. Reintenta con los mismos datos.');}
   finally{setBusy(false);}
  }
  async function findProducts(){const version=++searchVersion.current;try{const d=await fetcher('/api/bodega/vales?mode=catalog&q='+encodeURIComponent(search)+'&workOrderId='+encodeURIComponent(order));if(version===searchVersion.current)setProducts(d.rows||[]);}catch(e){setMessage(e instanceof Error?e.message:'No se pudo buscar.');}}
- function scan(value:string){try {const url=new URL(value,window.location.origin);if(url.origin!==window.location.origin||url.pathname!=='/dashboard/bodega/vales')throw new Error();const ref=url.searchParams.get('qr');if(!ref)throw new Error();setQr(ref);}catch{setMessage('Abre el enlace QR del vale de MOTIL.');}}
+ function scan(value:string){try {const url=new URL(value,window.location.origin);if(url.origin!==window.location.origin||url.pathname!=='/dashboard/bodega/vales')throw new Error();const ref=url.searchParams.get('qr');if(!ref)throw new Error();setFolio('');setFolioError('');setQr(ref);}catch{setMessage('Abre el enlace QR del vale de MOTIL.');}}
+ function searchFolio(){
+  const found=parseVoucherFolio(folioInput);
+  if(!found){setFolioError('Escribe un folio válido, por ejemplo VC-000042.');return;}
+  setFolioError('');setQr('');setFolio(found);
+ }
  if(isLoading)return <p role="status">Cargando vales…</p>;
- if(error)return <section className="space-y-4"><h1 className="text-2xl font-semibold">Vales de consumo</h1><p role="alert">{error.message}</p><div className="flex gap-2"><Button onClick={()=>mutate()}>Reintentar</Button>{qr&&<Button variant="outline" onClick={()=>setQr('')}>Volver a vales</Button>}</div></section>;
+ if(error)return <section className="space-y-4"><h1 className="text-2xl font-semibold">Vales de consumo</h1><p role="alert">{error.message}</p><div className="flex gap-2"><Button onClick={()=>mutate()}>Reintentar</Button>{(qr||folio)&&<Button variant="outline" onClick={()=>{setQr('');setFolio('');}}>Volver a vales</Button>}</div></section>;
  if(!data)return null;
+ const now=data.checkedAt??new Date().toISOString();
  return <section className="space-y-6 max-w-5xl">
   <header className="space-y-3"><h1 className="text-2xl font-semibold">Vales de consumo</h1><p className="text-sm text-muted-foreground">Aprueba solicitudes y entrega materiales al receptor identificado.</p>{data.access.can_request&&<Button disabled={busy} onClick={()=>setCreating(!creating)}>{creating?'Cerrar solicitud':'Solicitar materiales'}</Button>}</header>
   <p role="status" aria-live="polite">{message}</p>
@@ -83,22 +103,44 @@ export default function ValesPage() {
    <p className="text-sm">Solicita: {person(data.actorId)} · Bodega Central · {lines.length}/15 materiales</p>
    <Button disabled={busy||!lines.length||!data.warehouses.length}>{busy?'Registrando…':'Enviar a Bodega'}</Button>
   </form>}
-  {!qr&&<div className="flex items-center gap-2 border-b pb-3"><Button variant={view==='active'?'default':'outline'} onClick={()=>setView('active')}>Por resolver</Button><Button variant={view==='history'?'default':'outline'} onClick={()=>setView('history')}>Historial</Button></div>}
-  {!data.rows.length&&<p className="text-sm text-muted-foreground">{qr?'No encontramos este vale.':view==='active'?'No hay vales pendientes en esta consulta.':'No hay vales en el historial.'}</p>}
+  {!qr&&<form className="space-y-2" onSubmit={e=>{e.preventDefault();searchFolio();}}>
+   <Label htmlFor="voucher-folio">Buscar por folio</Label>
+   <div className="flex flex-wrap items-center gap-2">
+    <Input id="voucher-folio" className="w-52 max-w-full" placeholder="VC-000042" maxLength={24} value={folioInput} aria-invalid={!!folioError} onChange={e=>setFolioInput(e.target.value)}/>
+    <Button variant="outline" type="submit">Buscar vale</Button>
+    {folio&&<Button type="button" variant="ghost" onClick={()=>{setFolio('');setFolioError('');}}>Volver a la lista</Button>}
+   </div>
+   {folioError&&<p role="alert" className="text-xs text-destructive">{folioError}</p>}
+  </form>}
+  {!qr&&!folio&&<div className="flex items-center gap-2 border-b pb-3"><Button variant={view==='active'?'default':'outline'} onClick={()=>setView('active')}>Por resolver</Button><Button variant={view==='history'?'default':'outline'} onClick={()=>setView('history')}>Historial</Button></div>}
+  {!data.rows.length&&<p className="text-sm text-muted-foreground">{qr||folio?'No encontramos este vale para tu cuenta.':view==='active'?'No hay vales pendientes en esta consulta.':'No hay vales en el historial.'}</p>}
   {data.rows.length===100&&<p className="text-xs text-muted-foreground">Se muestran hasta 100 vales. Los registros anteriores permanecen en el sistema.</p>}
-  {data.rows.map(v=><article key={v.id} className="border rounded-lg p-4 space-y-3">
-   <div className="flex justify-between gap-3"><h2 className="font-semibold">Vale VC-{String(v.folio).padStart(6,'0')} · {ot(v.work_order_id)}</h2><span>{labels[v.status]}</span></div>
-   <p className="text-sm">Solicita: {person(v.requested_by)} · Retira: {person(v.receiver_id)}</p><p>{v.reason}</p><p className="text-sm text-muted-foreground">Vence: {new Date(v.expires_at).toLocaleString('es-CL',{timeZone:'America/Santiago'})}</p>
-   <ul>{v.warehouse_consumption_voucher_lines.map(l=><li key={l.id} className="border-t py-2">{l.product_code} · {l.product_name}: {Number(l.delivered).toLocaleString('es-CL')} / {Number(l.quantity).toLocaleString('es-CL')} {l.unit}
-    {v.status==='approved'&&l.stockReconciled!==true&&<p role="alert" className="mt-2 rounded border border-amber-500/50 bg-amber-50 p-2 text-sm text-amber-950">Stock pendiente de conciliación Laudus/MOTIL o de conteo físico. Puedes registrar la entrega con tu confirmación; quedará pendiente de conciliación y no modificará el saldo de inventario.</p>}
+  {data.rows.map(v=>{const expired=voucherIsExpired(v.status,v.expires_at,now);return <article key={v.id} className="border rounded-lg p-4 space-y-3">
+   <div className="flex justify-between gap-3"><h2 className="font-semibold">Vale VC-{String(v.folio).padStart(6,'0')} · {ot(v.work_order_id)}</h2><span>{expired?'Vencido':labels[v.status]}</span></div>
+   <p className="text-sm">Solicita: {person(v.requested_by)} · Retira: {person(v.receiver_id)}</p><p>{v.reason}</p><p className="text-sm text-muted-foreground">{expired?'Venció':'Vence'}: {new Date(v.expires_at).toLocaleString('es-CL',{timeZone:'America/Santiago'})}</p>
+   <ul>{v.warehouse_consumption_voucher_lines.map(l=>{
+    const progress=voucherLineProgress(l.quantity_exact,l.delivered_exact);
+    const hasRemaining=progress?progress.state!=='complete':
+      l.quantity_exact===undefined&&l.delivered_exact===undefined&&Number(l.delivered)<Number(l.quantity);
+    return <li key={l.id} className="border-t py-2">
+    <p className="font-medium">{l.product_code} · {l.product_name}</p>
+    {progress?<div className="mt-1 space-y-1 text-sm">
+     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div><dt className="text-xs text-muted-foreground">Solicitado</dt><dd className="tabular-nums">{progress.requested} {l.unit}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">Entregado</dt><dd className="tabular-nums">{progress.delivered} {l.unit}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">Pendiente</dt><dd className="font-medium tabular-nums">{progress.remaining} {l.unit}</dd></div>
+     </dl>
+     {progress.state==='partial'&&<p className="text-xs font-medium">Entrega parcial</p>}
+    </div>:<p className="mt-1 text-xs text-muted-foreground">Saldo exacto no disponible. Actualiza el vale.</p>}
+    {v.status==='approved'&&!expired&&l.stockReconciled!==true&&<p role="alert" className="mt-2 rounded border border-amber-500/50 bg-amber-50 p-2 text-sm text-amber-950">Stock pendiente de conciliación Laudus/MOTIL o de conteo físico. Puedes registrar la entrega con tu confirmación; quedará pendiente de conciliación y no modificará el saldo de inventario.</p>}
     {l.stockReconciliationPending===true&&<p role="status" className="mt-2 text-sm text-amber-800">Entrega registrada. Pendiente de conciliación; el saldo no cambió.</p>}
-    {v.status==='approved'&&data.access.can_deliver&&data.settings.deliveries_enabled&&data.actorId!==v.requested_by&&qr===v.qr_reference&&Number(l.delivered)<Number(l.quantity)&&<form className="flex flex-wrap gap-2 items-center mt-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);command('deliver',{voucherId:v.id,lineId:l.id,qrReference:qr,receiverId:v.receiver_id,physicalConfirmed:true,unreconciledStockConfirmed:f.get('unreconciledStockConfirmed')==='on',quantity:String(f.get('quantity')).replace(',','.')});}}><Input className="w-28" name="quantity" aria-label={'Cantidad a entregar de '+l.product_name} inputMode="decimal" required/><label className="text-sm"><input type="checkbox" required/> Confirmo entrega física a {person(v.receiver_id)}</label>{l.stockReconciled!==true&&<label className="text-sm"><input type="checkbox" name="unreconciledStockConfirmed" required/> Entiendo: registraré la entrega física y quedará pendiente de conciliación</label>}<Button disabled={busy}>Confirmar entrega</Button></form>}
-   </li>)}</ul>
+    {v.status==='approved'&&!expired&&data.access.can_deliver&&data.settings.deliveries_enabled&&data.actorId!==v.requested_by&&qr===v.qr_reference&&hasRemaining&&<form className="flex flex-wrap gap-2 items-center mt-2" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);command('deliver',{voucherId:v.id,lineId:l.id,qrReference:qr,receiverId:v.receiver_id,physicalConfirmed:true,unreconciledStockConfirmed:f.get('unreconciledStockConfirmed')==='on',quantity:String(f.get('quantity')).replace(',','.')});}}><Input className="w-28" name="quantity" aria-label={'Cantidad a entregar de '+l.product_name} inputMode="decimal" required/><label className="text-sm"><input type="checkbox" required/> Confirmo entrega física a {person(v.receiver_id)}</label>{l.stockReconciled!==true&&<label className="text-sm"><input type="checkbox" name="unreconciledStockConfirmed" required/> Entiendo: registraré la entrega física y quedará pendiente de conciliación</label>}<Button disabled={busy}>Confirmar entrega</Button></form>}
+   </li>;})}</ul>
    {v.decision_reason&&<p className="text-sm">Decisión de Bodega: {v.decision_reason}</p>}
-   {v.status==='pending'&&data.access.can_approve&&v.requested_by!==data.actorId&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')||'reject';command(action,{voucherId:v.id,reason:String(f.get('reason'))});}} className="flex flex-wrap gap-2"><Input name="reason" aria-label="Motivo de la decisión" required minLength={3} maxLength={500}/><Button name="action" value="approve" disabled={busy}>Aprobar</Button><Button name="action" value="reject" variant="outline" disabled={busy}>Rechazar</Button></form>}
-   {v.status==='approved'&&Date.parse(v.expires_at)>Date.now()&&<div><img src={'/api/bodega/vales/qr?id='+encodeURIComponent(v.id)} alt="QR para abrir este vale aprobado" width={256} height={256}/><p className="text-sm">Presenta este QR en Bodega. El retiro requiere confirmación del encargado.</p><Button variant="outline" onClick={()=>navigator.clipboard.writeText(window.location.origin+'/dashboard/bodega/vales?qr='+v.qr_reference).then(()=>setMessage('Enlace copiado.')).catch(()=>setMessage('No se pudo copiar el enlace.'))}>Copiar enlace</Button></div>}
+   {v.status==='pending'&&!expired&&data.access.can_approve&&v.requested_by!==data.actorId&&<form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')||'reject';command(action,{voucherId:v.id,reason:String(f.get('reason'))});}} className="flex flex-wrap gap-2"><Input name="reason" aria-label="Motivo de la decisión" required minLength={3} maxLength={500}/><Button name="action" value="approve" disabled={busy}>Aprobar</Button><Button name="action" value="reject" variant="outline" disabled={busy}>Rechazar</Button></form>}
+   {v.status==='approved'&&!expired&&Date.parse(v.expires_at)>Date.parse(now)&&<div><img src={'/api/bodega/vales/qr?id='+encodeURIComponent(v.id)} alt="QR para abrir este vale aprobado" width={256} height={256}/><p className="text-sm">Presenta este QR en Bodega. El retiro requiere confirmación del encargado.</p><Button variant="outline" onClick={()=>navigator.clipboard.writeText(window.location.origin+'/dashboard/bodega/vales?qr='+v.qr_reference).then(()=>setMessage('Enlace copiado.')).catch(()=>setMessage('No se pudo copiar el enlace.'))}>Copiar enlace</Button></div>}
    {['pending','approved'].includes(v.status)&&!v.warehouse_consumption_voucher_lines.some(l=>Number(l.delivered)>0)&&(v.requested_by===data.actorId||data.access.can_approve)&&<Button variant="ghost" disabled={busy} onClick={()=>{if(window.confirm('¿Anular este vale?'))command('cancel',{voucherId:v.id});}}>Anular vale</Button>}
-  </article>)}
+  </article>;})}
   <details className="border rounded-lg p-4"><summary className="cursor-pointer text-sm">Quiénes pueden solicitar materiales</summary><ul className="mt-3 space-y-2 text-sm">{data.requesters.map(p=><li key={p.profile_id}>{p.profiles.full_name} · hasta {new Date(p.expires_at).toLocaleDateString('es-CL',{timeZone:'America/Santiago'})}</li>)}</ul></details>
  </section>;
 }

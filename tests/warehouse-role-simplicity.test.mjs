@@ -28,8 +28,8 @@ test('home and Bodega use role-specific task-first layout without mounting heavy
 test('voucher queue filters before list limit while preserving QR and write contract',()=>{
  const api=read('app/api/bodega/vales/route.ts');
  const ui=read('app/dashboard/bodega/vales/page.tsx');
- assert.match(api,/!qr && view === 'active'.*'pending','approved'/);
- assert.match(api,/!qr && view === 'history'.*'delivered','rejected','cancelled'/);
+ assert.match(api,/!qr && !folio && view === 'active'.*'pending','approved'.*gt\('expires_at',checkedAt\)/);
+ assert.match(api,/!qr && !folio && view === 'history'.*status\.in\.\(delivered,rejected,cancelled\).*expires_at\.lte/);
  assert.ok(api.indexOf("view === 'active'")<api.indexOf("query.order('created_at'"));
  assert.match(ui,/physicalConfirmed:true/);
  assert.match(ui,/unreconciledStockConfirmed/);
