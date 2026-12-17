@@ -21,7 +21,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { level, reviews, requireSecondReview } = body as {
     level: 1 | 2;
     requireSecondReview?: boolean;
-    reviews: Array<{ slot_index: number; status: 'cumple' | 'no_cumple'; observaciones: string }>;
+    reviews: Array<{ slot_index: number; status: 'cumple' | 'no_cumple'; observaciones: string; expected_file_path?: string }>;
   };
 
   if (![1,2].includes(level) || !Array.isArray(reviews) || !reviews.length || (level === 1 && typeof requireSecondReview !== 'boolean')) {
@@ -73,6 +73,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         !['cumple', 'no_cumple'].includes(r.status) ||
         (r.status === 'no_cumple' && !String(r.observaciones || '').trim()))) {
     return NextResponse.json({ error: 'Revisión inválida: documento no cargado, repetido o sin observación' }, {status:400});
+  }
+  if (reviews.some(r => r.expected_file_path !== undefined && r.expected_file_path !== validSlots.get(r.slot_index)?.file_path)) {
+    return NextResponse.json({ error: 'Un archivo cambió. Cierra y vuelve a abrir la revisión.' }, { status: 409 });
   }
   const prefix = level === 1 ? 'l1' : 'l2';
   const proposed = new Map(reviews.map(r => [r.slot_index, r.status]));
