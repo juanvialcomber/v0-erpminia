@@ -1,3 +1,4 @@
+import {buildPersistentEscalations} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
 import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
@@ -54,7 +55,10 @@ export async function GET(request:NextRequest){
       if(result.error||!result.data||result.count!==result.data.length)return reply({error:'No se pudo comprobar la lista de responsables.'},503);
       for(const p of result.data)names.set(p.id,p.full_name||'Responsable sin nombre');
     }
-    return reply(buildManagementPerformance(tasks.data.map(t=>({...t,assignee:names.get(t.assignee_profile_id)??'Responsable no disponible'})),events,receipts,currentChileDate(),ctx.userId,verificationAvailable,schedule));
+    const currentTasks=tasks.data.map(t=>({...t,assignee:names.get(t.assignee_profile_id)??'Responsable no disponible'}));
+    const day=currentChileDate();
+    const performance=buildManagementPerformance(currentTasks,events,receipts,day,ctx.userId,verificationAvailable,schedule);
+    return reply({...performance,persistentEscalations:buildPersistentEscalations(currentTasks,events,performance.queue,day)});
   }catch{return reply({error:'No se pudo reconciliar el historial de compromisos. Actualiza e inténtalo nuevamente.'},503);}
 }
 export async function POST(request:NextRequest){
