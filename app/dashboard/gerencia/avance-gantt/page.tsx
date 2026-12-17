@@ -1,5 +1,6 @@
 'use client';
 
+import { WeeklyTimeline } from './weekly-timeline';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, CircleDashed, Clock3, UserRound } from 'lucide-react';
@@ -214,6 +215,8 @@ export default function GanttProgressPage() {
         <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Cómo se calcula</p>{/* Regla de cálculo del modelo: 5 gates × 20%. La interfaz lo explica como cinco revisiones iguales. */}<p className="mt-1 text-xl font-semibold tracking-tight">5 revisiones iguales</p><p className="mt-1 text-xs text-muted-foreground">Archivos · Tareas · Permisos · Prueba · Visto bueno.</p></div>
       </section>
 
+      <WeeklyTimeline units={displayUnits} />
+
       <section className="overflow-hidden rounded-lg border bg-card" aria-label="Avance por área">
         <div className="border-b px-5 py-4"><h2 className="text-lg font-semibold">Áreas</h2><p className="text-sm text-muted-foreground">Revisa las tareas pendientes y el siguiente paso de cada área.</p></div>
         <div className="divide-y">
@@ -228,7 +231,7 @@ export default function GanttProgressPage() {
             ).length;
             const canReview = reviewableUnitKeys.includes(unit.key);
             const developmentTasks = developmentTasksForUnit(unit.key);
-            return <article key={unit.key} className="space-y-4 px-5 py-5">
+            return <article key={unit.key} id={"area-" + unit.key} tabIndex={-1} className="scroll-mt-24 space-y-4 px-5 py-5">
               <div className="grid gap-4 lg:grid-cols-[220px_1fr_100px] lg:items-center">
                 <div><div className="flex items-center gap-2"><h3 className="font-semibold">{unit.name}</h3><span className="rounded-full border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{sourceStatusLabel(unit.sourceStatus)}</span></div><p className="mt-1 text-xs text-muted-foreground">{unit.phase}</p><p className="mt-1 text-xs text-muted-foreground">{date.format(new Date(`${unit.startsOn}T12:00:00`))} → {date.format(new Date(`${unit.endsOn}T12:00:00`))}</p></div>
                 <div><div className="mb-2 flex items-center justify-between gap-3 text-xs"><span className="text-muted-foreground">{verified} de 5 revisiones completas</span><span className="font-medium">{progress == null ? 'Sin revisión' : progressLabel}</span></div><Progress value={progress ?? 0} aria-label={progress == null ? `${unit.name}: sin evaluación` : `${unit.name}: ${progress}%`} /></div>
