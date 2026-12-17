@@ -3,6 +3,8 @@
 import {useState,type FormEvent} from 'react';
 import useSWR from 'swr';
 import {GanttEarlyWarning} from './gantt-early-warning';
+import {GanttPersistentEscalation} from './gantt-persistent-escalation';
+import type {PersistentEscalation} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
 import {GanttDocumentPicker,ganttDocumentHref,type GanttDocument} from './gantt-document-picker';
 import {weeklyPerformanceCsv,type ManagementPerformance,type ModuleMetrics,type Metrics} from '@/lib/gerencia/gantt-management-performance.mjs';
 
@@ -13,7 +15,9 @@ const level={critical:'Crítico',management:'Gerencia',followup:'Seguimiento'};
 const tone={critical:'border-red-500/40 text-red-700 dark:text-red-300',management:'border-amber-500/40 text-amber-700 dark:text-amber-300',followup:'text-muted-foreground'};
 const area:Record<string,string>={mantenimiento:'Mantenimiento',bodega:'Bodega',rrhh:'RRHH',hse:'HSE',legal:'Legal'};
 
-async function load(url:string):Promise<ManagementPerformance|null>{
+type PerformanceResponse=ManagementPerformance&{persistentEscalations?:PersistentEscalation[]};
+
+async function load(url:string):Promise<PerformanceResponse|null>{
   const response=await fetch(url,{credentials:'include',cache:'no-store'});
   if(response.status===403)return null;
   const body=await response.json();
@@ -88,6 +92,7 @@ export function GanttManagementPerformance(){
         {queue.length?<div className="divide-y rounded-md border">{queue.slice(0,queueLimit).map(item=><article key={item.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto]"><div><h4 className="break-words text-sm font-medium">{item.title}</h4><p className="mt-1 break-words text-xs text-muted-foreground">{item.assignee} · {status[item.status]??item.status} · Vence {item.dueDate}</p></div><div className="flex flex-wrap items-center gap-2 sm:justify-end"><span className={'rounded border px-2 py-1 text-xs '+tone[item.level]}>{level[item.level]}</span><span className="text-sm font-semibold tabular-nums">{item.days} d</span></div></article>)}</div>:<p className="text-sm text-muted-foreground">Sin compromisos vencidos en esta selección.</p>}
         {queue.length>queueLimit&&<button className={button} onClick={()=>setQueueLimit(n=>n+10)}>Mostrar más ({queue.length-queueLimit})</button>}
       </div>
+      {Array.isArray(data.persistentEscalations)&&<GanttPersistentEscalation items={data.persistentEscalations}/>}
       <div className="space-y-3 border-t p-4">
         <h3 className="font-semibold">Carga por responsable</h3>
         <p className="text-xs text-muted-foreground">Compromisos Gantt asignados, no horas trabajadas ni evaluación individual.</p>
