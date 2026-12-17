@@ -1,5 +1,6 @@
 'use client';
 
+import { TransportDay } from './transport-day';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { DocumentedProgramSummary } from '@/components/production/documented-program';
@@ -13,11 +14,11 @@ import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-ope
 type TransportData = {
   reported?: { source:string|null; cutoff:string|null; periodStart:string|null; tons:number|null; peumoTons:number|null; donJaimeTons:number|null; coveredDays:number;expectedDays:number;daily:Record<string,number|null> };
   receivedProgram?:DocumentedProgram;
-  period: null | { start:string; through:string; movements:number; tons:number; avgTonsPerMovement:number; mines:number; sectors:number; carriers:number; vehicles:number; normalizedCoveragePct:number; validatedCoveragePct:number };
-  daily: Array<{ date:string; rows:number; tons:number }>;
-  routes: Array<{ mine:string; sector:string; rows:number; tons:number }>;
-  carriers: Array<{ carrier:string; rows:number; tons:number; vehicles:number }>;
-  vehicles: Array<{ plate:string; carrier:string; rows:number; tons:number }>;
+  period: null | { start:string; through:string; movements:number; tons:number|null; avgTonsPerMovement:number|null; mines:number; sectors:number; carriers:number; vehicles:number; normalizedCoveragePct:number; validatedCoveragePct:number };
+  daily: Array<{ date:string; rows:number; tons:number|null }>;
+  routes: Array<{ mine:string; sector:string; rows:number; tons:number|null }>;
+  carriers: Array<{ carrier:string; rows:number; tons:number|null; vehicles:number }>;
+  vehicles: Array<{ plate:string; carrier:string; rows:number; tons:number|null }>;
   rows: Array<{ id:string; movement_number:string|null; movement_date:string; movement_time:string|null; mine_name_raw:string|null; sector_name_raw:string|null; carrier_name_raw:string|null; driver_name_raw:string|null; vehicle_plate_raw:string|null; normalized_metric_tons:number|null; validation_status:string|null }>;
   lineage: { table:string; note:string };
 };
@@ -30,7 +31,7 @@ const fetcher = async (url:string):Promise<TransportData> => {
 };
 
 function date(value:string){ return new Intl.DateTimeFormat('es-CL',{dateStyle:'medium'}).format(new Date(`${value}T12:00:00`)); }
-function tons(value:number,digits=1){ return `${value.toLocaleString('es-CL',{maximumFractionDigits:digits})} t`; }
+function tons(value:number|null,digits=1){ return value == null ? "Sin dato" : `${value.toLocaleString('es-CL',{maximumFractionDigits:digits})} t`; }
 function pct(value:number){ return `${value.toLocaleString('es-CL',{maximumFractionDigits:1})}%`; }
 
 export function MineralTransportDashboard(){
@@ -39,7 +40,7 @@ export function MineralTransportDashboard(){
   const reported=data?.reported;
   const currentCutoff=reported?.cutoff||p?.through||null;
   const currentTons=reported?.source?reported.tons:p?.tons??null;
-  const maxDaily = Math.max(...(data?.daily.map((d)=>d.tons) || [0]),1);
+  const maxDaily = Math.max(...(data?.daily.map((d)=>d.tons ?? 0) || [0]),1);
 
   return <div className="space-y-6">
     <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Transporte</PageHeaderEyebrow><PageHeaderTitle>Transporte de Mineral</PageHeaderTitle><PageHeaderDescription>{currentCutoff ? `Transporte informado hasta ${date(currentCutoff)}.` : 'Movimientos desde mina hasta planta.'}</PageHeaderDescription></PageHeaderContent></PageHeader>
@@ -49,6 +50,7 @@ export function MineralTransportDashboard(){
     {error ? <StatePanel tone="error" title="No fue posible cargar Transporte" description="Reintenta la consulta." actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>} className="min-h-0 py-5"/> : null}
     {!error && !isLoading && !p && !reported?.source ? <StatePanel tone="neutral" title="Sin movimientos cargados" description="No existe información canónica de transporte para mostrar."/> : null}
 
+    {!error && data && <TransportDay daily={data.daily} stock={reported?.daily} />}
     <details className="border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver novedades de transporte</summary><WhatsappOperationalUpdates mode="dispatch"/></details>
     <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3" aria-label="Resumen de transporte">
       {[
@@ -60,7 +62,7 @@ export function MineralTransportDashboard(){
 
     {!error&&reported?.source?<section className="border-t py-4 space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Transporte informado por origen</h2><Link href="/dashboard/produccion/minas" className="text-sm text-primary hover:underline">Ver conciliación diaria</Link></div><dl className="grid grid-cols-2 gap-4"><div><dt className="text-xs text-muted-foreground">Peumo</dt><dd className="text-xl font-semibold tabular-nums">{reported.peumoTons===null?'Sin dato':tons(reported.peumoTons,3)}</dd></div><div><dt className="text-xs text-muted-foreground">Don Jaime</dt><dd className="text-xl font-semibold tabular-nums">{reported.donJaimeTons===null?'Sin dato':tons(reported.donJaimeTons,3)}</dd></div></dl><p className="text-xs text-muted-foreground">{reported.periodStart?date(reported.periodStart):'Sin inicio'} al {reported.cutoff?date(reported.cutoff):'Sin corte'} · extracción por mina y transporte informado en {reported.source}. No acredita recepción ni viajes individuales.</p><details className="border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver días informados ({reported.coveredDays})</summary><ul className="divide-y">{Object.entries(reported.daily).map(([day,value])=><li key={day}><Link href={'/dashboard/produccion/minas?date='+encodeURIComponent(day)} className="flex justify-between gap-3 py-2 text-sm hover:underline"><span>{date(day)}</span><strong>{value===null?'Sin dato':tons(value,3)}</strong></Link></li>)}</ul></details></section>:null}
     {!error?<DocumentedProgramSummary program={data?.receivedProgram} mode="transport" showDetails={false}/>:null}
-    {p&&p.validatedCoveragePct<100?<div className="flex items-start gap-3 rounded-lg border bg-card px-4 py-3 text-sm"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><div><p className="font-medium">Hay movimientos por revisar</p><p className="mt-1 text-muted-foreground">Datos completos validada: {pct(p.validatedCoveragePct)}.</p></div></div>:null}
+    {p&&p.validatedCoveragePct<100?<div className="flex items-start gap-3 rounded-lg border bg-card px-4 py-3 text-sm"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/><div><p className="font-medium">Hay movimientos por revisar</p><p className="mt-1 text-muted-foreground">Viajes validados: {pct(p.validatedCoveragePct)}.</p></div></div>:null}
 
     <details className="rounded-lg border bg-card">
       <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Ver resumen</summary>
@@ -68,14 +70,14 @@ export function MineralTransportDashboard(){
         <div className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">Promedio por viaje</p><p className="mt-1 font-medium">{p?tons(p.avgTonsPerMovement,2):'—'}</p></div>
         <div className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">Transportistas</p><p className="mt-1 font-medium">{p?p.carriers.toLocaleString('es-CL'):'—'}</p></div>
         <div className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">Origen</p><p className="mt-1 font-medium">{p?`${p.mines} minas · ${p.sectors} sectores`:'—'}</p></div>
-        <div className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">Datos completos</p><p className="mt-1 font-medium">{p?pct(p.normalizedCoveragePct):'—'}</p></div>
+        <div className="bg-card px-4 py-4"><p className="text-xs text-muted-foreground">Viajes con peso</p><p className="mt-1 font-medium">{p?pct(p.normalizedCoveragePct):'—'}</p></div>
       </div>
     </details>
 
     <details className="rounded-lg border bg-card">
       <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Ver viajes</summary>
       <div className="space-y-4 border-t p-4">
-        {data?.daily?.length ? <section className="rounded-lg border bg-card p-4"><div className="mb-4"><p className="font-medium">Tendencia diaria</p><p className="text-sm text-muted-foreground">Toneladas por día hasta {p?date(p.through):"—"}.</p></div><div className="space-y-2">{data.daily.map((d)=><div key={d.date} className="grid grid-cols-[92px_1fr_110px] items-center gap-3 text-sm"><span className="text-muted-foreground">{date(d.date).replace(/ de /g,' ')}</span><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:`${Math.max((d.tons/maxDaily)*100,2)}%`}}/></div><span className="text-right font-medium">{tons(d.tons)}</span></div>)}</div></section> : null}
+        {data?.daily?.length ? <section className="rounded-lg border bg-card p-4"><div className="mb-4"><p className="font-medium">Tendencia diaria</p><p className="text-sm text-muted-foreground">Toneladas por día hasta {p?date(p.through):"—"}.</p></div><div className="space-y-2">{data.daily.map((d)=><div key={d.date} className="grid grid-cols-[92px_1fr_110px] items-center gap-3 text-sm"><span className="text-muted-foreground">{date(d.date).replace(/ de /g,' ')}</span><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{width:`${d.tons == null ? 0 : (d.tons/maxDaily)*100}%`}}/></div><span className="text-right font-medium">{tons(d.tons)}</span></div>)}</div></section> : null}
 
         <div className="grid gap-4 xl:grid-cols-2">
           <section className="overflow-hidden rounded-lg border bg-card"><div className="border-b px-4 py-3"><p className="font-medium">Origen y sector</p><p className="text-sm text-muted-foreground">Rutas con más toneladas.</p></div><div className="divide-y">{data?.routes?.slice(0,10).map((r)=><div key={`${r.mine}-${r.sector}`} className="grid grid-cols-[1fr_auto] gap-4 px-4 py-3"><div><p className="text-sm font-medium">{r.mine}</p><p className="text-xs text-muted-foreground">{r.sector} · {r.rows} movimientos</p></div><p className="text-sm font-medium">{tons(r.tons)}</p></div>)}</div></section>

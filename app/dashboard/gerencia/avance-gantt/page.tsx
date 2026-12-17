@@ -1,4 +1,5 @@
 'use client';
+import { OperationLinks } from '@/components/production/operation-links';
 
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { WeeklyTimeline } from './weekly-timeline';
@@ -84,7 +85,7 @@ function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLi
         <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {([['Stock inicial',m.balance.openingTons],['Extracción Peumo',m.balance.peumoTons],['Extracción Don Jaime',m.balance.donJaimeTons],['Transporte informado',m.balance.transportTons],['Consumo',m.balance.consumptionTons],['Ajustes de apertura',m.balance.adjustmentsTons],['Stock final informado',m.balance.closingTons],['Diferencia residual',m.balance.residualTons]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{amountLabel(value)}</dd></div>)}
         </dl>
-        {m.balance.exceptions.length>0?<div className="mt-3 border-t pt-2"><p className="font-medium">Excepciones del período ({m.balance.exceptions.length})</p><ul className="mt-1 space-y-1 text-xs">{m.balance.exceptions.map(item=><li key={item.date}>{cutoffLabel(item.date)} · {item.status==='source_balanced'?'Ajuste de apertura':item.status==='difference'?'Diferencia de balance':'Respaldo incompleto'}{item.adjustmentTons!==null&&item.adjustmentTons!==0?' · '+amountLabel(item.adjustmentTons)+' t':''}</li>)}</ul></div>:null}
+        {m.balance.exceptions.length>0?<div className="mt-3 border-t pt-2"><p className="font-medium">Excepciones del período ({m.balance.exceptions.length})</p><ul className="mt-1 space-y-1 text-xs">{m.balance.exceptions.map(item=><li key={item.date}>{cutoffLabel(item.date)} · {item.status==='source_balanced'?'Ajuste de apertura':item.status==='difference'?'Diferencia de balance':'Respaldo incompleto'}{item.adjustmentTons!==null&&item.adjustmentTons!==0?' · '+amountLabel(item.adjustmentTons)+' t':''}<OperationLinks date={item.date}/></li>)}</ul></div>:null}
         <p className="mt-2 text-xs text-muted-foreground">Conciliación documental, no recepción física independiente ni aprobación del ajuste.</p>
       </details>:null}
       <p className="text-xs text-muted-foreground">El corte y el programa son respaldo de revisión. Un borrador no habilita una comparación con plan aprobado ni acredita cumplimiento.</p>

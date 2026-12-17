@@ -1,7 +1,9 @@
 
 'use client';
+import { OperationLinks } from '@/components/production/operation-links';
 import useSWR from 'swr';
-import { useState } from 'react';
+import { operationDay, shiftCases } from '@/lib/production/operation-day.mjs';
+import { useEffect, useState } from 'react';
 
 type Case={key:string;operationDate:string|null;shift:string|null;status:string;treatedTmsRaw:string|null;
   headGradeRaw:string|null;sourceCount:number;duplicateCount:number;independentSources:number;
@@ -44,20 +46,22 @@ const alignmentStatus:Record<string,string>={
   review_required:'Turnos incompletos o contradictorios',
   same_day_unverified:'Mismo día · evidencia por validar',
 };
-function PlantStockAlignment({data}:{data:Alignment}){
-  const [selected,setSelected]=useState('');
-  const day=data.daily.find(r=>r.date===selected)||data.daily.find(r=>r.date===data.selectedDate);
+function PlantStockAlignment({data, selected, choose}:{data:Alignment; selected:string; choose:(date:string)=>void}){
+  const day=data.daily.find(r=>r.date===selected);
   return <div className="border-y p-4 space-y-3" aria-label="Cruce diario Minas–Planta">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h3 className="font-medium">Cruce diario Minas–Planta</h3>
         <p className="text-xs text-muted-foreground mt-1">Stock: {data.stockStart&&data.stockThrough?data.stockStart+' al '+data.stockThrough:'Sin fuente disponible'} · Última medición en evidencia: {data.evidenceThrough||'Sin dato'}</p>
         <p className="text-xs text-muted-foreground mt-1">{data.overlapDays} de {data.stockDays} días del período de stock con consumo informado y evidencia de turnos; {data.completeCandidateDays} con TMS candidatas de ambos turnos.</p></div>
-      {day?<label className="text-xs">Fecha de operación
-        <select className="ml-2 rounded border bg-background p-2 text-sm" value={day.date} onChange={e=>setSelected(e.target.value)}>
+      {selected || data.daily.length ? <label className="text-xs">Fecha de operación
+        <select className="ml-2 rounded border bg-background p-2 text-sm" value={selected} onChange={e=>choose(e.target.value)}>
+          {!day && <option value={selected}>{selected || 'Seleccionar fecha'}</option>}
           {[...data.daily].reverse().map(r=><option key={r.date} value={r.date}>{r.date}</option>)}
         </select>
       </label>:null}
     </div>
+    {selected && <OperationLinks date={selected} from="planta-metalurgia" />}
+    {selected && !day && <p role="status" className="text-sm">Sin cruce de stock y turnos para {selected}. Elige otra jornada o revisa las evidencias de abajo.</p>}
     {day?<><p className="text-sm font-medium">{alignmentStatus[day.state]||'Revisar fuentes'}</p>
       <div className="overflow-x-auto"><table className="w-full text-xs text-left">
         <thead><tr className="border-y text-muted-foreground"><th className="py-2 pr-4">Dato del día</th><th className="py-2 pr-4">Planilla stock (t)</th><th className="py-2">Evidencia Planta (no validada)</th></tr></thead>
@@ -74,12 +78,31 @@ function PlantStockAlignment({data}:{data:Alignment}){
       <p className="text-xs text-muted-foreground">Turnos registrados: {day.registeredShifts}/2. Las cantidades OCR son candidatas; no se restan de la planilla en t hasta acreditar la misma base de masa y validar las mediciones. El balance de stock no demuestra recepción física.</p>
     </>:<p className="text-sm text-muted-foreground">No hay días con respaldo para cruzar.</p>}
     {data.stockSource?<p className="text-xs text-muted-foreground break-words">Fuente stock: {data.stockSource}.</p>:null}
-    <a className="text-xs underline underline-offset-2" href="/dashboard/produccion/minas">Ver cierre diario de Minas</a>
+
   </div>;
 }
 export function PlantShiftEvidenceReconciliation(){
   const {data,error,isLoading}=useSWR<Data>('/api/produccion/planta-metalurgia/turnos-por-revisar',fetcher,{revalidateOnFocus:false});
-  return <section className="rounded-lg border bg-card" aria-label="Turnos pendientes de conciliación">
+  const [requested, setRequested] = useState('');
+  const [scope, setScope] = useState('all');
+  const selected = requested || data?.stockAlignment?.selectedDate || '';
+  useEffect(() => {
+    const date = operationDay(window.location.search);
+    if (date) {
+      setRequested(date);
+      setScope('day');
+      document.getElementById('turnos-revision')?.scrollIntoView({block:'start'});
+    }
+  }, []);
+  function choose(date:string) {
+    setRequested(date);
+    setScope('day');
+    const url = new URL(window.location.href);
+    url.searchParams.set('date', date);
+    window.history.replaceState(window.history.state, '', url);
+  }
+  const cases = shiftCases(data?.items ?? [], selected, scope);
+  return <section id="turnos-revision" className="scroll-mt-20 min-w-0 rounded-lg border bg-card" aria-label="Turnos pendientes de conciliación">
     <div className="border-b p-4"><h2 className="font-medium">Turnos por revisar</h2>
       <p className="mt-1 text-xs text-muted-foreground">Evidencia de balances recibida por WhatsApp. Sin cambios en la producción oficial.</p>
     </div>
@@ -95,6 +118,7 @@ export function PlantShiftEvidenceReconciliation(){
           ['Incompletos',data.summary.missingMeasurements+data.summary.missingIdentity],
           ['Columnas por revisar',data.summary.structureReview],
           ['Magnitudes inusuales',data.summary.magnitudeAnomalies],
+          ['Errores de fórmula',data.summary.formulaErrors],
         ].map(([name,value])=><div key={name} className="bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{name}</p>
           <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
@@ -106,14 +130,24 @@ export function PlantShiftEvidenceReconciliation(){
         Último dato parcial observado: {data.summary.latestMeasuredDate||'Sin dato'}.
         Las plantillas con filas vacías no actualizan el corte. Las cifras TMS son toneladas secas, no toneladas húmedas.
       </p>
-      {data.stockAlignment?<PlantStockAlignment data={data.stockAlignment}/>:null}
+      {data.stockAlignment?<PlantStockAlignment data={data.stockAlignment} selected={selected} choose={choose}/>:null}
+      <div className="flex flex-wrap items-center gap-2 p-4 text-xs">
+        {([['all','Todos los casos'],['day',selected || 'Jornada'],['unresolved','Sin fecha o turno']] as const).map(([key,label]) =>
+          <button key={key} type="button" disabled={key==='day'&&!selected} aria-pressed={scope===key}
+            onClick={()=>setScope(key)} className="min-h-10 rounded-md border px-3 aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+            {label}
+          </button>
+        )}
+        <span role="status">{cases.length} de {data.items.length} casos</span>
+      </div>
+      {!cases.length && <p className="px-4 pb-4 text-sm">Sin evidencias para esta selección.</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead><tr className="border-y text-muted-foreground">
             <th className="px-4 py-2 font-medium">Fecha</th><th className="px-3 py-2 font-medium">Turno</th>
             <th className="px-3 py-2 font-medium">Tratado (TMS)</th><th className="px-3 py-2 font-medium">Ley cabeza</th>
             <th className="px-3 py-2 font-medium">Fuentes</th><th className="px-4 py-2 font-medium">Revisión</th>
-          </tr></thead><tbody>{data.items.map(r=><tr key={r.key} className="border-b last:border-0">
+          </tr></thead><tbody>{cases.map(r=><tr key={r.key} className="border-b last:border-0">
             <td className="px-4 py-2 tabular-nums">{r.operationDate||'—'}</td>
             <td className="px-3 py-2">{r.shift||'—'}</td>
             <td className="px-3 py-2 tabular-nums">{r.treatedTmsRaw??'—'}</td>

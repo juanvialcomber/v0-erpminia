@@ -1,5 +1,7 @@
 'use client';
+import { OperationLinks } from '@/components/production/operation-links';
 
+import { operationDay } from '@/lib/production/operation-day.mjs';
 import Link from 'next/link';
 import { MinasClosureReview } from '@/components/production/minas-closure-review';
 import type { ClosureReview, ClosureReviewState } from '@/lib/production/minas-closure-review.mjs';
@@ -84,10 +86,10 @@ function Disclosure({ title, subtitle, children, id, detailsRef }: { title: stri
   </details>;
 }
 export default function ProduccionDiariaMinasPage() {
-  const [selectedDate, setSelectedDate] = useState('');
-  useEffect(()=>{const value=new URLSearchParams(window.location.search).get('date');if(value&&/^\d{4}-\d{2}-\d{2}$/.test(value))setSelectedDate(value);},[]);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  useEffect(() => { setSelectedDate(operationDay(window.location.search)); }, []);
   const query = selectedDate ? '?date=' + encodeURIComponent(selectedDate) : '';
-  const { data, error, isLoading, isValidating, mutate } = useSWR<DailyResponse,ClosureError>('/api/produccion/minas/daily' + query, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
+  const { data, error, isLoading, isValidating, mutate } = useSWR<DailyResponse,ClosureError>(selectedDate === null ? null : '/api/produccion/minas/daily' + query, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
   const evidenceRef = useRef<HTMLDetailsElement>(null);
   const closeRef = useRef<HTMLElement>(null);
   const history = data?.history ?? [];
@@ -110,7 +112,7 @@ export default function ProduccionDiariaMinasPage() {
       <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Producción diaria</h1>
       <p className="text-sm text-muted-foreground">Minas y Planta · Control de extracción, transporte y stock.</p>
     </header>
-    {isLoading && !data ? <StatePanel tone="loading" title="Consultando el cierre diario" /> : null}
+    {(selectedDate === null || isLoading) && !data ? <StatePanel tone="loading" title="Consultando el cierre diario" /> : null}
     {error ? <StatePanel tone="error" role="alert" title={noAccess?'Sin acceso a Producción':'No se pudo consultar el cierre'}
       description={noAccess?'Solicita acceso a tu administrador.':'No utilices los datos anteriores como un cierre actualizado.'}
       actions={noAccess?undefined:<Button onClick={()=>void mutate()}>Volver a intentar</Button>} /> : null}
@@ -126,6 +128,7 @@ export default function ProduccionDiariaMinasPage() {
             <Button type="button" variant="outline" size="icon" className="size-11 shrink-0" aria-label="Día anterior" disabled={index<=0 || isValidating} onClick={()=>chooseDate(dates[index-1])}><ChevronLeft className="size-4" /></Button>
             <label className="min-w-0 flex-1 text-xs font-medium text-muted-foreground lg:min-w-52">Día a revisar
               <select className="mt-1 h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={selectedDate || data.selectedDate || ''} onChange={event=>chooseDate(event.target.value)} disabled={!dates.length || isValidating}>
+                {selectedDate && !dates.includes(selectedDate) ? <option value={selectedDate}>{dayLabel(selectedDate,true)}</option> : null}
                 {!dates.length?<option value="">Sin fechas cargadas</option>:null}
                 {dates.map(date=><option key={date} value={date}>{dayLabel(date,true)}</option>)}
               </select>
@@ -133,7 +136,12 @@ export default function ProduccionDiariaMinasPage() {
             <Button type="button" variant="outline" size="icon" className="size-11 shrink-0" aria-label="Día siguiente" disabled={index<0 || index>=dates.length-1 || isValidating} onClick={()=>chooseDate(dates[index+1])}><ChevronRight className="size-4" /></Button>
           </div>
         </div>
-        {changingDay ? <StatePanel tone="loading" role="status" title="Consultando el día elegido" /> : !data.selectedDate || !dates.length ? <StatePanel tone="neutral" title="Todavía no hay un cierre diario disponible" description="Se necesita el archivo de stock de Ingeniería y Planificación para conciliar el movimiento del mineral." actions={<Button asChild><Link href="/dashboard/produccion/actualizar-fuentes">Consultar fuentes</Link></Button>} /> : <>
+        {!changingDay && data.selectedDate && <OperationLinks date={data.selectedDate} from="minas" />}
+        {changingDay ? <StatePanel tone="loading" role="status" title="Consultando el día elegido" /> : selectedDate && !dates.includes(selectedDate) ?
+          <StatePanel tone="neutral" title={'Sin cierre para ' + dayLabel(selectedDate,true)}
+            description="La jornada solicitada no aparece en el archivo de stock disponible."
+            actions={dates.length ? <Button onClick={() => chooseDate(dates[dates.length-1])}>Ver último cierre disponible</Button> : undefined} />
+          : !data.selectedDate || !dates.length ? <StatePanel tone="neutral" title="Todavía no hay un cierre diario disponible" description="Se necesita el archivo de stock de Ingeniería y Planificación para conciliar el movimiento del mineral." actions={<Button asChild><Link href="/dashboard/produccion/actualizar-fuentes">Consultar fuentes</Link></Button>} /> : <>
           <div role="status" className="flex flex-col gap-4 border-l-2 border-primary bg-muted/30 px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
               <div className={cn('flex items-center gap-2 text-sm font-semibold',status?.tone)}>
