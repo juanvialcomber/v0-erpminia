@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { voucherContext } from '@/lib/bodega/voucher-context';
+import { parseVoucherFolio } from '@/lib/bodega/voucher-queue.mjs';
 import { uuid, voucherInput } from '@/lib/bodega/voucher-input.mjs';
 
 export async function GET(request: NextRequest) {
@@ -75,14 +76,22 @@ export async function GET(request: NextRequest) {
     }
     let query = db.from('warehouse_consumption_vouchers').select('*,warehouse_consumption_voucher_lines(*)').eq('organization_id', org);
     if (!access.can_approve && !access.can_deliver) query = query.eq('requested_by', context.userId);
-    const qr = request.nextUrl.searchParams.get('qr');
-    const view = request.nextUrl.searchParams.get('view');
-    if (!qr && view === 'active') query = query.in('status', ['pending','approved']);
-    if (!qr && view === 'history') query = query.in('status', ['delivered','rejected','cancelled']);
+    const params=request.nextUrl.searchParams;
+    const qr = params.get('qr');
+    const view = params.get('view');
+    const folioValues=params.getAll('folio');
+    const folio=parseVoucherFolio(folioValues[0]);
+    if(folioValues.length&&(folioValues.length!==1||!folio||params.has('qr')))
+      return NextResponse.json({error:'Ingresa un folio de vale válido.'},{status:400,headers:{'Cache-Control':'private, no-store'}});
+    const checkedAt=new Date().toISOString();
+    if (!qr && !folio && view === 'active') query = query.in('status', ['pending','approved']).gt('expires_at',checkedAt);
+    if (!qr && !folio && view === 'history') query = query.or(`status.in.(delivered,rejected,cancelled),and(status.in.(pending,approved),expires_at.lte.${checkedAt})`);
     if (qr) {
       if (!uuid(qr)) return NextResponse.json({ error: 'Código de vale inválido.' }, { status: 400 });
       query = query.eq('qr_reference', qr);
     }
+    // The organization/requester filter above applies in every view, including exact lookup.
+    if(folio)query=query.eq('folio',folio);
     const [{ data: rows, error }, users, warehouses, orders, requesters] = await Promise.all([
       query.order('created_at', { ascending: false }).limit(100),
       db.from('profiles').select('id,full_name').eq('organization_id', org).eq('status', 'active').order('full_name').limit(500),
@@ -143,7 +152,7 @@ export async function GET(request: NextRequest) {
         stockReconciliationPending: pendingQueueLines.has(line.id),
       })),
     }));
-    return NextResponse.json({ rows: rowsWithStockStatus, users: users.data, warehouses: warehouses.data, orders: orders.data, requesters: requesters.data, access, settings, actorId: context.userId }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ rows: rowsWithStockStatus, users: users.data, warehouses: warehouses.data, orders: orders.data, requesters: requesters.data, access, settings, actorId: context.userId, checkedAt }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return NextResponse.json({ error: 'No se pudieron cargar los vales.' }, { status: 503 });
   }
