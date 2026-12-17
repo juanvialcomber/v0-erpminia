@@ -12,6 +12,8 @@ import {isCalendarDate} from '@/lib/production/stock-reconciliation.mjs';
 export const dynamic='force-dynamic';
 const response=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const assignmentFields='id,title,assignee_profile_id,source_reference,due_date,status,resolution_note,updated_at';
+// Keep the complete select string literal so PostgREST can infer its fields.
+const assignmentFieldsWithEvidence=`${assignmentFields},gantt_creation_evidence` as const;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function GET(request:NextRequest){
@@ -19,7 +21,7 @@ export async function GET(request:NextRequest){
   if(!ctx.ok)return ctx.response;
   if(ctx.role!=='admin'&&ctx.role!=='superadmin')return response({error:'Sólo administración puede asignar compromisos.'},403);
   const list=(withEvidence:boolean)=>ctx.supabase.from('motil_operational_commitments')
-    .select(withEvidence?`${assignmentFields},gantt_creation_evidence`:assignmentFields,{count:'exact'})
+    .select(withEvidence?assignmentFieldsWithEvidence:assignmentFields,{count:'exact'})
     .eq('organization_id',ctx.organizationId).like('source_reference','gantt-review:%').order('created_at',{ascending:false}).order('id').limit(100);
   const [roster,firstList,schedule]=await Promise.all([
     ctx.supabase.from('profiles').select('id,full_name,role,cargos!profiles_cargo_id_fkey(role_matrix!role_matrix_cargo_id_fkey(module_key,access_level))',{count:'exact'}).eq('organization_id',ctx.organizationId).eq('status','active').order('full_name').order('id').limit(500),
@@ -31,7 +33,12 @@ export async function GET(request:NextRequest){
   if(roster.error||items.error||roster.count!==roster.data?.length)return response({error:'No se pudo verificar la lista de responsables y compromisos.'},503);
   const history=!schedule.error&&items.data?.length?await ctx.supabase.from('motil_gantt_assignment_history').select('id,commitment_id,previous_assignee,new_assignee,previous_due_date,new_due_date,reason,created_at',{count:'exact'}).eq('organization_id',ctx.organizationId).in('commitment_id',items.data.map(item=>item.id)).order('id',{ascending:false}).limit(1000):{data:[],count:0,error:null};
   const historyComplete=!schedule.error&&!history.error&&history.count===history.data?.length;
-  return response({assignees:(roster.data??[]).map(p=>{const cargo=Array.isArray(p.cargos)?p.cargos[0]:p.cargos;return {id:p.id,full_name:p.full_name,codes:exceptionRules.filter(rule=>isAdminRole(p.role)||(rule[1]==='rrhh'?p.role==='manager':cargo?.role_matrix?.some(row=>row.module_key===rule[4]&&row.access_level==='ED'))).map(rule=>rule[0])}}),items:(items.data??[]).map(({gantt_creation_evidence,...item})=>({...item,creationEvidence:readGanttCreationEvidence(item.source_reference,gantt_creation_evidence)})),captureAvailable,total:items.count??0,scheduleAvailable:historyComplete,history:historyComplete?history.data:[]});
+  const publicItems=(items.data??[]).map(item=>({
+    id:item.id,title:item.title,assignee_profile_id:item.assignee_profile_id,source_reference:item.source_reference,
+    due_date:item.due_date,status:item.status,resolution_note:item.resolution_note,updated_at:item.updated_at,
+    creationEvidence:readGanttCreationEvidence(item.source_reference,'gantt_creation_evidence' in item?item.gantt_creation_evidence:null),
+  }));
+  return response({assignees:(roster.data??[]).map(p=>{const cargo=Array.isArray(p.cargos)?p.cargos[0]:p.cargos;return {id:p.id,full_name:p.full_name,codes:exceptionRules.filter(rule=>isAdminRole(p.role)||(rule[1]==='rrhh'?p.role==='manager':cargo?.role_matrix?.some(row=>row.module_key===rule[4]&&row.access_level==='ED'))).map(rule=>rule[0])}}),items:publicItems,captureAvailable,total:items.count??0,scheduleAvailable:historyComplete,history:historyComplete?history.data:[]});
 }
 
 export async function POST(request:NextRequest){
