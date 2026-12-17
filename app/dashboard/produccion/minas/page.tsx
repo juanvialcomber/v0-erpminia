@@ -30,6 +30,7 @@ type DailyResponse = {
   mines: Mine[]; planConflict: boolean; history: Day[];
   monthlySummary: { status: 'reported' | 'missing' | 'conflict' | 'unavailable'; cutoff: string | null; sourceFile: string | null; rows: MonthlyRow[] };
   balance: {
+    invalidFlows?: Array<'transport' | 'consumption'>;
     status: BalanceStatus; opening: number | null; transport: number | null; consumption: number | null;
     calculatedChange: number | null; closingCalculated: number | null; closingReported: number | null;
     deltas: { transport: number | null; change: number | null; stock: number | null };
@@ -141,6 +142,7 @@ export default function ProduccionDiariaMinasPage() {
                 {status?.label}{selected?.workflowState==='acknowledged'?' · Ajuste revisado':selected?.workflowState==='submitted'?' · En revisión de jefatura':selected?.workflowState==='returned'?' · Devuelto':''}
               </div>
               <p className="mt-2 text-sm text-muted-foreground">{pending.length ? pending.length+' de '+history.length+' días requieren revisión de diferencias o información.' : 'No hay revisiones pendientes; las cifras y salvedades de origen se conservan.'}</p>
+              {Boolean(balance.invalidFlows?.length) && <p className="mt-1 text-xs text-destructive">El saldo no se calcula con movimientos inválidos. Revisa la planilla de origen.</p>}
               <p className="mt-1 text-xs text-muted-foreground">La recepción física requiere respaldo independiente del transporte informado.</p>
             </div>
             <Button className="min-h-11 w-full shrink-0 sm:w-auto" onClick={(selected?.workflowPending ?? selected?.needsReview)?(data.review?.available&&data.review.kind?showReview:showEvidence):nextPending?()=>chooseDate(nextPending.date):showEvidence}>
@@ -158,12 +160,12 @@ export default function ProduccionDiariaMinasPage() {
               </div>
               <div className="space-y-4 border-t px-3 py-5 sm:border-t-0 sm:border-l sm:px-4 xl:border-l-0">
                 <p className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><span>02 · Transporte</span><ArrowRight className="hidden size-4 xl:block" aria-hidden="true"/><ArrowDown className="size-4 xl:hidden" aria-hidden="true"/></p>
-                <FlowMetric label="Total informado" value={quantity(balance.transport)} />
+                <FlowMetric label="Total informado" value={balance.invalidFlows?.includes('transport') ? 'Dato inválido' : quantity(balance.transport)} />
                 <p className="text-xs text-muted-foreground">Sujeto a confirmación de recepción.</p>
               </div>
               <div className="space-y-4 border-t px-3 py-5 sm:px-4 xl:border-t-0">
                 <p className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground"><span>03 · Planta</span><ArrowRight className="hidden size-4 xl:block" aria-hidden="true"/><ArrowDown className="size-4 xl:hidden" aria-hidden="true"/></p>
-                <FlowMetric label="Consumo" value={quantity(balance.consumption)}/>
+                <FlowMetric label="Consumo" value={balance.invalidFlows?.includes('consumption') ? 'Dato inválido' : quantity(balance.consumption)}/>
                 <p className="text-sm text-muted-foreground">Saldo inicial <span className="block font-medium text-foreground tabular-nums">{quantity(balance.opening)}</span></p>
               </div>
               <div className="space-y-4 border-t bg-muted/25 px-3 py-5 sm:border-l sm:px-4 xl:border-t-0 xl:border-l-0">
