@@ -13,20 +13,23 @@ const homeUi = await readFile(new URL('../components/dashboard/maintenance-home.
 const display = await readFile(new URL('../lib/maintenance/work-order-display.ts', import.meta.url), 'utf8');
 const timeline = await readFile(new URL('../components/shared/entity-timeline.tsx', import.meta.url), 'utf8');
 
-test('mechanics may create emergency OTe without gaining normal OT creation', () => {
+test('mechanics may create ordinary OT for themselves without gaining planner authority', () => {
   assert.match(access, /isEmergencyWorkOrderCreatorCargo/);
   assert.match(access, /cargo\.startsWith\('mecánico'\)/);
   assert.match(access, /canCreateEmergency/);
   assert.match(access, /emergencySelfAssignOnly: canCreateEmergency && !canCreate/);
   assert.match(createRoute, /isEmergencyWork[\s\S]*?creationCapability\.canCreateEmergency/);
-  assert.match(createRoute, /: creationCapability\.canCreate/);
+  assert.match(access, /canCreateSelf = Boolean\(person\?\.id\) && normalizeCargo\(cargoName\)\.startsWith\('mecánico'\)/);
+  assert.match(createRoute, /creationCapability\.canCreate \|\| creationCapability\.canCreateSelf/);
+  assert.match(createRoute, /!isEmergencyWork && creationCapability\.canCreateSelf && !creationCapability\.canCreate/);
+  assert.match(viewer, /selfAssignOnly: creationCapability\.canCreateSelf && !creationCapability\.canCreate/);
 });
 
 test('execution profiles are forced to self-assign emergency OTe', () => {
   assert.match(createRoute, /isEmergencyWork && creationCapability\.emergencySelfAssignOnly/);
   assert.match(createRoute, /assignedPersonId = creationCapability\.personId/);
   assert.match(viewer, /emergencySelfAssignOnly/);
-  assert.match(createUi, /Autoasignada por tratarse de una OTe creada desde un perfil de ejecución/);
+  assert.match(createUi, /Autoasignada al perfil de ejecución/);
 });
 
 test('OTe requires equipment, stays critical and uses its own folio', () => {
@@ -84,7 +87,7 @@ test('OTe detection is visible with time in the canonical entity timeline', () =
 });
 
 
-test('field executors do not see planned OT creation UI', () => {
+test('field executors without creation capability do not see planned OT creation UI', () => {
   assert.match(createUi, /Tu perfil no crea OT planificadas/);
   assert.match(createUi, /viewerContext\.canCreateWorkOrder/);
   assert.match(createUi, /viewerContext\.canCreateEmergencyWorkOrder/);

@@ -22,6 +22,7 @@ type WorkOrderPatchPayload = {
   preventive_actions?: string | null;
   meter_reading?: number | string | null;
   meter_unit?: string | null;
+  meter_exit_reading?: number | null;
   cost_center_id?: string | null;
 };
 
@@ -191,7 +192,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const body = (await request.json()) as WorkOrderPatchPayload;
     const { data: currentOrderState, error: currentOrderStateError } = await context.supabase
       .from('maintenance_work_orders')
-      .select('status,work_type,priority')
+      .select('status,work_type,priority,canonical_asset_id,meter_reading,meter_unit,meter_exit_reading')
       .eq('id', id)
       .eq('organization_id', context.organizationId)
       .single();
@@ -221,7 +222,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       const mutationKeys = Object.entries(body)
         .filter(([, value]) => value !== undefined)
         .map(([key]) => key);
-      const executionFields = new Set(['root_cause', 'preventive_actions', 'actual_duration_hours', 'meter_reading', 'meter_unit']);
+      const executionFields = new Set(['root_cause', 'preventive_actions', 'actual_duration_hours', 'meter_reading', 'meter_unit', 'meter_exit_reading']);
       const isStartOnly = mutationKeys.length === 1 && mutationKeys[0] === 'status' && body.status === 'in_progress';
       const isExecutionEvidenceOnly = mutationKeys.length > 0 && mutationKeys.every((key) => executionFields.has(key));
       if (!isStartOnly && !isExecutionEvidenceOnly) {
@@ -231,6 +232,14 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         );
       }
     }
+    if (body.meter_exit_reading !== undefined) {
+      const exit = body.meter_exit_reading;
+      const entry = body.meter_reading ?? currentOrderState.meter_reading;
+      if (!currentOrderState.canonical_asset_id || (exit !== null && (typeof exit !== 'number' || !Number.isFinite(exit) || exit < 0 || entry == null || exit < Number(entry)))) {
+        return NextResponse.json({ error: 'Lectura de salida inválida o inferior a la entrada.' }, { status: 400 });
+      }
+    }
+    if (body.meter_reading !== undefined && body.meter_reading !== null && (!Number.isFinite(Number(body.meter_reading)) || Number(body.meter_reading) < 0)) return NextResponse.json({error:'Lectura de entrada inválida'},{status:400});
     if (body.status === 'in_progress') {
       const releaseReadiness = await getWorkOrderReleaseReadiness(context.supabase, context.organizationId, id);
       if (!releaseReadiness.ready) {
@@ -289,6 +298,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       }
       if (body.meter_reading !== undefined) closureData.meter_reading = body.meter_reading;
       if (body.meter_unit !== undefined) closureData.meter_unit = body.meter_unit;
+      if (body.meter_exit_reading !== undefined) closureData.meter_exit_reading = body.meter_exit_reading;
       const { error: detailError } = await context.supabase.from('maintenance_work_orders').update(closureData).eq('id', id).eq('organization_id', context.organizationId);
       if (detailError) throw detailError;
       const { error: closeError } = await context.supabase.rpc('close_work_order_safely', { p_work_order_id: id });
@@ -329,6 +339,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (body.preventive_actions !== undefined) updateData.preventive_actions = body.preventive_actions;
     if (body.meter_reading !== undefined) updateData.meter_reading = body.meter_reading;
     if (body.meter_unit !== undefined) updateData.meter_unit = body.meter_unit;
+    if (body.meter_exit_reading !== undefined) updateData.meter_exit_reading = body.meter_exit_reading;
     if (body.cost_center_id !== undefined) {
       const { data: currentOrder, error: currentOrderError } = await context.supabase.from('maintenance_work_orders').select('cost_center_id').eq('id', id).eq('organization_id', context.organizationId).maybeSingle();
       if (currentOrderError) throw currentOrderError;

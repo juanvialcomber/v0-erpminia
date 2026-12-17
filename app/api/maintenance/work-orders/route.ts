@@ -423,7 +423,7 @@ export async function POST(request: NextRequest) {
     }
     const canCreateRequestedType = isEmergencyWork
       ? creationCapability.canCreateEmergency
-      : creationCapability.canCreate;
+      : (creationCapability.canCreate || creationCapability.canCreateSelf);
     if (!canCreateRequestedType) {
       return NextResponse.json(
         { error: isEmergencyWork ? 'Tu cargo no tiene autorización para crear OTe.' : 'Tu cargo no tiene autorización para crear órdenes de trabajo de mantenimiento.' },
@@ -431,7 +431,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (isEmergencyWork && creationCapability.emergencySelfAssignOnly) {
+    if ((isEmergencyWork && creationCapability.emergencySelfAssignOnly) || (!isEmergencyWork && creationCapability.canCreateSelf && !creationCapability.canCreate)) {
       assignedPersonId = creationCapability.personId;
     }
 

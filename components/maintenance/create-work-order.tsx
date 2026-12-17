@@ -166,7 +166,7 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
   const { data, error, isLoading, mutate } = useSWR('/api/maintenance/equipment', fetcher, { revalidateOnFocus: false });
   const { data: viewerContext } = useSWR('/api/maintenance/viewer-context', fetcher, { revalidateOnFocus: false });
   const workshopSite = (viewerContext?.workshopSite || null) as string | null;
-  const emergencySelfAssignOnly = Boolean(viewerContext?.emergencySelfAssignOnly);
+  const emergencySelfAssignOnly = Boolean(emergencyMode ? viewerContext?.emergencySelfAssignOnly : viewerContext?.selfAssignOnly);
   const viewerPersonId = String(viewerContext?.personId || '');
   const viewerPersonName = String(viewerContext?.personName || '');
   const { data: assigneeData, error: assigneeError, isLoading: assigneesLoading } = useSWR('/api/maintenance/assignees', fetcher, { revalidateOnFocus: false });
@@ -206,7 +206,7 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
   }, [selectedAsset, assetQuery]);
 
   useEffect(() => {
-    if (!emergencyMode || !emergencySelfAssignOnly || !viewerPersonId) return;
+    if (!emergencySelfAssignOnly || !viewerPersonId) return;
     setAssignedPersonId(viewerPersonId);
   }, [emergencyMode, emergencySelfAssignOnly, viewerPersonId]);
 
@@ -430,15 +430,15 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
       <Card className="shadow-none">
         <CardHeader className="pb-4">
           <CardTitle className="text-base">1. Responsable</CardTitle>
-          <CardDescription>{emergencyMode && emergencySelfAssignOnly ? 'La OTe queda asignada automáticamente a quien la registra.' : 'Primero define quién será responsable de la OT.'}</CardDescription>
+          <CardDescription>{emergencySelfAssignOnly ? 'La orden queda asignada automáticamente a quien la registra.' : 'Primero define quién será responsable de la OT.'}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="space-y-2">
             <Label htmlFor="assignee">{emergencyMode ? 'Responsable de la OTe' : 'Responsable de la OT'}</Label>
-            {emergencyMode && emergencySelfAssignOnly ? (
+            {emergencySelfAssignOnly ? (
               <div className="rounded-md border bg-muted/20 px-3 py-2 text-sm">
                 <p className="font-medium">{viewerPersonName || 'Tu usuario operativo'}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">Autoasignada por tratarse de una OTe creada desde un perfil de ejecución.</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Autoasignada al perfil de ejecución.</p>
               </div>
             ) : <Select value={assignedPersonId} onValueChange={setAssignedPersonId} disabled={assigneesLoading || Boolean(assigneeError)}>
               <SelectTrigger id="assignee">
@@ -452,7 +452,7 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
                 ))}
               </SelectContent>
             </Select>}
-            {assigneeError && !(emergencyMode && emergencySelfAssignOnly) ? <p className="text-xs text-destructive">{assigneeError.message}</p> : null}
+            {assigneeError && !(emergencySelfAssignOnly) ? <p className="text-xs text-destructive">{assigneeError.message}</p> : null}
           </div>
         </CardContent>
       </Card>
