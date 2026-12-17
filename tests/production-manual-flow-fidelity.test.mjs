@@ -10,6 +10,7 @@ const route = await readFile(
   new URL('../app/api/produccion/planta-metalurgia/route.ts', import.meta.url),
   'utf8'
 );
+const coverage = await readFile(new URL('../lib/production/plant-flow-coverage.mjs',import.meta.url),'utf8');
 const dashboard = await readFile(
   new URL('../components/production/plant-metallurgy-dashboard.tsx', import.meta.url),
   'utf8'
@@ -33,9 +34,9 @@ test('manual evidence never converts uncovered dates into zero transport', () =>
 
 test('plant API reconciles historical coverage plus exact manual movement dates', () => {
   assert.match(route, /production_flow_daily_fidelity_v2/);
-  assert.match(route, /COMPARABLE_MOVEMENT_STATES/);
-  assert.match(route, /'manual_evidence'/);
-  assert.match(route, /'historical_and_manual_evidence'/);
+  assert.match(route, /buildPlantFlowCoverage/);
+  assert.match(coverage, /'manual_evidence'/);
+  assert.match(coverage, /'historical_and_manual_evidence'/);
   assert.match(route, /manualMovementDays/);
   assert.match(route, /Los ingresos manuales posteriores se comparan sólo en su fecha exacta/);
 });
