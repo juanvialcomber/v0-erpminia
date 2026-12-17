@@ -2,13 +2,15 @@
 import {useState,useEffect,useRef,type FormEvent} from 'react';
 import useSWR,{mutate as refreshCache} from 'swr';
 import {GanttExceptionSourceRecords} from './gantt-exception-source-records';
+import type {GanttCreationEvidence} from '@/lib/gerencia/gantt-creation-evidence.mjs';
 import {readGanttExceptionOrigin} from '@/lib/gerencia/gantt-exception-origin.mjs';
 import {detectOperationalExceptions,exceptionCsv,exceptionReference} from '@/lib/gerencia/operational-exceptions.mjs';
 import type {ReviewEvidence} from '@/lib/gerencia/operational-review-evidence';
-type Assignment={id:string;title:string;assignee_profile_id:string;source_reference:string;due_date:string|null;status:string;resolution_note:string|null;updated_at:string};
-type Roster={assignees:{id:string;full_name:string;codes:string[]}[];items:Assignment[];total:number;scheduleAvailable?:boolean;history?:{id:string|number;commitment_id:string;previous_assignee:string;new_assignee:string;previous_due_date:string|null;new_due_date:string;reason:string;created_at:string}[]};
+type Assignment={id:string;title:string;assignee_profile_id:string;source_reference:string;due_date:string|null;status:string;resolution_note:string|null;updated_at:string;creationEvidence?:GanttCreationEvidence|null};
+type Roster={assignees:{id:string;full_name:string;codes:string[]}[];items:Assignment[];total:number;captureAvailable?:boolean;scheduleAvailable?:boolean;history?:{id:string|number;commitment_id:string;previous_assignee:string;new_assignee:string;previous_due_date:string|null;new_due_date:string;reason:string;created_at:string}[]};
 const statuses:Record<string,string>={open:'Pendiente',in_progress:'En curso',blocked:'Bloqueado',done:'Terminado'};
 const format=new Intl.NumberFormat('es-CL');
+const chileTime=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'});
 const input='min-h-10 w-full min-w-0 rounded-md border bg-background px-2 text-sm';
 const button='min-h-10 rounded-md border px-3 text-sm font-medium disabled:opacity-50';
 async function fetchRoster(url:string):Promise<Roster|null>{
@@ -42,10 +44,10 @@ export function OperationalExceptions({areas,day,asOf,refreshing,onRefresh}:{are
     e.preventDefault();if((!selected&&!editing)||pending||refreshing||!assignee||!due)return;
     setPending(true);setMessage('');setFailure('');
     try{
-      const res=await fetch('/api/gerencia/operational-exceptions',{method:editing?'PATCH':'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(editing?{id:editing.id,updatedAt:editing.updated_at,assigneeId:assignee,dueDate:due,reason}:{code,assigneeId:assignee,dueDate:due,day})});
+      const res=await fetch('/api/gerencia/operational-exceptions',{method:editing?'PATCH':'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(editing?{id:editing.id,updatedAt:editing.updated_at,assigneeId:assignee,dueDate:due,reason}:{code,assigneeId:assignee,dueDate:due,day,observedCount:selected?.value})});
       const body=await res.json();
       if(!res.ok)throw new Error(body.error||'No se pudo guardar');
-      setMessage(editing?'Cambio de asignación registrado.':'Compromiso registrado. Disponible en Acciones.');setEditing(null);setCode('');setAssignee('');setDue('');setReason('');await mutate();void refreshCache('/api/gerencia/gantt-performance');void refreshCache('/api/actions/gantt-notifications');
+      setMessage(editing?'Cambio de asignación registrado.':body.evidenceCaptured?'Compromiso registrado con evidencia de creación. Disponible en Acciones.':'Compromiso registrado sin captura de origen. Disponible en Acciones.');setEditing(null);setCode('');setAssignee('');setDue('');setReason('');await mutate();void refreshCache('/api/gerencia/gantt-performance');void refreshCache('/api/actions/gantt-notifications');
     }catch(e){setFailure(e instanceof Error?e.message:'No se pudo guardar');}finally{setPending(false);}
   }
   function download(){
@@ -74,7 +76,7 @@ export function OperationalExceptions({areas,day,asOf,refreshing,onRefresh}:{are
     </div>
     {error&&<p role="alert" className="px-4 pb-4 text-sm text-destructive">No se pudieron cargar los compromisos. <button className="underline" onClick={()=>void mutate()}>Reintentar</button></p>}
     {data&&<div className="space-y-3 border-t p-4">
-      <h3 className="font-semibold">Seguimiento de compromisos</h3>{data.scheduleAvailable===false&&<p className="text-xs text-muted-foreground">Los cambios de fecha y responsable aún no están habilitados.</p>}
+      <h3 className="font-semibold">Seguimiento de compromisos</h3>{data.captureAvailable===false&&<p className="text-xs text-muted-foreground">La captura de origen todavía no está habilitada.</p>}{data.scheduleAvailable===false&&<p className="text-xs text-muted-foreground">Los cambios de fecha y responsable aún no están habilitados.</p>}
       {(selected||editing)&&<form onSubmit={submit} className="grid gap-3 rounded-md border bg-muted/20 p-3">
         <p className="text-sm font-medium">{editing?'Modificar: '+editing.title:selected?.name+' · '+selected?.label}</p>
         <div className="grid gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1 text-xs font-medium">Responsable<select ref={assigneeInput} aria-label="Responsable" className={input} required value={assignee} onChange={e=>setAssignee(e.target.value)}><option value="">Seleccionar responsable</option>{eligible.map(p=><option key={p.id} value={p.id}>{p.full_name||'Responsable sin nombre'}</option>)}</select></label><label className="grid gap-1 text-xs font-medium">Fecha límite<input aria-label="Fecha límite" className={input} type="date" min={day} required value={due} onChange={e=>setDue(e.target.value)}/></label></div>
@@ -88,8 +90,14 @@ export function OperationalExceptions({areas,day,asOf,refreshing,onRefresh}:{are
         const showSource=sourceAssignment===item.id;
         return <article key={item.id} className="min-w-0 rounded-md border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong className="break-words">{item.title}</strong><span className="rounded border px-2 py-0.5 text-xs">{statuses[item.status]??item.status}</span></div><p className="mt-1 text-xs text-muted-foreground">{names.get(item.assignee_profile_id)||'Responsable no disponible'} · Vence {item.due_date??'Sin fecha'}{item.status!=='done'&&item.due_date&&day&&item.due_date<day?' · Vencido':''}</p>{origin?<div className="mt-2 space-y-2 rounded bg-muted/25 p-2">
           <p className="break-words text-xs"><span className="font-medium">Indicador de origen:</span> {origin.label} · Jornada <time dateTime={origin.day}>{origin.day}</time></p>
+          {item.creationEvidence?<details className="rounded bg-background/65 p-2 text-xs">
+            <summary className="cursor-pointer font-medium">Evidencia al crear: {format.format(item.creationEvidence.total)} registros</summary>
+            <p className="mt-2 text-muted-foreground">Consulta del <time dateTime={item.creationEvidence.capturedAt}>{chileTime.format(new Date(item.creationEvidence.capturedAt))}</time> (Chile). Se guardaron referencias, no copias de los registros.</p>
+            {item.creationEvidence.ids.length<item.creationEvidence.total&&<p className="mt-1 text-muted-foreground">Cobertura parcial: {format.format(item.creationEvidence.ids.length)} de {format.format(item.creationEvidence.total)} referencias guardadas.</p>}
+            <ul aria-label="Referencias guardadas" className="mt-2 max-h-40 space-y-1 overflow-y-auto">{item.creationEvidence.ids.map(id=><li key={id} className="break-all font-mono">{id}</li>)}</ul>
+          </details>:<p className="text-xs text-muted-foreground">Sin evidencia guardada al crear este compromiso.</p>}
           <button type="button" className={button} aria-expanded={showSource} onClick={()=>setSourceAssignment(showSource?'':item.id)}>{showSource?'Ocultar fuente actual':'Consultar fuente actual'}</button>
-          {showSource&&<GanttExceptionSourceRecords key={item.id} code={origin.code} recordedDay={origin.day}/>}
+          {showSource&&<GanttExceptionSourceRecords key={item.id} code={origin.code} recordedDay={origin.day} expected={item.creationEvidence?.total}/>}
         </div>:<p className="mt-2 text-xs text-muted-foreground">Origen Gantt no verificable para este compromiso.</p>}{item.resolution_note&&<p className="mt-2 break-words text-xs">{item.resolution_note}</p>}{data.scheduleAvailable&&item.status!=='done'&&<button className={button+' mt-2'} disabled={pending} onClick={()=>{setCode('');setEditing(item);setAssignee(item.assignee_profile_id);setDue(item.due_date&&day&&item.due_date>=day?item.due_date:day??'');setReason('');setFailure('');setMessage('');}}>Cambiar responsable o fecha</button>}{data.history?.some(h=>h.commitment_id===item.id)&&<details className="mt-2 text-xs"><summary className="cursor-pointer">Historial de asignación</summary>{data.history.filter(h=>h.commitment_id===item.id).map(h=><p className="mt-2 break-words" key={h.id}>{names.get(h.previous_assignee)??'Responsable anterior no disponible'} → {names.get(h.new_assignee)??'Responsable no disponible'} · {h.previous_due_date??'Sin fecha'} → {h.new_due_date} · {h.reason}</p>)}</details>}</article>;})}</div>
       {!data.items.length&&<p className="text-sm text-muted-foreground">Todavía no hay compromisos registrados desde esta revisión.</p>}{data.total>data.items.length&&<p className="text-xs text-muted-foreground">Mostrando los últimos {data.items.length} de {data.total} compromisos.</p>}
       <a className="inline-block text-sm font-medium text-primary underline underline-offset-4" href="/dashboard/acciones">Gestionar estados y resultados en Acciones</a>
