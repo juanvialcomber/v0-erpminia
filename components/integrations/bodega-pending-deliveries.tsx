@@ -57,9 +57,10 @@ export function BodegaPendingDeliveries({ productId }: { productId?: string }) {
       {isLoading ? 'Consultando vales del material…' : 'Sin acceso para verificar los vales de este material.'}
     </p>;
   }
-  return <section className="space-y-2 rounded-md bg-muted/35 p-3 text-sm" aria-label="Entregas físicas pendientes">
+  const title = productId ? 'Entregas pendientes de este material' : 'Entregas físicas pendientes · Bodega Central';
+  return <section className="space-y-2 rounded-md bg-muted/35 p-3 text-sm" aria-label={title}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-medium">Entregas físicas pendientes · Bodega Central</h3>
+      <h3 className="text-sm font-medium">{title}</h3>
       {data && <span className="text-xs text-muted-foreground">{data.total === 1 ? '1 entrega' : `${data.total} entregas`}</span>}
     </div>
     {error ? <div className="flex flex-wrap items-center gap-2">

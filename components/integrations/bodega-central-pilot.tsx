@@ -78,7 +78,7 @@ export function BodegaCentralPilot({ initialProductId }: { initialProductId?: st
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(initialProductId ?? '');
-  const { data: results, error: searchError, isLoading: searching } = useSWR<Results>(
+  const { data: results, error: searchError, isLoading: searching, mutate: retrySearch } = useSWR<Results>(
     query ? endpoint + '?q=' + encodeURIComponent(query) : null, read, noRetry,
   );
   const { data, error, isLoading, mutate } = useSWR<CentralPilotEvidence>(
@@ -96,7 +96,9 @@ export function BodegaCentralPilot({ initialProductId }: { initialProductId?: st
     {!initialProductId && <>
       <form className="flex flex-wrap gap-2" onSubmit={event => {
         event.preventDefault();
-        setQuery(input.trim());
+        const next = input.trim();
+        if (next === query) void retrySearch();
+        else setQuery(next);
         setSelected('');
       }}>
         <Input aria-label="Código o nombre del material" className="min-w-0 flex-1 basis-48" value={input} onChange={event => { setInput(event.target.value); setQuery(''); setSelected(''); }} placeholder="Código o nombre del material" maxLength={80} />
@@ -106,7 +108,7 @@ export function BodegaCentralPilot({ initialProductId }: { initialProductId?: st
         searching ? <p role="status" className="text-sm text-muted-foreground">Buscando materiales…</p> :
         results && (results.results.length > 0 ?
           <div className="space-y-1"><p className="text-xs text-muted-foreground">{results.hasMore ? 'Primeros 12 resultados. Usa el código exacto para precisar la búsqueda.' : 'Selecciona un resultado.'}</p>
-            <ul className="flex flex-wrap gap-2">{results.results.map(item => <li key={item.id}>
+            <ul className="flex flex-wrap gap-2">{results.results.map(item => <li key={item.id} className="max-w-full">
               <Button type="button" variant={selected === item.id ? 'secondary' : 'outline'} size="sm" aria-pressed={selected === item.id} className="h-auto max-w-full whitespace-normal text-left" onClick={() => setSelected(item.id)}>{item.code} · {item.name}</Button>
             </li>)}</ul>
           </div> : <p role="status" className="text-sm text-muted-foreground">No encontramos el material en el catálogo válido de MOTIL.</p>)}
