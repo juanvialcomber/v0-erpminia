@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { voucherContext } from '@/lib/bodega/voucher-context';
 import { parseVoucherFolio } from '@/lib/bodega/voucher-queue.mjs';
+import { pendingDeliveryEvidence, pendingDeliveryFilters, PENDING_DELIVERY_PAGE_SIZE } from '@/lib/bodega/pending-deliveries.mjs';
 import { uuid, voucherInput } from '@/lib/bodega/voucher-input.mjs';
 
 export async function GET(request: NextRequest) {
@@ -13,6 +14,36 @@ export async function GET(request: NextRequest) {
   try {
     const mode = request.nextUrl.searchParams.get('mode');
     if (mode === 'access') return NextResponse.json({ allowed: true, canRequest: access.can_request }, { headers: { 'Cache-Control': 'private, no-store' } });
+    if (mode === 'pending_reconciliation') {
+      const headers = { 'Cache-Control': 'private, no-store' };
+      // Only users already authorized to read other people's vouchers can
+      // see the warehouse-wide pending physical deliveries.
+      if (!access.can_approve && !access.can_deliver)
+        return NextResponse.json({ error: 'La cola de entregas requiere acceso de Bodega a vales.' }, { status: 403, headers });
+      const filters = pendingDeliveryFilters(request.nextUrl.searchParams);
+      if (!filters) return NextResponse.json({ error: 'Filtro de entregas inválido.' }, { status: 400, headers });
+      const { data: warehouse, error: warehouseError } = await db.from('warehouses').select('id')
+        .eq('organization_id', org).eq('code', '002').maybeSingle();
+      if (warehouseError) throw warehouseError;
+      if (!warehouse) return NextResponse.json({ error: 'Bodega Central (002) no está configurada.' }, { status: 503, headers });
+
+      let pendingQuery = db.from('warehouse_voucher_stock_reconciliation_queue')
+        .select('id,canonical_product_id,quantity:quantity::text,unit,created_at,voucher:warehouse_consumption_vouchers!inner(folio:folio::text)', { count: 'exact' })
+        .eq('organization_id', org).eq('warehouse_id', warehouse.id).eq('status', 'pending')
+        .eq('voucher.organization_id', org).eq('voucher.warehouse_id', warehouse.id);
+      if (filters.productId) pendingQuery = pendingQuery.eq('canonical_product_id', filters.productId);
+      const from = filters.page * PENDING_DELIVERY_PAGE_SIZE;
+      const { data: pending, count, error } = await pendingQuery.order('created_at', { ascending: false })
+        .order('id', { ascending: false }).range(from, from + PENDING_DELIVERY_PAGE_SIZE - 1);
+      if (error) throw error;
+      if (count == null) throw new Error('Pending delivery total unavailable');
+      const ids = [...new Set((pending || []).map(row => row.canonical_product_id))];
+      const { data: products, error: productError } = ids.length ? await db.from('canonical_products_v1')
+        .select('id,product_code,name,is_active,validation_status,unit').eq('organization_id', org).in('id', ids)
+        : { data: [], error: null };
+      if (productError) throw productError;
+      return NextResponse.json({ rows: pendingDeliveryEvidence(pending || [], products || []), total: count, page: filters.page }, { headers });
+    }
     if (mode === 'catalog') {
       const q = (request.nextUrl.searchParams.get('q') || '').slice(0, 80).replace(/[%_,().*"\\]/g, ' ').trim();
       if (q.length < 2) return NextResponse.json({ rows: [] });
