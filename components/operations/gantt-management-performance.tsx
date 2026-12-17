@@ -1,5 +1,6 @@
 'use client';
 
+import {managementSnapshotCsv} from '@/lib/gerencia/gantt-management-export.mjs';
 import {GanttExecutiveRisk} from './gantt-executive-risk';
 import {executiveRiskTargets,type ExecutiveRisk} from '@/lib/gerencia/gantt-executive-risk.mjs';
 import {GanttRecurringExceptions} from './gantt-recurring-exceptions';
@@ -28,6 +29,14 @@ async function load(url:string):Promise<PerformanceResponse|null>{
   const body=await response.json();
   if(!response.ok)throw new Error(body.error||'No se pudo cargar el desempeño.');
   return body;
+}
+function downloadCsv(csv:string,name:string){
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=name;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function Rate({metrics}:{metrics:Metrics}){
   return <div className="min-w-24"><div className="font-semibold tabular-nums">{metrics.rate===null?'N/D':metrics.rate+'%'}</div>
@@ -74,9 +83,9 @@ export function GanttManagementPerformance(){
   }
   function exportWeek(){
     if(!week||!data)return;
-    const url=URL.createObjectURL(new Blob([weeklyPerformanceCsv(week,data.verificationAvailable)],{type:'text/csv;charset=utf-8;'}));
-    const link=document.createElement('a');link.href=url;link.download='motil-gestion-semanal-'+week.start+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    downloadCsv(weeklyPerformanceCsv(week,data.verificationAvailable),'motil-gestion-semanal-'+week.start+'.csv');
   }
+  const snapshotCsv=data&&!error?managementSnapshotCsv(data):null;
   return <section className="min-w-0 rounded-lg border bg-card" aria-label="Desempeño de compromisos">
     <div className="flex flex-wrap items-start justify-between gap-3 border-b p-4">
       <div><h2 className="text-lg font-semibold">Desempeño de compromisos</h2><p className="mt-1 text-xs text-muted-foreground">{data?'Corte Chile · '+data.day:'Consulta del historial de gestión'}</p></div>
@@ -86,6 +95,10 @@ export function GanttManagementPerformance(){
     {error&&<p role="alert" className="p-4 text-sm text-destructive">{error.message} No se muestran indicadores incompletos.</p>}
     {data&&!error&&<>
       {data.executiveRisk&&<GanttExecutiveRisk overview={data.executiveRisk}/>}
+      {snapshotCsv&&<div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+        <p className="text-xs text-muted-foreground">Semana en curso, riesgos al corte y cobertura documental. Sin nombres ni datos de origen.</p>
+        <button type="button" className={button} disabled={isValidating} onClick={()=>downloadCsv(snapshotCsv,'motil-resumen-gestion-'+data.day+'.csv')}>Exportar resumen de gestión CSV</button>
+      </div>}
       <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
         {[['Cumplimiento en plazo',data.summary.rate===null?'N/D':data.summary.rate+'%',data.summary.onTime+' de '+data.summary.due+' exigibles'],['Compromisos vencidos',data.summary.overdue,data.queue.filter(c=>c.level==='critical').length+' críticos'],['Terminados',data.summary.completed,'Resultado informado'],['Cierres verificados',data.verificationAvailable?data.summary.verified:'N/D','Revisión independiente'],['Cobertura documental',data.documentCoverage?.rate==null?'N/D':data.documentCoverage.rate+'%',data.documentCoverage?data.documentCoverage.checked+' de '+data.documentCoverage.eligible+' cierres con selector disponible':'Verificación no disponible']].map(([title,value,detail])=><div key={title} className="min-w-0 rounded-md border p-3"><p className="text-xs text-muted-foreground">{title}</p><p className="my-1 text-2xl font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{detail}</p></div>)}
       </div>
