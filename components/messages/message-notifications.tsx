@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import {ganttCommitmentHref} from '@/lib/gerencia/gantt-commitment-link.mjs';
 import useSWR from 'swr';
 import { Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -120,7 +121,7 @@ export function MessageNotifications({
         </DropdownMenuItem>
         <DropdownMenuSeparator/>
         <DropdownMenuLabel className="text-xs text-muted-foreground">{es?'Mis compromisos Gantt':'My Gantt commitments'} {active>0?`· ${active}`:''}</DropdownMenuLabel>
-        {actionError?<p className="px-2 py-2 text-xs text-muted-foreground">{es?'No fue posible consultar los compromisos.':'Could not load commitments.'}</p>:actionLoading?<p className="px-2 py-2 text-xs text-muted-foreground">{es?'Consultando…':'Checking…'}</p>:actions?.items.length?actions.items.map(item=><DropdownMenuItem asChild key={item.id}><Link href="/dashboard/acciones" className="min-w-0 flex-col items-start gap-1"><span className="w-full truncate text-sm">{item.title}</span><span className={item.overdue?'text-xs text-destructive':'text-xs text-muted-foreground'}>{item.overdue?(es?'Vencido':'Overdue'):(es?'Fecha límite':'Due date')} · {item.dueDate??'N/D'}</span></Link></DropdownMenuItem>):<p className="px-2 py-2 text-xs text-muted-foreground">{es?'Sin compromisos pendientes.':'No pending commitments.'}</p>}
+        {actionError?<p className="px-2 py-2 text-xs text-muted-foreground">{es?'No fue posible consultar los compromisos.':'Could not load commitments.'}</p>:actionLoading?<p className="px-2 py-2 text-xs text-muted-foreground">{es?'Consultando…':'Checking…'}</p>:actions?.items.length?actions.items.map(item=><DropdownMenuItem asChild key={item.id}><Link href={ganttCommitmentHref(item.id)} className="min-w-0 flex-col items-start gap-1"><span className="w-full truncate text-sm">{item.title}</span><span className={item.overdue?'text-xs text-destructive':'text-xs text-muted-foreground'}>{item.overdue?(es?'Vencido':'Overdue'):(es?'Fecha límite':'Due date')} · {item.dueDate??'N/D'}</span></Link></DropdownMenuItem>):<p className="px-2 py-2 text-xs text-muted-foreground">{es?'Sin compromisos pendientes.':'No pending commitments.'}</p>}
         <DropdownMenuItem asChild><Link href="/dashboard/acciones">{es?'Abrir mis compromisos':'Open my commitments'}</Link></DropdownMenuItem>
         {showOperationalAlerts ? (
           <DropdownMenuItem asChild className="cursor-pointer">

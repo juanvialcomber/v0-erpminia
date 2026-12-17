@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import {readGanttCommitmentId} from '@/lib/gerencia/gantt-commitment-link.mjs';
 import {canAccessException} from '@/lib/gerencia/exception-access';
 import {MODULE_KEYS,requireModuleAccess,getModuleAccessLevel} from '@/lib/api/module-access';
 import {loadRecoveryDependencies} from '@/lib/maintenance/load-recovery-cycle';
@@ -26,7 +27,12 @@ export async function GET(request: NextRequest) {
   const ctx = await getOrganizationContext(request);
   if (!ctx.ok) return ctx.response;
 
-  const area=request.nextUrl.searchParams.get('recoveryArea');
+  const params=request.nextUrl.searchParams;
+  const focus=params.getAll('ganttCommitment');
+  const commitmentId=readGanttCommitmentId(focus[0]);
+  const area=params.get('recoveryArea');
+  if(focus.length&&(focus.length!==1||!commitmentId||area!==null))
+    return NextResponse.json({error:'Compromiso inválido'},{status:400,headers:noStore});
   if(area!==null){
     if(area!=='Bodega'&&area!=='Compras')return NextResponse.json({error:'Área inválida'},{status:400,headers:noStore});
     const domain=area==='Bodega'?'warehouse':'coordination';
@@ -52,7 +58,7 @@ export async function GET(request: NextRequest) {
   // Authentication and organization are resolved on the server. Never accept
   // client-supplied organization IDs or assignees as access authority.
   const isAdmin = ctx.role === 'superadmin' || ctx.role === 'admin';
-  const showTeam = isAdmin && request.nextUrl.searchParams.get('scope') === 'team';
+  const showTeam = !commitmentId && isAdmin && params.get('scope') === 'team';
   let query = ctx.supabase
     .from('motil_operational_commitments')
     .select('id, assignee_profile_id, title, detail, domain, priority, status, due_date, source_reference, resolution_note, updated_at')
@@ -60,6 +66,8 @@ export async function GET(request: NextRequest) {
     .order('created_at', { ascending: false })
     .limit(100);
   if (!showTeam) query = query.eq('assignee_profile_id', ctx.userId);
+  // A notification never grants access. Resolve only a personal Gantt item in this organization.
+  if (commitmentId) query = query.eq('id',commitmentId).like('source_reference','gantt-review:%').limit(1);
 
   const { data, error } = await query;
   if (error) {

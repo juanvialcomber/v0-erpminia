@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import typescript from 'typescript';
+import {readGanttCommitmentId} from '../lib/gerencia/gantt-commitment-link.mjs';
 
 const api = readFileSync(resolve(process.cwd(), 'app/api/actions/commitments/route.ts'), 'utf8');
 const ui = readFileSync(resolve(process.cwd(), 'components/actions/motil-commitments.tsx'), 'utf8');
@@ -24,6 +25,20 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
         updatePayload: null,
         select() { return this; },
         eq(key, val) { this.filters[key] = val; return this; },
+        order() { return this; },
+        limit(n) { this.filters.limit = n; return this; },
+        like(key, pattern) { this.filters[key] = pattern; return this; },
+        in() { return this; },
+        then(resolve, reject) {
+          calls.push({ table, filters: { ...this.filters }, payload: null });
+          const f=this.filters;
+          const matches=(!f.organization_id||f.organization_id===taskOrg)&&(!f.id||f.id===TASK)&&
+            (!f.assignee_profile_id||f.assignee_profile_id===assignee)&&
+            (!f.source_reference||sourceReference.startsWith(f.source_reference.slice(0,-1)));
+          const data=table==='profiles'?[{id:assignee,full_name:'Persona de prueba'}]:matches?
+            [{id:TASK,assignee_profile_id:assignee,source_reference:sourceReference,status:taskStatus}]:[];
+          return Promise.resolve({data,error:null}).then(resolve,reject);
+        },
         update(payload) { this.updatePayload = payload; return this; },
         async maybeSingle() {
           calls.push({ table, filters: { ...this.filters }, payload: this.updatePayload });
@@ -50,6 +65,7 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
     require(name) {
       if (name === 'next/server') return { NextResponse: { json(payload, options = {}) { return { payload, status: options.status || 200 }; } } };
       if (name === '@/lib/api/organization-context') return { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: actor, role, supabase }) };
+      if(name==='@/lib/gerencia/gantt-commitment-link.mjs')return {readGanttCommitmentId};
       if(name==='@/lib/gerencia/exception-access')return {canAccessException:async()=>exceptionAccess};
       if(name==='@/lib/api/module-access')return {MODULE_KEYS:{BODEGA_INVENTARIO:'bodega',FIN_COMPRAS:'compras',MANT_OPERACIONES:'mant'},requireModuleAccess:async()=>({authorized:false,response:{status:403}}),getModuleAccessLevel:async()=> 'SR'};
       if(name==='@/lib/maintenance/load-recovery-cycle')return {loadRecoveryDependencies:async()=>({})};
@@ -60,7 +76,8 @@ function routeHarness({ role = 'viewer', actor = ACTOR, assignee = ACTOR, taskSt
     }, console, Date, Set,
   });
   const request = (status, note = '') => ({ json: async () => ({ id: TASK, status, note }) });
-  return { PATCH: module.exports.PATCH, request, calls };
+  const get=(params)=>module.exports.GET({nextUrl:{searchParams:new URLSearchParams(params)}});
+  return { PATCH: module.exports.PATCH, request, calls, get };
 }
 
 test('only the assigned profile can update a commitment in its organization', async () => {
@@ -96,11 +113,11 @@ test('completed work cannot be silently reopened by its owner, but can be by adm
 });
 
 test('the new commitments are embedded in Mi trabajo without replacing source-derived tasks', () => {
-  assert.match(page, /<MotilCommitments \/>/);
+  assert.match(page, /<MotilCommitments commitmentId=\{commitmentId\} \/>/);
   assert.match(page, /<ActionsInbox locale=/);
   assert.match(ui, /\/api\/actions\/commitments\?scope=team/);
   assert.match(ui, /can_update/);
-  assert.match(api, /const showTeam = isAdmin &&/);
+  assert.match(api, /const showTeam = !commitmentId && isAdmin &&/);
   assert.match(api, /\.eq\('assignee_profile_id', ctx\.userId\)/);
 });
 
@@ -120,7 +137,7 @@ test('unapplied optional migration does not crash the existing operational inbox
   assert.match(api, /error\.code === '42P01'/);
   assert.match(api, /error\.code === 'PGRST205'/);
   assert.match(api, /feature_available: false/);
-  assert.match(ui, /if \(data\?\.feature_available === false\) return null/);
+  assert.match(ui, /if \(!focused&&data\?\.feature_available===false\)return null/);
 });
 
 test('role commitments link to the relevant existing operating workflow', () => {
@@ -165,4 +182,26 @@ test('assigned Gantt corrective action requires current source permission',async
  const allowed=routeHarness({sourceReference,exceptionAccess:true});
  assert.equal((await allowed.PATCH(allowed.request('in_progress'))).status,200);
  assert.equal(allowed.calls.find(call=>call.payload!==null).filters.updated_at,'fixture');
+});
+
+
+test('notification resolves the assigned Gantt item even as admin, not a team or unrelated record',async()=>{
+ const sourceReference='gantt-review:ot-overdue:2026-12-17';
+ const params={scope:'team',ganttCommitment:TASK};
+ const allowed=routeHarness({role:'admin',taskStatus:'done',sourceReference,exceptionAccess:true});
+ const match=await allowed.get(params);
+ assert.equal(match.status,200);
+ assert.equal(match.payload.scope,'mine');
+ assert.equal(match.payload.items[0].id,TASK);
+ assert.equal(match.payload.items[0].status,'done');
+ assert.deepEqual({...allowed.calls[0].filters},{organization_id:ORG,assignee_profile_id:ACTOR,id:TASK,source_reference:'gantt-review:%',limit:1});
+ for(const options of [{assignee:OTHER},{taskOrg:OTHER},{exceptionAccess:false},{sourceReference:'fixture:task'}]){
+  const denied=routeHarness({role:'admin',sourceReference,exceptionAccess:true,...options});
+  const response=await denied.get(params);
+  assert.equal(response.status,200);
+  assert.equal(response.payload.items.length,0);
+ }
+ const invalid=routeHarness();
+ assert.equal((await invalid.get('ganttCommitment='+TASK+'&ganttCommitment='+TASK)).status,400);
+ assert.equal(invalid.calls.length,0);
 });
