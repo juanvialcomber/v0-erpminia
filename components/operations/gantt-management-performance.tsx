@@ -1,5 +1,7 @@
 'use client';
 
+import {GanttRecurringExceptions} from './gantt-recurring-exceptions';
+import type {RecurrencePeriod} from '@/lib/gerencia/gantt-recurring-exceptions.mjs';
 import {GanttPersistentEscalation} from './gantt-persistent-escalation';
 import type {PersistentEscalation} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
 import {useState,type FormEvent} from 'react';
@@ -16,7 +18,7 @@ const level={critical:'Crítico',management:'Gerencia',followup:'Seguimiento'};
 const tone={critical:'border-red-500/40 text-red-700 dark:text-red-300',management:'border-amber-500/40 text-amber-700 dark:text-amber-300',followup:'text-muted-foreground'};
 const area:Record<string,string>={mantenimiento:'Mantenimiento',bodega:'Bodega',rrhh:'RRHH',hse:'HSE',legal:'Legal'};
 
-type PerformanceResponse=ManagementPerformance&{persistentEscalations?:PersistentEscalation[]};
+type PerformanceResponse=ManagementPerformance&{persistentEscalations?:PersistentEscalation[];recurringExceptions?:RecurrencePeriod[]};
 
 async function load(url:string):Promise<PerformanceResponse|null>{
   const response=await fetch(url,{credentials:'include',cache:'no-store'});
@@ -95,6 +97,7 @@ export function GanttManagementPerformance(){
         {queue.length>queueLimit&&<button className={button} onClick={()=>setQueueLimit(n=>n+10)}>Mostrar más ({queue.length-queueLimit})</button>}
       </div>
       {Array.isArray(data.persistentEscalations)&&<GanttPersistentEscalation items={data.persistentEscalations}/>}
+      {Array.isArray(data.recurringExceptions)&&<GanttRecurringExceptions periods={data.recurringExceptions}/>}
       <div className="space-y-3 border-t p-4">
         <h3 className="font-semibold">Carga por responsable</h3>
         <p className="text-xs text-muted-foreground">Compromisos Gantt asignados, no horas trabajadas ni evaluación individual.</p>
