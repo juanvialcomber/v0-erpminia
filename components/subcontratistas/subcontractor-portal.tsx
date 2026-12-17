@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -43,6 +47,7 @@ type PortalDoc = {
   file_name: string | null;
   file_path: string | null;
   file_size_bytes: number | null;
+  can_withdraw: boolean;
   uploaded_at: string | null;
   l1_status: 'cumple' | 'no_cumple' | null;
   l1_observaciones: string | null;
@@ -212,18 +217,21 @@ function PortalDocRow({
   onUploaded,
   canUpload,
   isCorrection,
+  isDraft,
 }: {
   doc: PortalDoc;
   carpetaId: string;
-  onUploaded: () => void;
+  onUploaded: () => Promise<unknown>;
   canUpload: boolean;
   isCorrection: boolean;
+  isDraft: boolean;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const observed = documentObserved(doc);
   const approved = !observed && (doc.l1_status === 'cumple' || doc.l2_status === 'cumple');
   const canReplace = canUpload && (!isCorrection || observed);
-  const [fileName, setFileName] = useState('');
+  const canWithdraw = isDraft && canUpload && doc.can_withdraw && !!doc.file_name && !!doc.file_path;
 
   const uploadFile = async (file: File) => {
     if (!carpetaId || !canReplace) {
@@ -232,7 +240,7 @@ function PortalDocRow({
     }
 
     setUploading(true);
-    setFileName(file.name);
+
 
     try {
       const formData = new FormData();
@@ -251,11 +259,33 @@ function PortalDocRow({
       }
 
       toast.success(`Documento ${doc.slot_index} cargado`);
-      onUploaded();
+      await onUploaded();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo subir el archivo');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const withdrawFile = async () => {
+    if (!carpetaId || !canWithdraw || uploading || withdrawing) return;
+    setWithdrawing(true);
+    try {
+      const response = await fetch(`/api/portal/subcontratistas/carpeta/${carpetaId}/withdraw-doc`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slotIndex: doc.slot_index, filePath: doc.file_path }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'No se pudo retirar el archivo');
+      toast.success('Archivo retirado de la carpeta');
+      await onUploaded();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo retirar el archivo');
+      await onUploaded().catch(() => undefined);
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -297,7 +327,7 @@ function PortalDocRow({
               type="file"
               accept=".pdf,.doc,.docx,.xls,.xlsx"
               className="hidden"
-              disabled={!carpetaId || !canReplace || uploading}
+              disabled={!carpetaId || !canReplace || uploading || withdrawing}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = '';
@@ -307,9 +337,28 @@ function PortalDocRow({
               }}
             />
           </label>
-          {fileName ? (
-            <span className="text-xs text-muted-foreground">Archivo: {fileName}</span>
-          ) : null}
+          {canWithdraw && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="ghost" size="sm" disabled={uploading || withdrawing}
+                  aria-label={`Retirar archivo: ${doc.documento_nombre}`}>
+                  {withdrawing ? 'Retirando…' : 'Retirar archivo'}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Retirar este archivo?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Se retirará «{doc.file_name}» de esta carpeta. El casillero quedará vacío y podrás cargar otro archivo.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void withdrawFile()}>Retirar archivo</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
         </div>
       </div>
     </div>
@@ -469,6 +518,7 @@ function PortalContent({
                     onUploaded={onRefresh}
                     canUpload={canUpload && !submitting}
                     isCorrection={isCorrection}
+                    isDraft={status === 'pendiente' && !submittedAt}
                   />
                 ))}
               </div>

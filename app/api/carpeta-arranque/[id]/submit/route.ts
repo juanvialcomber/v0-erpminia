@@ -46,6 +46,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     .update({ status: 'en_revision_l1', submitted_at: new Date().toISOString() })
     .eq('id', carpetaId);
 
+  if (updateError?.code === '23514' && updateError.message === 'EECC_DRAFT_NO_DOCUMENT') {
+    return NextResponse.json({ error: 'Debes cargar al menos un documento antes de enviar' }, { status: 409 });
+  }
   if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
 
   // Notify reviewers

@@ -64,12 +64,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   // Validate the full projected state BEFORE writing any review decisions.
   const slots = carpeta.carpeta_documentos as Array<{
-    slot_index: number; file_name: string | null; l1_status: string | null; l2_status: string | null;
+    slot_index: number; file_name: string | null; file_path: string | null; l1_status: string | null; l2_status: string | null;
   }>;
   const validSlots = new Map(slots.map(d => [d.slot_index, d]));
   if (new Set(reviews.map(r => r.slot_index)).size !== reviews.length ||
       reviews.some(r => !Number.isInteger(r.slot_index) || !validSlots.has(r.slot_index) ||
-        !validSlots.get(r.slot_index)?.file_name ||
+        !validSlots.get(r.slot_index)?.file_name || !validSlots.get(r.slot_index)?.file_path ||
         !['cumple', 'no_cumple'].includes(r.status) ||
         (r.status === 'no_cumple' && !String(r.observaciones || '').trim()))) {
     return NextResponse.json({ error: 'Revisión inválida: documento no cargado, repetido o sin observación' }, {status:400});
@@ -102,7 +102,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const now = new Date().toISOString();
   // Every document write is checked; never advance the folder after a failed update.
   for (const r of reviews) {
-    const {error: docError} = await supabase.from('carpeta_documentos')
+    const {data: savedDoc, error: docError} = await supabase.from('carpeta_documentos')
       .update({
         [`${prefix}_status`]: r.status,
         [`${prefix}_observaciones`]: r.observaciones ?? null,
@@ -111,7 +111,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         updated_at: now,
       })
       .eq('carpeta_id', carpetaId)
-      .eq('slot_index', r.slot_index);
+      .eq('slot_index', r.slot_index)
+      .eq('file_path', validSlots.get(r.slot_index)!.file_path!)
+      .select('id').maybeSingle();
+    if (!docError && !savedDoc) return NextResponse.json({error:'El archivo cambió antes de guardar la revisión. Vuelve a consultar.'},{status:409});
     if (docError) return NextResponse.json({error:'No fue posible guardar todas las revisiones; vuelve a consultar antes de continuar'},{status:503});
   }
 
