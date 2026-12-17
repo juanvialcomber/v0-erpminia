@@ -6,6 +6,7 @@ import { PackageCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { receiptPendingQuantityText } from '@/lib/procurement/receipt-quantities.mjs';
 
 type PendingOrder = {
   purchase_order_id: string;
@@ -131,12 +132,12 @@ export function ProcurementReceiptInbox() {
       </div>
       <div className="space-y-3 p-4">
         {orderLines.map((line) => {
-          const remaining = Math.max(0, Number(line.quantity || 0) - Number(line.quantity_received || 0));
+          const remaining = receiptPendingQuantityText(line.quantity, line.quantity_received);
           return (
             <div key={line.id} className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_150px]">
               <div>
                 <p className="text-sm font-medium">{line.product_code || 'Sin código'} · {line.description || 'Sin descripción'}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining} {line.unit || ''}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining ?? 'por verificar'} {line.unit || ''}</p>
               </div>
               <div>
                 <Label>Recibir ahora</Label>
@@ -145,7 +146,7 @@ export function ProcurementReceiptInbox() {
                   inputMode="decimal"
                   step="0.000001"
                   min="0"
-                  max={remaining}
+                  max={remaining ?? undefined}
                   value={qty[line.id] || ''}
                   disabled={!data?.canReceive || saving}
                   onChange={(event) => setQty({ ...qty, [line.id]: event.target.value })}
