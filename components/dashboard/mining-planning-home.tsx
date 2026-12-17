@@ -11,7 +11,7 @@ import { PERSONA_DASHBOARDS } from '@/lib/dashboard/persona-dashboard';
 import { buildMiningPlanningHome, miningPlanningLinks, type MiningPlanningRole, type DailyClosureData } from '@/lib/dashboard/mining-planning-home.mjs';
 
 type Task = {task_key:string;title:string;role_action:string|null;evidence_summary:string|null;responsibility:'owner'|'support'|'escalation'};
-type InboxData = {profile?:{cargoId?:string|null};tasks?:Task[];coverageAvailable?:boolean;degraded?:boolean};
+type InboxData = {profile?:{cargoId?:string|null};tasks?:Task[];coverageAvailable?:boolean;coverageWarnings?:string[];degraded?:boolean};
 type ScopedKey = readonly [string,string,string];
 const DAILY = '/api/produccion/minas/daily';
 const INBOX = '/api/actions/inbox';
@@ -39,6 +39,7 @@ export function MiningPlanningHome({role,access}:{role:MiningPlanningRole;access
   const model=canReadClosure&&!daily.error&&daily.data?buildMiningPlanningHome(daily.data,role):null;
   const links=scope?miningPlanningLinks(access.canView,access.canEdit):[];
   const inboxReady=Boolean(scope&&!inbox.error&&!inbox.data?.degraded&&inbox.data?.coverageAvailable===true&&inbox.data.profile?.cargoId===scope.cargoId);
+  const planningIncomplete=inboxReady&&inbox.data?.coverageWarnings?.includes('mining_planning_sources_unavailable');
   const tasks=inboxReady?(inbox.data?.tasks??[]).filter(task=>task.responsibility==='owner'||task.responsibility==='escalation'||(!lead&&task.responsibility==='support')).slice(0,3):[];
   if(!scope) return <StatePanel tone="warning" title="No se pudo verificar tu jornada" description="No se mostrarán datos hasta confirmar tu identidad y cargo." />;
 
@@ -72,7 +73,8 @@ export function MiningPlanningHome({role,access}:{role:MiningPlanningRole;access
 
     <section className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-lg font-semibold">Tareas del cargo</h2><Link href="/dashboard/acciones" prefetch={false} className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"><Inbox className="size-4" aria-hidden="true"/>Abrir tareas</Link></div>
-      {inbox.isLoading?<StatePanel tone="loading" title="Consultando tus tareas"/>:!inboxReady?<p className="text-sm text-muted-foreground">No se pudo acreditar la cobertura de la bandeja para tu cargo.</p>:tasks.length?<div className="divide-y rounded-lg border">{tasks.map(task=><div key={task.task_key} className="px-4 py-3"><p className="text-sm font-medium">{task.title}</p><p className="mt-1 text-xs text-muted-foreground">{task.role_action||task.evidence_summary||'Consulta los antecedentes en tu bandeja.'}</p></div>)}</div>:<p className="text-sm text-muted-foreground">No hay tareas registradas para este alcance. Esto no acredita cumplimiento del programa.</p>}
+      {planningIncomplete?<p className="text-sm text-muted-foreground">Parte de la evidencia de Minas no está disponible para verificar pendientes.</p>:null}
+      {inbox.isLoading?<StatePanel tone="loading" title="Consultando tus tareas"/>:!inboxReady?<p className="text-sm text-muted-foreground">No se pudo acreditar la cobertura de la bandeja para tu cargo.</p>:tasks.length?<div className="divide-y rounded-lg border">{tasks.map(task=><div key={task.task_key} className="px-4 py-3"><p className="text-sm font-medium">{task.title}</p><p className="mt-1 text-xs text-muted-foreground">{task.role_action||task.evidence_summary||'Consulta los antecedentes en tu bandeja.'}</p></div>)}</div>:planningIncomplete?null:<p className="text-sm text-muted-foreground">No hay tareas registradas para este alcance. Esto no acredita cumplimiento del programa.</p>}
     </section>
 
     {links.length?<details className="group rounded-lg border bg-card">
