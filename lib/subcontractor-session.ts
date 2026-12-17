@@ -51,6 +51,7 @@ export interface PortalCarpetaDocument {
   file_name: string | null;
   file_path: string | null;
   file_size_bytes: number | null;
+  can_withdraw: boolean;
   uploaded_at: string | null;
   l1_status: 'cumple' | 'no_cumple' | null;
   l1_observaciones: string | null;
@@ -264,7 +265,7 @@ async function loadPortalCarpeta(
       id, empresa_nombre, empresa_rut, contacto_email, status, submitted_at, created_at, updated_at, compliance_period,
       carpeta_documentos (
         id, slot_index, documento_nombre, file_name, file_path, file_size_bytes,
-        uploaded_at, l1_status, l1_observaciones, l1_reviewed_at, l2_status, l2_observaciones, l2_reviewed_at
+        uploaded_at, uploaded_by, l1_status, l1_observaciones, l1_reviewed_at, l1_reviewed_by, l2_status, l2_observaciones, l2_reviewed_at, l2_reviewed_by
       )
     `)
     .eq('id', folderId)
@@ -295,6 +296,9 @@ async function loadPortalCarpeta(
       documento_nombre: doc.documento_nombre,
       file_name: doc.file_name || null,
       file_path: doc.file_path || null,
+      can_withdraw: !!doc.file_path && !doc.uploaded_by &&
+        !doc.l1_status && !doc.l1_reviewed_at && !doc.l1_reviewed_by &&
+        !doc.l2_status && !doc.l2_reviewed_at && !doc.l2_reviewed_by,
       file_size_bytes: doc.file_size_bytes || null,
       uploaded_at: doc.uploaded_at || null,
       l1_status: doc.l1_status || null,

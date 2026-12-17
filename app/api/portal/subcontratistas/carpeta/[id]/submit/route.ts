@@ -58,6 +58,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     .select('submitted_at')
     .maybeSingle();
 
+  if (updateError?.code === '23514' && updateError.message === 'EECC_DRAFT_NO_DOCUMENT') {
+    return NextResponse.json({ error: 'Debes cargar al menos un documento antes de enviar' }, { status: 409 });
+  }
   if (updateError) return NextResponse.json({ error: 'No se pudo enviar la carpeta' }, { status: 500 });
   if (!submitted?.submitted_at) {
     return NextResponse.json({ error: 'La carpeta cambió de estado. Actualiza antes de volver a enviarla.' }, { status: 409 });
