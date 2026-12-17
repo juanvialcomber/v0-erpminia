@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { voucherContext } from '@/lib/bodega/voucher-context';
 import { parseVoucherFolio } from '@/lib/bodega/voucher-queue.mjs';
-import { pendingDeliveryEvidence, pendingDeliveryFilters, PENDING_DELIVERY_PAGE_SIZE } from '@/lib/bodega/pending-deliveries.mjs';
+import { pendingDeliveryEvidence, pendingDeliveryFilters, pendingOpeningContext, PENDING_DELIVERY_PAGE_SIZE } from '@/lib/bodega/pending-deliveries.mjs';
 import { uuid, voucherInput } from '@/lib/bodega/voucher-input.mjs';
 
 export async function GET(request: NextRequest) {
@@ -38,11 +38,21 @@ export async function GET(request: NextRequest) {
       if (error) throw error;
       if (count == null) throw new Error('Pending delivery total unavailable');
       const ids = [...new Set((pending || []).map(row => row.canonical_product_id))];
-      const { data: products, error: productError } = ids.length ? await db.from('canonical_products_v1')
-        .select('id,product_code,name,is_active,validation_status,unit').eq('organization_id', org).in('id', ids)
-        : { data: [], error: null };
-      if (productError) throw productError;
-      return NextResponse.json({ rows: pendingDeliveryEvidence(pending || [], products || []), total: count, page: filters.page }, { headers });
+      const openingEvidenceLimit = PENDING_DELIVERY_PAGE_SIZE * 2;
+      const [products, openingEvidence] = ids.length ? await Promise.all([
+        db.from('canonical_products_v1').select('id,product_code,name,is_active,validation_status,unit')
+          .eq('organization_id', org).in('id', ids),
+        db.from('bodega_motil_movement_book_v1')
+          .select('count_id,canonical_product_id,organization_id,warehouse_id,publishedAt:created_at,count:bodega_motil_stock_counts_v1!bodega_motil_movement_book_v1_count_id_fkey(id,organization_id,warehouse_id,canonical_product_id,counted_at)', { count: 'exact' })
+          .eq('organization_id', org).eq('warehouse_id', warehouse.id).eq('movement_kind', 'opening')
+          .eq('posting_state', 'posted').in('canonical_product_id', ids).limit(openingEvidenceLimit),
+      ]) : [{ data: [], error: null }, { data: [], error: null, count: 0 }];
+      if (products.error) throw products.error;
+      const completeOpeningRead = !openingEvidence.error && openingEvidence.count != null
+        && openingEvidence.count === openingEvidence.data?.length;
+      const rows = pendingOpeningContext(pendingDeliveryEvidence(pending || [], products.data || []),
+        completeOpeningRead ? openingEvidence.data : null);
+      return NextResponse.json({ rows, total: count, page: filters.page }, { headers });
     }
     if (mode === 'catalog') {
       const q = (request.nextUrl.searchParams.get('q') || '').slice(0, 80).replace(/[%_,().*"\\]/g, ' ').trim();
