@@ -5,13 +5,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter,
 } from '@/components/ui/dialog';
 import {
   CheckCircle2, AlertCircle, Clock, CircleDot,
-  ChevronDown, ChevronUp, Download, Eye, Send, Loader2, FileText,
+  ChevronDown, ChevronUp, Download, Eye, Send, Loader2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { EeccPdfPreview } from '@/components/prevention/eecc-pdf-preview';
 // Tipos
 interface DocSlot {
   id: string;
@@ -82,80 +83,62 @@ function documentUrl(carpetaId: string, slotIndex: number) {
   return `/api/carpeta-arranque/${carpetaId}/download?slot=${slotIndex}`;
 }
 
-function DocumentPreview({ doc, carpetaId }: { doc: DocSlot; carpetaId: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const source = documentUrl(carpetaId, doc.slot_index);
-  const isPdf = doc.file_name?.toLowerCase().endsWith('.pdf');
-
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        {isPdf && (
-          <Button type="button" size="sm" variant="outline" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            <Eye className="mr-1 h-4 w-4" />
-            {expanded ? 'Ocultar vista previa' : 'Vista previa'}
-          </Button>
-        )}
-        <Button asChild size="sm" variant="ghost">
-          <a href={`${source}&download=1`} target="_blank" rel="noopener noreferrer">
-            <Download className="mr-1 h-4 w-4" /> Descargar archivo
-          </a>
-        </Button>
-      </div>
-      {!isPdf && <p className="text-xs text-muted-foreground">Descarga el archivo para revisarlo.</p>}
-      {expanded && (
-        <iframe
-          src={`${source}&preview=1`}
-          title={`Vista previa de ${doc.documento_nombre}`}
-          referrerPolicy="no-referrer"
-          className="h-[50vh] w-full rounded-md border"
-        />
-      )}
-    </div>
-  );
-}
-
 // Modal de Revisión
 interface ReviewState {
   slot_index: number;
   status: 'cumple' | 'no_cumple' | null;
   observaciones: string;
+  expected_file_path: string;
 }
 function ReviewModal({
   carpeta,
   level,
   slotIndex,
+  readOnly = false,
   onClose,
   onSaved,
 }: {
   carpeta: Carpeta;
   level: 1 | 2;
   slotIndex?: number;
+  readOnly?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const uploadedDocs = carpeta.carpeta_documentos.filter(d => d.file_name && (slotIndex === undefined || d.slot_index === slotIndex));
+  const uploadedDocs = carpeta.carpeta_documentos.filter(d => d.file_name && d.file_path);
+  const [activeSlot, setActiveSlot] = useState(() =>
+    slotIndex ?? uploadedDocs.find(d => !(level === 1 ? d.l1_status : d.l2_status))?.slot_index ?? uploadedDocs[0]?.slot_index);
+  const doc = uploadedDocs.find(d => d.slot_index === activeSlot);
+  const source = doc && `${documentUrl(carpeta.id, doc.slot_index)}&version=${encodeURIComponent(doc.uploaded_at ?? 'legacy')}`;
+
   const [reviews, setReviews] = useState<ReviewState[]>(
     uploadedDocs.map(d => ({
       slot_index: d.slot_index,
+      expected_file_path: d.file_path!,
       status: level === 1 ? d.l1_status : d.l2_status,
       observaciones: level === 1 ? d.l1_observaciones || '' : d.l2_observaciones || '',
     }))
   );
+  const [dirty, setDirty] = useState<number[]>([]);
+  const rev = reviews.find(r => r.slot_index === activeSlot);
   const [requireSecondReview, setRequireSecondReview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const setReview = (slotIndex: number, update: Partial<ReviewState>) => {
+    setDirty(prev => prev.includes(slotIndex) ? prev : [...prev, slotIndex]);
+    setError('');
     setReviews(prev => prev.map(r => r.slot_index === slotIndex ? { ...r, ...update } : r));
   };
   const handleSave = async () => {
-    for (const r of reviews) {
+    if (readOnly || saving) return;
+    const filledReviews = reviews.filter(r => dirty.includes(r.slot_index) && r.status !== null);
+    for (const r of filledReviews) {
       if (r.status === 'no_cumple' && !r.observaciones.trim()) {
-        setError(`El documento ${r.slot_index} requiere una observacion al marcar "No Cumple"`);
+        setActiveSlot(r.slot_index);
+        setError(`El documento ${r.slot_index} requiere una observación al rechazar.`);
         return;
       }
     }
-    const filledReviews = reviews.filter(r => r.status !== null);
     if (filledReviews.length === 0) {
       setError('Debes revisar al menos un documento');
       return;
@@ -179,99 +162,88 @@ function ReviewModal({
     }
   };
   return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
-        <DialogHeader>
-          <DialogTitle>
-            Revisión Nivel {level} - {carpeta.empresa_nombre}
-          </DialogTitle>
-          <p className="text-sm text-muted-foreground">
-            Abre el documento y selecciona <strong>Aprobar</strong> o <strong>Rechazar</strong>.
-            Las observaciones son obligatorias al rechazar.
-          </p>
-          {level === 1 ? <a href="/dashboard/legal/aplicabilidad-eecc" target="_blank" rel="noopener noreferrer" className="inline-flex w-fit text-sm font-medium text-primary underline underline-offset-4">Verificar requisitos aplicables antes de aprobar ↗</a> : null}
+    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
+      <DialogContent className="flex max-h-[92dvh] flex-col gap-3 overflow-hidden p-4 sm:max-w-5xl sm:p-5">
+        <DialogHeader className="pr-8">
+          <DialogTitle>{readOnly ? 'Vista previa' : level === 1 ? 'Revisión de documentos' : 'Segunda revisión'} · {carpeta.empresa_nombre}</DialogTitle>
+          <DialogDescription>
+            {readOnly ? 'Consulta el documento sin cambiar su estado.' : 'Elige un documento, revisa la vista previa y guarda tu decisión.'}
+          </DialogDescription>
         </DialogHeader>
-        <div className="overflow-y-auto flex-1 space-y-3 py-2 pr-1">
-          {uploadedDocs.map(doc => {
-            const rev = reviews.find(r => r.slot_index === doc.slot_index)!;
-            return (
-              <div key={doc.slot_index} className={cn(
-                'border rounded-lg p-3 space-y-2 transition-colors',
-                rev.status === 'cumple' && 'border-green-500/40 bg-green-500/5',
-                rev.status === 'no_cumple' && 'border-red-500/40 bg-red-500/5',
-              )}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2 min-w-0">
-                    <FileText className="h-4 w-4 text-muted-foreground mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="text-sm font-medium leading-snug">
-                        {doc.slot_index}. {doc.documento_nombre}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{doc.file_name}</p>
-                      {formatPeriodLabel(doc.uploaded_at) && (
-                        <p className="text-xs text-primary/80 mt-0.5">
-                          Período: {formatPeriodLabel(doc.uploaded_at)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setReview(doc.slot_index, { status: 'cumple', observaciones: '' })}
-                      className={cn(
-                        'px-3 py-1.5 rounded-md text-xs font-semibold border transition-all',
-                        rev.status === 'cumple'
-                          ? 'bg-green-500 text-white border-green-500'
-                          : 'border-border hover:border-green-500 hover:text-green-500'
-                      )}
-                    >
-                      Aprobar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReview(doc.slot_index, { status: 'no_cumple' })}
-                      className={cn(
-                        'px-3 py-1.5 rounded-md text-xs font-semibold border transition-all',
-                        rev.status === 'no_cumple'
-                          ? 'bg-red-500 text-white border-red-500'
-                          : 'border-border hover:border-red-500 hover:text-red-500'
-                      )}
-                    >
-                      Rechazar
-                    </button>
-                  </div>
-                </div>
-                {doc.file_path && <DocumentPreview doc={doc} carpetaId={carpeta.id} />}
-                {rev.status === 'no_cumple' && (
-                  <Textarea
-                    placeholder="Observacion obligatoria (ej: Falta firma en el documento)"
-                    value={rev.observaciones}
-                    onChange={e => setReview(doc.slot_index, { observaciones: e.target.value })}
-                    className="text-sm border-red-500/40 focus:border-red-500"
-                    rows={2}
-                  />
-                )}
+        {!doc || !rev || !source ? <p role="status" className="text-sm text-muted-foreground">No hay archivos disponibles para revisar.</p> : (
+          <div className="grid min-h-0 gap-3 overflow-y-auto md:grid-cols-[minmax(0,2fr)_minmax(220px,1fr)]">
+            <div className="min-w-0 space-y-2">
+              {!readOnly && uploadedDocs.length > 1 && (
+                <label className="block text-sm font-medium">
+                  Documento
+                  <select aria-label="Documento" value={activeSlot} disabled={saving} onChange={event => { setActiveSlot(Number(event.target.value)); setError(''); }}
+                    className="mt-1 block w-full rounded-md border bg-background px-2 py-2 text-sm">
+                    {uploadedDocs.map(item => {
+                      const status = reviews.find(r => r.slot_index === item.slot_index)?.status;
+                      const label = status === 'cumple' ? 'Aprobado' : status === 'no_cumple' ? 'Observado' : 'Pendiente';
+                      return <option key={item.id} value={item.slot_index}>{item.slot_index}. {item.documento_nombre} · {label}</option>;
+                    })}
+                  </select>
+                </label>
+              )}
+              {doc.file_name?.toLowerCase().endsWith('.pdf') ? (
+                <EeccPdfPreview key={doc.file_path} source={`${source}&preview=1`} name={doc.documento_nombre} />
+              ) : (
+                <p className="rounded-lg bg-muted/50 p-4 text-sm text-muted-foreground">La vista previa es para PDF. Descarga este archivo para revisarlo.</p>
+              )}
+            </div>
+            <div className="min-w-0 space-y-3 rounded-lg bg-muted/35 p-3">
+              <div>
+                <p className="break-words text-sm font-semibold">{doc.documento_nombre}</p>
+                <p className="break-all text-xs text-muted-foreground">{doc.file_name}</p>
               </div>
-            );
-          })}
-        </div>
-        {level === 1 ? (
-          <label className="flex items-start gap-3 rounded-md border border-border/70 p-3 text-sm">
-            <input type="checkbox" className="mt-1" checked={requireSecondReview} onChange={event => setRequireSecondReview(event.target.checked)} />
-            <span><strong>Solicitar segunda aprobación</strong><span className="block text-xs text-muted-foreground">Opcional. Legal puede cerrar la revisión inicial o escalar a otro responsable. Los documentos observados siempre requieren corrección.</span></span>
-          </label>
-        ) : null}
-        {error && (
-          <p className="text-sm text-destructive flex items-center gap-2">
-            <AlertCircle className="h-4 w-4" />{error}
-          </p>
+              <Button asChild type="button" size="sm" variant="outline">
+                <a href={`${source}&download=1`} target="_blank" rel="noopener noreferrer">
+                  <Download className="mr-1 h-4 w-4" /> Descargar
+                </a>
+              </Button>
+              {!readOnly && (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant={rev.status === 'cumple' ? 'default' : 'outline'}
+                      disabled={saving} aria-pressed={rev.status === 'cumple'}
+                      onClick={() => setReview(doc.slot_index, { status: 'cumple', observaciones: '' })}>Aprobar</Button>
+                    <Button type="button" size="sm" variant={rev.status === 'no_cumple' ? 'destructive' : 'outline'}
+                      disabled={saving} aria-pressed={rev.status === 'no_cumple'}
+                      onClick={() => setReview(doc.slot_index, { status: 'no_cumple' })}>Rechazar</Button>
+                  </div>
+                  {rev.status === 'no_cumple' && (
+                    <label className="block text-sm font-medium">
+                      Observación obligatoria
+                      <Textarea value={rev.observaciones} disabled={saving}
+                        onChange={e => setReview(doc.slot_index, { observaciones: e.target.value })}
+                        placeholder="Por ejemplo: falta la firma" rows={3} className="mt-1 text-sm" />
+                    </label>
+                  )}
+                  {level === 1 && (
+                    <details className="text-sm">
+                      <summary className="cursor-pointer text-muted-foreground">Opciones de revisión</summary>
+                      <div className="mt-2 space-y-2">
+                        <label className="flex items-start gap-2">
+                          <input type="checkbox" className="mt-1" checked={requireSecondReview} disabled={saving} onChange={event => setRequireSecondReview(event.target.checked)} />
+                          Solicitar segunda aprobación
+                        </label>
+                        <a href="/dashboard/legal/aplicabilidad-eecc" target="_blank" rel="noopener noreferrer"
+                          className="text-primary underline underline-offset-4">Ver requisitos aplicables</a>
+                      </div>
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
         )}
-        <DialogFooter className="pt-2 border-t">
-          <Button variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
-          <Button onClick={handleSave} disabled={saving} className="gap-2">
-            {saving ? <><Loader2 className="h-4 w-4 animate-spin" />Guardando...</> : <><Send className="h-4 w-4" />Guardar Revisión</>}
-          </Button>
+        {error && <p role="alert" className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4 shrink-0" />{error}</p>}
+        <DialogFooter className="shrink-0">
+          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>{readOnly ? 'Cerrar' : 'Cancelar'}</Button>
+          {!readOnly && <Button type="button" onClick={handleSave} disabled={saving || !dirty.length} className="gap-2">
+            {saving ? <><Loader2 className="h-4 w-4 animate-spin" />Guardando…</> : <><Send className="h-4 w-4" />Guardar revisión</>}
+          </Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -282,7 +254,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [reviewing, setReviewing] = useState<{ carpeta: Carpeta; level: 1 | 2; slotIndex?: number } | null>(null);
+  const [reviewing, setReviewing] = useState<{ carpeta: Carpeta; level: 1 | 2; slotIndex?: number; readOnly?: boolean } | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -417,7 +389,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
                   <div className="flex gap-2 flex-wrap">
                     {carpeta.status === 'en_revision_l1' && (
                       <Button size="sm" variant="outline" className="gap-1.5 text-xs" onClick={() => setReviewing({ carpeta, level: 1 })}>
-                        <CircleDot className="h-3.5 w-3.5" />Revisar (L1)
+                        <Eye className="h-3.5 w-3.5" />Revisar documentos
                       </Button>
                     )}
                     {carpeta.status === 'en_revision_l2' && (
@@ -467,8 +439,11 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
                             ) : (
                               <Badge variant="outline" className="text-xs text-muted-foreground">Pendiente</Badge>
                             )}
-                            {doc.file_name && ['pendiente', 'en_revision_l1'].includes(carpeta.status) && (
-                              <Button size="sm" variant="outline" onClick={() => setReviewing({ carpeta, level: 1, slotIndex: doc.slot_index })}>Revisar documento</Button>
+                            {doc.file_name && doc.file_path && (
+                              <Button size="sm" variant="outline" onClick={() => setReviewing({
+                                carpeta, level: carpeta.status === 'en_revision_l2' ? 2 : 1, slotIndex: doc.slot_index,
+                                readOnly: !['pendiente', 'en_revision_l1', 'en_revision_l2'].includes(carpeta.status),
+                              })}>Vista previa</Button>
                             )}
                             {doc.file_path && (
                               <a
@@ -496,6 +471,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
           carpeta={reviewing.carpeta}
           level={reviewing.level}
           slotIndex={reviewing.slotIndex}
+          readOnly={reviewing.readOnly}
           onClose={() => setReviewing(null)}
           onSaved={() => { setReviewing(null); load(); }}
         />

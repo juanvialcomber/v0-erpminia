@@ -5,7 +5,8 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "dev": "next dev",
-    "prebuild": "pnpm migrations:check && pnpm lint:eslint",
+    "predev": "node scripts/prepare-eecc-pdf-worker.mjs",
+    "prebuild": "pnpm migrations:check && pnpm lint:eslint && node scripts/prepare-eecc-pdf-worker.mjs",
     "build": "NODE_OPTIONS=--max-old-space-size=6144 next build",
     "start": "next start",
     "lint": "pnpm lint:eslint && pnpm typecheck",
@@ -77,6 +78,7 @@
     "next": "16.2.0",
     "next-themes": "^0.4.6",
     "papaparse": "^5.5.3",
+    "pdfjs-dist": "6.5.438",
     "pg": "^8.21.0",
     "react": "19.2.4",
     "react-day-picker": "9.13.2",

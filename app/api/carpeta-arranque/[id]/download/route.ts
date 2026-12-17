@@ -27,6 +27,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const slotIndex = Number(request.nextUrl.searchParams.get('slot'));
   const download = request.nextUrl.searchParams.get('download') === '1';
   const preview = request.nextUrl.searchParams.get('preview') === '1';
+  const version = request.nextUrl.searchParams.get('version');
 
   if (!Number.isSafeInteger(slotIndex) || slotIndex < 1) {
     return NextResponse.json({ error: 'slot es requerido' }, { status: 400 });
@@ -62,13 +63,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const { data: doc, error } = await supabase
     .from('carpeta_documentos')
-    .select('file_path, file_name')
+    .select('file_path, file_name, uploaded_at')
     .eq('carpeta_id', carpetaId)
     .eq('slot_index', slotIndex)
     .maybeSingle();
 
   if (error || !doc || !doc.file_path) {
     return NextResponse.json({ error: 'Documento no encontrado' }, { status: 404 });
+  }
+
+  if (version !== null && version !== (doc.uploaded_at ?? 'legacy')) {
+    return NextResponse.json({ error: 'El archivo cambió. Actualiza antes de revisar.' }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } });
   }
 
   if (preview && !doc.file_name?.toLowerCase().endsWith('.pdf')) {

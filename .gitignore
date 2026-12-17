@@ -26,3 +26,6 @@ playwright-report/
 test-results/
 playwright/.auth/
 *.storage-state.json
+
+# Generated from the pinned pdfjs-dist dependency at build time
+/public/vendor/eecc-pdf/
