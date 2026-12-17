@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import useSWR from 'swr';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-type Count = { id: string; canonical_product_id: string; product_code: string; product_name: string; unit_of_measure: string; counted_quantity: number | string; counted_by: string; counted_at: string };
+type Count = { id: string; canonical_product_id: string; product_code: string; product_name: string; unit_of_measure: string; counted_quantity: number | string; counted_by: string; counted_at: string; directOpening?: boolean };
 type Stock = { stock_id: string; canonical_product_id: string; product_code: string; product_name: string; unit_of_measure: string; quantity_on_hand: number | string; quantity_reserved: number | string; quantity_available: number | string; count_id: string; opened_at: string };
 type Entry = { id: string; book_sequence: number; canonical_product_id: string; product_code: string; product_name: string; unit_of_measure: string; movement_kind: 'opening' | 'receipt' | 'delivery' | 'adjustment' | 'other'; posting_state: 'posted' | 'pending_stock_reconciliation'; physical_quantity: number | string; quantity_delta: number | string; balance_after: number | string | null; ledger_balance: number | string; count_id: string | null; reference_doc: string | null; reason: string | null; created_at: string };
 type Data = { warehouse: { name: string; code: string }; entries: Entry[]; pilotStock: Stock[]; approvedCounts: Count[]; openingCandidates: Count[]; canPost: boolean; pilotCount: number; pilotLimit: number; page: number; hasMore: boolean };
@@ -28,6 +28,15 @@ export default function BodegaMovementBookPage() {
   const { data, error, isLoading, mutate } = useSWR(`/api/bodega/movement-book?page=${page}`, fetcher, { revalidateOnFocus: false });
   const [action, setAction] = useState<'opening' | 'receipt' | 'adjustment'>('opening');
   const [countId, setCountId] = useState('');
+  const [initialCountId, setInitialCountId] = useState<string|null>(null);
+  useEffect(() => {
+    setInitialCountId(new URLSearchParams(window.location.search).get('countId'));
+  }, []);
+  useEffect(() => {
+    if (!data || !initialCountId) return;
+    if (data.openingCandidates.some(count => count.id === initialCountId)) setCountId(initialCountId);
+    setInitialCountId(null);
+  }, [data, initialCountId]);
   const [productId, setProductId] = useState('');
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
@@ -48,6 +57,7 @@ export default function BodegaMovementBookPage() {
     setRequestId(currentRequest);
     const payload: Record<string, unknown> = { action, requestId: currentRequest, reason: reason.trim() };
     if (action === 'opening' || action === 'adjustment') payload.countId = countId;
+    if (action === 'opening' && selectedCount?.directOpening) payload.confirmOwnOpening = true;
     if (action === 'receipt') Object.assign(payload, { canonicalProductId: productId, quantity: amount.trim().replace(',', '.'), reference: reference.trim() });
     try {
       const response = await fetch('/api/bodega/movement-book', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -70,23 +80,23 @@ export default function BodegaMovementBookPage() {
 
     <section className="rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Piloto de materiales</h2><p className="text-sm text-muted-foreground">Meta: seleccionar y contar 10–15 materiales reales. {data ? `${data.pilotCount} de ${data.pilotLimit} con apertura MOTIL` : 'Cargando piloto…'}</p></div><Badge variant="outline">Laudus no modifica estos saldos</Badge></div>
-      {data?.pilotStock.length ? <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{data.pilotStock.map((stock) => <article className="rounded-md border p-3" key={stock.stock_id}><p className="font-medium">{stock.product_name}</p><p className="text-xs text-muted-foreground">{stock.product_code} · {stock.unit_of_measure}</p><p className="mt-2 text-sm">Disponible <strong>{quantity(stock.quantity_available)}</strong> · Físico {quantity(stock.quantity_on_hand)} · Reservado {quantity(stock.quantity_reserved)}</p></article>)}</div> : <p className="mt-4 rounded-md bg-muted/30 p-3 text-sm text-muted-foreground">Aún no hay aperturas publicadas. El piloto comienza al aprobar un conteo físico con una segunda persona.</p>}
+      {data?.pilotStock.length ? <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{data.pilotStock.map((stock) => <article className="rounded-md border p-3" key={stock.stock_id}><p className="font-medium">{stock.product_name}</p><p className="text-xs text-muted-foreground">{stock.product_code} · {stock.unit_of_measure}</p><p className="mt-2 text-sm">Disponible <strong>{quantity(stock.quantity_available)}</strong> · Físico {quantity(stock.quantity_on_hand)} · Reservado {quantity(stock.quantity_reserved)}</p></article>)}</div> : <p className="mt-4 rounded-md bg-muted/30 p-3 text-sm text-muted-foreground">Aún no hay aperturas publicadas. El piloto comienza al publicar la apertura desde un conteo físico confirmado.</p>}
     </section>
 
     <section className="rounded-lg border p-4">
-      <h2 className="font-semibold">Registrar movimiento</h2><p className="mt-1 text-sm text-muted-foreground">Cada operación se valida y guarda en una sola transacción. Los ajustes requieren un nuevo conteo aprobado.</p>
+      <h2 className="font-semibold">Registrar movimiento</h2><p className="mt-1 text-sm text-muted-foreground">Cada operación se valida y guarda en una sola transacción. Los ajustes requieren un nuevo conteo aprobado por otra persona.</p>
       {data && !data.canPost ? <div className="mt-3 rounded-md border p-3 text-sm text-muted-foreground">Tienes acceso de consulta. Para registrar movimientos necesitas una asignación vigente de Bodega Central.</div> : null}
       {message ? <p role="status" className="mt-3 rounded-md border p-3 text-sm">{message}</p> : null}
       {errorMessage ? <p role="alert" className="mt-3 flex gap-2 rounded-md border p-3 text-sm text-destructive"><AlertTriangle className="h-4 w-4 shrink-0" />{errorMessage}</p> : null}
       {data?.canPost ? <form className="mt-4 space-y-4" onSubmit={submit}>
         <div className="grid gap-3 md:grid-cols-3">
           <div className="space-y-1"><Label htmlFor="movement-action">Tipo de movimiento</Label><select id="movement-action" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={action} onChange={(event) => { setAction(event.target.value as typeof action); setCountId(''); setProductId(''); setRequestId(''); }}><option value="opening">Apertura de saldo</option><option value="receipt">Recepción</option><option value="adjustment">Ajuste desde un conteo</option></select></div>
-          {action === 'receipt' ? <div className="space-y-1"><Label htmlFor="receipt-product">Material del piloto</Label><select id="receipt-product" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={productId} onChange={(event) => { setProductId(event.target.value); setRequestId(''); }} required><option value="">Selecciona un material</option>{data.pilotStock.map((stock) => <option key={stock.canonical_product_id} value={stock.canonical_product_id}>{stock.product_code} · {stock.product_name}</option>)}</select></div> : <div className="space-y-1"><Label htmlFor="movement-count">{action === 'opening' ? 'Conteo aprobado sin apertura' : 'Nuevo conteo aprobado del piloto'}</Label><select id="movement-count" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={countId} onChange={(event) => { setCountId(event.target.value); setRequestId(''); }} required><option value="">Selecciona un conteo</option>{options.map((count) => <option key={count.id} value={count.id}>{count.product_code} · {count.product_name} · {quantity(count.counted_quantity)} {count.unit_of_measure} · {date(count.counted_at)}</option>)}</select></div>}
+          {action === 'receipt' ? <div className="space-y-1"><Label htmlFor="receipt-product">Material del piloto</Label><select id="receipt-product" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={productId} onChange={(event) => { setProductId(event.target.value); setRequestId(''); }} required><option value="">Selecciona un material</option>{data.pilotStock.map((stock) => <option key={stock.canonical_product_id} value={stock.canonical_product_id}>{stock.product_code} · {stock.product_name}</option>)}</select></div> : <div className="space-y-1"><Label htmlFor="movement-count">{action === 'opening' ? 'Conteo físico sin apertura' : 'Nuevo conteo aprobado del piloto'}</Label><select id="movement-count" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={countId} onChange={(event) => { setCountId(event.target.value); setRequestId(''); }} required><option value="">Selecciona un conteo</option>{options.map((count) => <option key={count.id} value={count.id}>{count.product_code} · {count.product_name} · {quantity(count.counted_quantity)} {count.unit_of_measure} · {date(count.counted_at)}{count.directOpening ? ' · Confirmación directa' : ''}</option>)}</select></div>}
           {action === 'receipt' ? <div className="space-y-1"><Label htmlFor="movement-quantity">Cantidad recibida</Label><Input id="movement-quantity" inputMode="decimal" placeholder="Ej.: 12 o 12,5" value={amount} onChange={(event) => { setAmount(event.target.value); setRequestId(''); }} required /></div> : <div className="space-y-1"><Label htmlFor="movement-note">Motivo / observación</Label><Input id="movement-note" maxLength={500} value={reason} onChange={(event) => { setReason(event.target.value); setRequestId(''); }} placeholder={action === 'adjustment' ? 'Explica la diferencia del conteo' : 'Referencia de la operación'} required={action === 'adjustment'} /></div>}
         </div>
         {action === 'receipt' ? <div className="grid gap-3 md:grid-cols-2"><div className="space-y-1"><Label htmlFor="movement-reference">Documento o referencia</Label><Input id="movement-reference" maxLength={120} value={reference} onChange={(event) => { setReference(event.target.value); setRequestId(''); }} placeholder="Guía, recepción o documento" required /></div><div className="space-y-1"><Label htmlFor="receipt-reason">Observación</Label><Input id="receipt-reason" maxLength={500} value={reason} onChange={(event) => { setReason(event.target.value); setRequestId(''); }} placeholder="Condición o detalle recibido" required /></div></div> : null}
-        {selectedCount ? <p className="rounded-md bg-muted/30 p-3 text-sm">Conteo observado: <strong>{quantity(selectedCount.counted_quantity)} {selectedCount.unit_of_measure}</strong>. {action === 'opening' ? 'Este será el saldo inicial de MOTIL.' : 'El saldo se ajustará exactamente a la cantidad contada; no se redondea.'}</p> : null}
-        <Button type="submit" disabled={saving || (action === 'opening' && !!data && data.pilotCount >= data.pilotLimit)}>{saving ? 'Registrando…' : action === 'opening' ? 'Publicar apertura aprobada' : action === 'receipt' ? 'Registrar recepción' : 'Aplicar ajuste verificado'}</Button>
+        {selectedCount ? <p className="rounded-md bg-muted/30 p-3 text-sm">Conteo observado: <strong>{quantity(selectedCount.counted_quantity)} {selectedCount.unit_of_measure}</strong>. {action === 'opening' ? (selectedCount.directOpening ? 'Al publicar, confirmarás tu conteo y registrarás el saldo inicial de MOTIL.' : 'Este será el saldo inicial de MOTIL.') : 'El saldo se ajustará exactamente a la cantidad contada; no se redondea.'}</p> : null}
+        <Button type="submit" disabled={saving || (action === 'opening' && !!data && data.pilotCount >= data.pilotLimit)}>{saving ? 'Registrando…' : action === 'opening' ? (selectedCount?.directOpening ? 'Confirmar conteo y publicar apertura' : 'Publicar apertura aprobada') : action === 'receipt' ? 'Registrar recepción' : 'Aplicar ajuste verificado'}</Button>
       </form> : null}
     </section>
 

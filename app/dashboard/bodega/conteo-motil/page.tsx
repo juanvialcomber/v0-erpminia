@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {materialCaseHref} from '@/lib/bodega/material-review-workspace.mjs';
 
 type Product = {
   canonical_product_id: string;
@@ -70,12 +71,20 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('es-CL', {
 
 const statusLabel = (decision: Count['decision']) => decision === 'approved_for_opening'
   ? 'Aprobado para apertura'
-  : decision === 'recount_required' ? 'Requiere reconteo' : 'Pendiente de segunda revisión';
+  : decision === 'recount_required' ? 'Requiere reconteo' : 'Conteo registrado · sin confirmación de apertura';
 
 export default function ConteoMotilPage() {
   const [targetProductId,setTargetProductId] = useState<string|null>(null);
+  const [returnHref,setReturnHref] = useState<string|null>(null);
   const [routeReady,setRouteReady] = useState(false);
-  useEffect(()=>{setTargetProductId(new URLSearchParams(window.location.search).get('productId'));setRouteReady(true)},[]);
+  useEffect(()=>{
+    const params=new URLSearchParams(window.location.search);
+    const product=params.get('productId');
+    setTargetProductId(product);
+    if(params.getAll('reviewId').length===1&&params.getAll('productId').length===1)
+      setReturnHref(materialCaseHref(params.get('reviewId'),product));
+    setRouteReady(true);
+  },[]);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -92,6 +101,7 @@ export default function ConteoMotilPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [savedCountId, setSavedCountId] = useState<string|null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
 
@@ -129,6 +139,7 @@ export default function ConteoMotilPage() {
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || 'No fue posible guardar el cambio.');
       setMessage('Registro guardado. No se modificó el stock disponible.');
+      setSavedCountId(typeof result?.countId === 'string' && /^[a-f0-9-]{36}$/i.test(result.countId) ? result.countId : null);
       setActiveProduct(null);
       setRequestId('');
       setEvidencePhoto(null);
@@ -220,11 +231,11 @@ export default function ConteoMotilPage() {
         </Button>
       </div>
 
-      {targetProductId?<div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"><p className="text-sm font-medium">Conteo del material seleccionado en conciliación</p><Button asChild variant="outline" size="sm"><Link href="/dashboard/bodega/conciliar">Volver a conciliación</Link></Button></div>:null}
+      {targetProductId?<div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"><p className="text-sm font-medium">Conteo del material seleccionado en conciliación</p><Button asChild variant="outline" size="sm"><Link href={returnHref??"/dashboard/bodega/conciliar"}>{returnHref?"Volver a este caso":"Volver a conciliación"}</Link></Button></div>:null}
       <p className="text-sm text-muted-foreground">La cantidad de Laudus sirve como referencia para localizar y comparar el material; solo el conteo físico confirmado puede convertirse en saldo inicial MOTIL.</p>
-      <details className="rounded-md border"><summary className="cursor-pointer px-3 py-2 text-sm">Cómo se valida el conteo</summary><p className="border-t p-3 text-xs text-muted-foreground">Cada conteo conserva la cantidad observada, su referencia, una foto privada opcional y la revisión de una segunda persona. Laudus no se copia al saldo de MOTIL y la aprobación no activa stock automáticamente.</p></details>
+      <details className="rounded-md border"><summary className="cursor-pointer px-3 py-2 text-sm">Cómo se valida el conteo</summary><p className="border-t p-3 text-xs text-muted-foreground">Cada conteo conserva la cantidad observada, su referencia, una foto privada opcional y su historial de revisión o confirmación. La apertura se publica por separado en el libro de movimientos. Los ajustes requieren la revisión de otra persona. Laudus no se copia al saldo de MOTIL.</p></details>
 
-      {message ? <div role="status" className="rounded-md border p-3 text-sm">{message}</div> : null}
+      {message ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">{message}{savedCountId&&<Link href={`/dashboard/bodega/movimientos?countId=${encodeURIComponent(savedCountId)}`} className="font-medium text-primary underline">Ir a apertura de saldo</Link>}{returnHref&&<Link href={returnHref} className="font-medium text-primary underline">Volver al caso de conciliación</Link>}</div> : null}
       {errorMessage ? <div role="alert" className="flex items-start gap-2 rounded-md border p-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{errorMessage}</div> : null}
       {error ? <div role="alert" className="rounded-md border p-4 text-sm text-destructive">{error.message}</div> : null}
 
@@ -312,7 +323,7 @@ export default function ConteoMotilPage() {
                 <p className="font-medium">{count.product_name}</p>
                 <p className="text-xs text-muted-foreground">{count.product_code} · {count.unit_of_measure} · {formatDate(count.counted_at)}</p>
               </div>
-              <Badge variant={count.decision === 'approved_for_opening' ? 'secondary' : 'outline'}>{statusLabel(count.decision)}</Badge>
+              <Badge variant={count.decision === 'approved_for_opening' ? 'secondary' : 'outline'}>{count.decision === 'approved_for_opening' && count.reviewed_by === count.counted_by ? 'Apertura confirmada por jefatura' : statusLabel(count.decision)}</Badge>
             </div>
             <p className="text-lg font-semibold tabular-nums">{Number(count.counted_quantity).toLocaleString('es-CL', { maximumFractionDigits: 6 })} {count.unit_of_measure}</p>
             {count.note ? <p className="text-sm text-muted-foreground">Observación: {count.note}</p> : null}

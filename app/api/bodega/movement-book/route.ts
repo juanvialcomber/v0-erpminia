@@ -73,12 +73,39 @@ export async function GET(request: NextRequest) {
     if (countsError) throw countsError;
     const openedCountIds = new Set((openings || []).map((row: any) => row.count_id));
     const approvedCounts = counts || [];
+    let ownOpeningCandidates: typeof approvedCounts = [];
+    if (canWrite) {
+      const capability = await context.supabase.rpc('motil_bodega_can_confirm_own_opening_v1', {
+        p_organization_id: context.organizationId, p_warehouse_id: warehouse.id, p_actor_profile_id: context.userId,
+      });
+      // Deploy safely before the migration: keep the existing independent path.
+      if (capability.error && !['PGRST202','42883'].includes(capability.error.code)) throw capability.error;
+      if (capability.data === true) {
+        const { data: observed, error: observedError } = await context.supabase.from('bodega_motil_stock_count_queue_v1')
+          .select('id,canonical_product_id,product_code,product_name,unit_of_measure,counted_quantity,counted_by,counted_at,reviewed_by,reviewed_at,decision')
+          .eq('organization_id', context.organizationId).eq('warehouse_id', warehouse.id)
+          .order('counted_at', { ascending: false }).order('id', { ascending: false }).range(0, 99);
+        if (observedError) throw observedError;
+        const startedProducts = new Set((pilotStock || []).map(row => row.canonical_product_id));
+        const seen = new Set<string>();
+        ownOpeningCandidates = (observed || []).filter(row => {
+          if (seen.has(row.canonical_product_id)) return false;
+          seen.add(row.canonical_product_id);
+          return row.decision === null && row.counted_by === context.userId
+            && !startedProducts.has(row.canonical_product_id);
+        });
+      }
+    }
+
     return NextResponse.json({
       warehouse,
       entries: (entries || []).slice(0, pageSize),
       pilotStock: pilotStock || [],
-      approvedCounts,
-      openingCandidates: approvedCounts.filter((count: any) => !openedCountIds.has(count.id)),
+      approvedCounts: approvedCounts.filter(count => count.counted_by !== count.reviewed_by),
+      openingCandidates: [
+        ...ownOpeningCandidates.map(count => ({ ...count, directOpening: true })),
+        ...approvedCounts.filter(count => count.counted_by !== count.reviewed_by && !openedCountIds.has(count.id)),
+      ],
       canPost,
       page,
       hasMore: (entries || []).length > pageSize,
@@ -111,7 +138,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Indica un movimiento válido y su identificador de solicitud.' }, { status: 400 });
   }
   if ((action === 'opening' || action === 'adjustment') && !UUID.test(String(body.countId || ''))) {
-    return NextResponse.json({ error: 'Selecciona un conteo aprobado por una segunda persona.' }, { status: 400 });
+    return NextResponse.json({ error: 'Selecciona un conteo físico válido.' }, { status: 400 });
   }
   if (action === 'receipt' && (!UUID.test(String(body.canonicalProductId || ''))
     || !QUANTITY.test(String(body.quantity ?? '').trim().replace(',', '.')))) {

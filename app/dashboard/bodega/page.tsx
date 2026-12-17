@@ -144,7 +144,7 @@ function DetailedBodegaPage() {
       description="Bodega está preparada para recibir stock y movimientos externos sin reemplazar saldos automáticamente. Cualquier diferencia entre fuentes quedará en conciliación."
       items={[
         { label: 'Productos', ready: true, detail: 'Catálogo canónico disponible.' },
-        { label: 'Apertura física MOTIL', ready: false, detail: 'Pendiente de conteo y segunda revisión en Bodega Central (002).' },
+        { label: 'Apertura física MOTIL', ready: false, detail: 'Pendiente de conteo físico y publicación de apertura en Bodega Central (002).' },
         { label: 'Conciliación', ready: true, detail: 'Conflictos se muestran antes de corregir.' },
         { label: 'Laudus · contraste', ready: false, detail: 'Se conserva para conciliación; no es fuente de disponibilidad.' },
       ]}
