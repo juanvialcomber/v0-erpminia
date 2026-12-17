@@ -69,6 +69,8 @@ function buildCase(stock, { historical = false, accessOrganizationId = ORG } = {
     '@/lib/api/organization-context': { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: 'operator-1', supabase }) },
     '@/lib/api/module-access': { MODULE_KEYS: { BODEGA_INVENTARIO: 'bodega_inventario' }, requireModuleAccess: async () => ({ authorized: true, organizationId: accessOrganizationId, user: { id: 'operator-1' } }) },
   };
+  modules['@/lib/bodega/replenishment-evidence'] = { readReplenishmentEvidence: async () => new Map() };
+  modules['@/lib/production/engineering-plan-period.mjs'] = { currentChileDate: () => '2026-12-17' };
   modules['@/lib/maintenance/historical-laudus-consumption.mjs'] = { isHistoricalLaudusConsumption };
   runInNewContext(output.outputText, {
     module, exports: module.exports,

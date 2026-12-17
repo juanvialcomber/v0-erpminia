@@ -3,6 +3,8 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { readReplenishmentEvidence } from '@/lib/bodega/replenishment-evidence';
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { isHistoricalLaudusConsumption } from '@/lib/maintenance/historical-laudus-consumption.mjs';
 
 type RequirementRow = {
@@ -188,9 +190,19 @@ export async function GET(request: NextRequest) {
       }];
     });
 
+    const replenishment = await readReplenishmentEvidence(context, rows.map(row => ({
+      id: row.requirementId,
+      workOrderId: row.workOrderId,
+      productId: row.productId,
+      orderStatus: row.workOrderStatus,
+      status: row.requirementStatus,
+      shortage: row.historicalShortage,
+    })));
+
     return NextResponse.json({
       sourceAuthority: authorityResult.data || null,
-      rows,
+      rows: rows.map(row => ({ ...row, replenishment: replenishment.get(row.requirementId) ?? null })),
+      reportingDay: currentChileDate(),
       rowCount: rows.length,
       coverage: {
         total: requirementsResult.count ?? null, loaded: requirements.length,
@@ -200,7 +212,7 @@ export async function GET(request: NextRequest) {
       readOnly: true,
       installationQuantityMeaning: 'Cantidad declarada instalada por supervisión. No representa retiro, vale ni descuento de inventario. El consumo histórico considerado en Laudus no genera una nueva obligación ni acredita un movimiento individual.',
       stockQuantityMeaning: 'Saldo observado exclusivamente en Laudus Bodega Central (002); no representa una reserva ni disponibilidad para retirar.',
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     // Report the PostgREST error code in server logs, never in the user-facing
     // response. Keep canonical data and inventory untouched on read failure.
