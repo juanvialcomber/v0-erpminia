@@ -34,11 +34,15 @@ test('area metric reader does not query restricted sources and isolates a failed
   const code=readFileSync(new URL('../lib/gerencia/operational-review-evidence.ts',import.meta.url),'utf8')
   const compiled=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
   const module={exports:{}},calls=[]
+  const shared={exports:{}}
+  const sharedCode=ts.transpileModule(readFileSync(new URL('../lib/gerencia/exception-source-query.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  runInNewContext(sharedCode,{module:shared,exports:shared.exports,require(name){if(name==='server-only')return {};throw Error(name)}})
   const keys=Object.fromEntries(['MANT_GERENCIAL','BODEGA_INVENTARIO','HSE_CAPACITACIONES','LEGAL_MODULO'].map(k=>[k,k]))
   runInNewContext(compiled,{module,exports:module.exports,require(name){
     if(name==='server-only')return {}
     if(name==='@/lib/api/module-access')return {MODULE_KEYS:keys,isAdminRole:role=>role==='admin'}
     if(name==='./gantt-live-evidence.mjs')return {canReadGanttEvidence}
+    if(name==='./exception-source-query')return shared.exports
     if(name==='./operational-review-evidence.mjs')return {readEvidenceMetrics}
     throw Error(name)
   }})

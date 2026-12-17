@@ -2,7 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {getUserModuleAccess,isAdminRole} from '@/lib/api/module-access';
 import {readOperationalReviewEvidence} from '@/lib/gerencia/operational-review-evidence';
-import {detectOperationalExceptions,exceptionReference,exceptionRules} from '@/lib/gerencia/operational-exceptions.mjs';
+import {detectOperationalExceptions,exceptionReference,exceptionRules,exceptionRuleForReference} from '@/lib/gerencia/operational-exceptions.mjs';
 import {canAccessException} from '@/lib/gerencia/exception-access';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
 import {isCalendarDate} from '@/lib/production/stock-reconciliation.mjs';
@@ -15,12 +15,15 @@ export async function GET(request:NextRequest){
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
   if(ctx.role!=='admin'&&ctx.role!=='superadmin')return response({error:'Sólo administración puede asignar compromisos.'},403);
-  const [roster,items]=await Promise.all([
+  const [roster,items,schedule]=await Promise.all([
     ctx.supabase.from('profiles').select('id,full_name,role,cargos!profiles_cargo_id_fkey(role_matrix!role_matrix_cargo_id_fkey(module_key,access_level))',{count:'exact'}).eq('organization_id',ctx.organizationId).eq('status','active').order('full_name').order('id').limit(500),
-    ctx.supabase.from('motil_operational_commitments').select('id,title,assignee_profile_id,source_reference,due_date,status,resolution_note',{count:'exact'}).eq('organization_id',ctx.organizationId).like('source_reference','gantt-review:%').order('created_at',{ascending:false}).order('id').limit(100),
+    ctx.supabase.from('motil_operational_commitments').select('id,title,assignee_profile_id,source_reference,due_date,status,resolution_note,updated_at',{count:'exact'}).eq('organization_id',ctx.organizationId).like('source_reference','gantt-review:%').order('created_at',{ascending:false}).order('id').limit(100),
+    ctx.supabase.from('motil_gantt_assignment_history').select('id',{head:true,count:'exact'}).eq('organization_id',ctx.organizationId).limit(1),
   ]);
   if(roster.error||items.error||roster.count!==roster.data?.length)return response({error:'No se pudo verificar la lista de responsables y compromisos.'},503);
-  return response({assignees:(roster.data??[]).map(p=>{const cargo=Array.isArray(p.cargos)?p.cargos[0]:p.cargos;return {id:p.id,full_name:p.full_name,codes:exceptionRules.filter(rule=>isAdminRole(p.role)||(rule[1]==='rrhh'?p.role==='manager':cargo?.role_matrix?.some(row=>row.module_key===rule[4]&&row.access_level==='ED'))).map(rule=>rule[0])}}),items:items.data??[],total:items.count??0});
+  const history=!schedule.error&&items.data?.length?await ctx.supabase.from('motil_gantt_assignment_history').select('id,commitment_id,previous_assignee,new_assignee,previous_due_date,new_due_date,reason,created_at',{count:'exact'}).eq('organization_id',ctx.organizationId).in('commitment_id',items.data.map(item=>item.id)).order('id',{ascending:false}).limit(1000):{data:[],count:0,error:null};
+  const historyComplete=!schedule.error&&!history.error&&history.count===history.data?.length;
+  return response({assignees:(roster.data??[]).map(p=>{const cargo=Array.isArray(p.cargos)?p.cargos[0]:p.cargos;return {id:p.id,full_name:p.full_name,codes:exceptionRules.filter(rule=>isAdminRole(p.role)||(rule[1]==='rrhh'?p.role==='manager':cargo?.role_matrix?.some(row=>row.module_key===rule[4]&&row.access_level==='ED'))).map(rule=>rule[0])}}),items:items.data??[],total:items.count??0,scheduleAvailable:historyComplete,history:historyComplete?history.data:[]});
 }
 
 export async function POST(request:NextRequest){
@@ -49,4 +52,22 @@ export async function POST(request:NextRequest){
   if(result.error?.code==='23505')return response({error:'Este responsable ya tiene un compromiso para este indicador y jornada.'},409);
   if(result.error)return response({error:'No se pudo registrar el compromiso.'},503);
   return response({id:result.data.id},201);
+}
+
+export async function PATCH(request:NextRequest){
+ const ctx=await getOrganizationContext(request);if(!ctx.ok)return ctx.response;
+ if(ctx.role!=='admin'&&ctx.role!=='superadmin')return response({error:'Sólo administración puede modificar compromisos.'},403);
+ const {id,assigneeId,dueDate,reason,updatedAt}=await request.json().catch(()=>({}))??{};
+ if(typeof id!=='string'||!uuid.test(id)||typeof assigneeId!=='string'||!uuid.test(assigneeId)||typeof dueDate!=='string'||!isCalendarDate(dueDate)||dueDate<currentChileDate()||typeof reason!=='string'||reason.trim().length<10||reason.trim().length>1000||typeof updatedAt!=='string'||!Number.isFinite(Date.parse(updatedAt)))return response({error:'Indica responsable, fecha vigente y motivo del cambio.'},422);
+ const task=await ctx.supabase.from('motil_operational_commitments').select('id,source_reference,status,updated_at').eq('organization_id',ctx.organizationId).eq('id',id).maybeSingle();
+ if(task.error)return response({error:'No se pudo validar el compromiso.'},503);
+ if(!task.data||!exceptionRuleForReference(task.data.source_reference)||task.data.status==='done'||task.data.updated_at!==updatedAt)return response({error:'El compromiso cambió o está cerrado. Actualiza la consulta.'},409);
+ const person=await ctx.supabase.from('profiles').select('id,role').eq('organization_id',ctx.organizationId).eq('id',assigneeId).eq('status','active').maybeSingle();
+ if(person.error)return response({error:'No se pudo validar el responsable.'},503);
+ if(!person.data||!await canAccessException(person.data.id,person.data.role,task.data.source_reference,true))return response({error:'El responsable no tiene permiso vigente para gestionar el área.'},422);
+ const result=await ctx.supabase.rpc('motil_change_gantt_assignment',{p_org:ctx.organizationId,p_commitment:id,p_actor:ctx.userId,p_assignee:assigneeId,p_due:dueDate,p_reason:reason.trim(),p_expected_updated_at:updatedAt});
+ if(result.error?.code==='P0001'||result.error?.code==='23505')return response({error:'Cambio incompatible o compromiso modificado. Actualiza la consulta.'},409);
+ if(result.error?.code==='42501')return response({error:'No autorizado para modificar este compromiso.'},403);
+ if(result.error)return response({error:'No se pudo registrar el cambio.'},503);
+ return response({updated:true});
 }

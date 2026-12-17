@@ -85,6 +85,11 @@ export function GanttManagementPerformance(){
         {queue.length>queueLimit&&<button className={button} onClick={()=>setQueueLimit(n=>n+10)}>Mostrar más ({queue.length-queueLimit})</button>}
       </div>
       <div className="space-y-3 border-t p-4">
+        <h3 className="font-semibold">Carga por responsable</h3>
+        <p className="text-xs text-muted-foreground">Compromisos Gantt asignados, no horas trabajadas ni evaluación individual.</p>
+        {(data.workload??[]).length?<div className="divide-y rounded-md border">{data.workload.map(row=><article key={row.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_1fr_1fr_1fr_1fr] sm:items-center"><h4 className="break-words text-sm font-medium">{row.name}</h4><div className="grid grid-cols-2 gap-2 sm:contents">{[[row.active,'Activos'],[row.overdue,'Vencidos'],[row.dueToday,'Vencen hoy'],[row.blocked,'Bloqueados']].map(([n,label])=><div key={label}><p className="text-xs text-muted-foreground">{label}</p><p className="font-semibold tabular-nums">{n}</p></div>)}</div></article>)}</div>:<p className="text-sm text-muted-foreground">Sin responsables con compromisos registrados.</p>}
+      </div>
+      <div className="space-y-3 border-t p-4">
         <h3 className="font-semibold">Cumplimiento histórico por módulo</h3>
         <div className="flex flex-wrap items-end justify-between gap-3"><label className="grid min-w-0 gap-1 text-xs font-medium">Semana de vencimiento<select className={field} value={weekIndex} onChange={e=>setWeekIndex(Number(e.target.value))}>{data.weeks.map((w,i)=><option value={i} key={w.start}>{w.start} – {w.end}{i===0?' (en curso)':''}</option>)}</select></label><button className={button} onClick={exportWeek}>Exportar informe semanal CSV</button></div>
         {week&&<><p className="text-xs text-muted-foreground">Corte {week.cutoff} · {week.summary.due} compromisos exigibles en la semana. Cohortes según fecha límite; estado reconstruido desde el historial al corte.</p><ModuleGrid rows={week.modules} verified={data.verificationAvailable}/></>}
