@@ -1,3 +1,4 @@
+import {buildExecutiveRisk} from '@/lib/gerencia/gantt-executive-risk.mjs';
 import {buildRecurringExceptions} from '@/lib/gerencia/gantt-recurring-exceptions.mjs';
 import {buildPersistentEscalations} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
 import {NextRequest,NextResponse} from 'next/server';
@@ -59,9 +60,10 @@ export async function GET(request:NextRequest){
     const currentTasks=tasks.data.map(t=>({...t,assignee:names.get(t.assignee_profile_id)??'Responsable no disponible'}));
     const day=currentChileDate();
     const performance=buildManagementPerformance(currentTasks,events,receipts,day,ctx.userId,verificationAvailable,schedule);
-    return reply({...performance,
-      persistentEscalations:buildPersistentEscalations(currentTasks,events,performance.queue,day),
-      recurringExceptions:buildRecurringExceptions(currentTasks,day)});
+    const persistentEscalations=buildPersistentEscalations(currentTasks,events,performance.queue,day);
+    const recurringExceptions=buildRecurringExceptions(currentTasks,day);
+    return reply({...performance,persistentEscalations,recurringExceptions,
+      executiveRisk:buildExecutiveRisk(performance,persistentEscalations,recurringExceptions)});
   }catch{return reply({error:'No se pudo reconciliar el historial de compromisos. Actualiza e inténtalo nuevamente.'},503);}
 }
 export async function POST(request:NextRequest){

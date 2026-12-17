@@ -1,5 +1,7 @@
 'use client';
 
+import {GanttExecutiveRisk} from './gantt-executive-risk';
+import {executiveRiskTargets,type ExecutiveRisk} from '@/lib/gerencia/gantt-executive-risk.mjs';
 import {GanttRecurringExceptions} from './gantt-recurring-exceptions';
 import type {RecurrencePeriod} from '@/lib/gerencia/gantt-recurring-exceptions.mjs';
 import {GanttPersistentEscalation} from './gantt-persistent-escalation';
@@ -18,7 +20,7 @@ const level={critical:'Crítico',management:'Gerencia',followup:'Seguimiento'};
 const tone={critical:'border-red-500/40 text-red-700 dark:text-red-300',management:'border-amber-500/40 text-amber-700 dark:text-amber-300',followup:'text-muted-foreground'};
 const area:Record<string,string>={mantenimiento:'Mantenimiento',bodega:'Bodega',rrhh:'RRHH',hse:'HSE',legal:'Legal'};
 
-type PerformanceResponse=ManagementPerformance&{persistentEscalations?:PersistentEscalation[];recurringExceptions?:RecurrencePeriod[]};
+type PerformanceResponse=ManagementPerformance&{persistentEscalations?:PersistentEscalation[];recurringExceptions?:RecurrencePeriod[];executiveRisk?:ExecutiveRisk};
 
 async function load(url:string):Promise<PerformanceResponse|null>{
   const response=await fetch(url,{credentials:'include',cache:'no-store'});
@@ -83,21 +85,22 @@ export function GanttManagementPerformance(){
     {isLoading&&!data&&<p role="status" className="p-4 text-sm text-muted-foreground">Cargando historial…</p>}
     {error&&<p role="alert" className="p-4 text-sm text-destructive">{error.message} No se muestran indicadores incompletos.</p>}
     {data&&!error&&<>
+      {data.executiveRisk&&<GanttExecutiveRisk overview={data.executiveRisk}/>}
       <div className="grid grid-cols-2 gap-3 p-4 lg:grid-cols-4">
         {[['Cumplimiento en plazo',data.summary.rate===null?'N/D':data.summary.rate+'%',data.summary.onTime+' de '+data.summary.due+' exigibles'],['Compromisos vencidos',data.summary.overdue,data.queue.filter(c=>c.level==='critical').length+' críticos'],['Terminados',data.summary.completed,'Resultado informado'],['Cierres verificados',data.verificationAvailable?data.summary.verified:'N/D','Revisión independiente'],['Cobertura documental',data.documentCoverage?.rate==null?'N/D':data.documentCoverage.rate+'%',data.documentCoverage?data.documentCoverage.checked+' de '+data.documentCoverage.eligible+' cierres con selector disponible':'Verificación no disponible']].map(([title,value,detail])=><div key={title} className="min-w-0 rounded-md border p-3"><p className="text-xs text-muted-foreground">{title}</p><p className="my-1 text-2xl font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{detail}</p></div>)}
       </div>
       <p className="px-4 pb-4 text-xs text-muted-foreground">Los indicadores miden compromisos de la carta Gantt, no cumplimiento operacional completo ni avance aprobado. Las fechas límite de hoy aún no son exigibles. La cobertura documental sólo cuenta archivos comprobados al verificar; no incluye referencias manuales ni documentos anteriores sin comprobación.</p>
-      {Array.isArray(data.correctivePriority)&&<GanttCorrectivePriority items={data.correctivePriority}/>}
-      {Array.isArray(data.riskQueue)&&<GanttEarlyWarning items={data.riskQueue}/>}
-      <div className="space-y-3 border-t p-4">
+      {Array.isArray(data.correctivePriority)&&<div id={executiveRiskTargets.today} className="scroll-mt-24" tabIndex={-1}><GanttCorrectivePriority items={data.correctivePriority}/></div>}
+      {Array.isArray(data.riskQueue)&&<div id={executiveRiskTargets.upcoming} className="scroll-mt-24" tabIndex={-1}><GanttEarlyWarning items={data.riskQueue}/></div>}
+      <div id={executiveRiskTargets.overdue} className="scroll-mt-24 space-y-3 border-t p-4" tabIndex={-1}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Escalamiento por vencimiento</h3><a className="text-sm text-primary underline underline-offset-4" href="/dashboard/acciones">Gestionar acciones</a></div>
         <p className="text-xs text-muted-foreground">Crítico: 7+ días o prioridad urgente. Gerencia: 3+ días o prioridad alta. Seguimiento: demás vencidos. La cola no envía avisos externos.</p>
         <div className="flex flex-wrap gap-2">{[['all','Todos'],['critical','Crítico'],['management','Gerencia'],['followup','Seguimiento']].map(([key,label])=><button key={key} className={button+' aria-pressed:bg-primary aria-pressed:text-primary-foreground'} aria-pressed={queueScope===key} onClick={()=>{setQueueScope(key);setQueueLimit(10);}}>{label}</button>)}</div>
         {queue.length?<div className="divide-y rounded-md border">{queue.slice(0,queueLimit).map(item=><article key={item.id} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto]"><div><h4 className="break-words text-sm font-medium">{item.title}</h4><p className="mt-1 break-words text-xs text-muted-foreground">{item.assignee} · {status[item.status]??item.status} · Vence {item.dueDate}</p></div><div className="flex flex-wrap items-center gap-2 sm:justify-end"><span className={'rounded border px-2 py-1 text-xs '+tone[item.level]}>{level[item.level]}</span><span className="text-sm font-semibold tabular-nums">{item.days} d</span></div></article>)}</div>:<p className="text-sm text-muted-foreground">Sin compromisos vencidos en esta selección.</p>}
         {queue.length>queueLimit&&<button className={button} onClick={()=>setQueueLimit(n=>n+10)}>Mostrar más ({queue.length-queueLimit})</button>}
       </div>
-      {Array.isArray(data.persistentEscalations)&&<GanttPersistentEscalation items={data.persistentEscalations}/>}
-      {Array.isArray(data.recurringExceptions)&&<GanttRecurringExceptions periods={data.recurringExceptions}/>}
+      {Array.isArray(data.persistentEscalations)&&<div id={executiveRiskTargets.persistent} className="scroll-mt-24" tabIndex={-1}><GanttPersistentEscalation items={data.persistentEscalations}/></div>}
+      {Array.isArray(data.recurringExceptions)&&<div id={executiveRiskTargets.recurring} className="scroll-mt-24" tabIndex={-1}><GanttRecurringExceptions periods={data.recurringExceptions}/></div>}
       <div className="space-y-3 border-t p-4">
         <h3 className="font-semibold">Carga por responsable</h3>
         <p className="text-xs text-muted-foreground">Compromisos Gantt asignados, no horas trabajadas ni evaluación individual.</p>
