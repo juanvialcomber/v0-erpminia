@@ -1,0 +1,614 @@
+[
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      },
+      "2026-12-01"
+    ],
+    "select": [
+      "dates"
+    ],
+    "expected": [
+      "2026-12-01"
+    ]
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      },
+      "2026-12-01"
+    ],
+    "select": [
+      "balance",
+      "transport"
+    ],
+    "expected": 25
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      },
+      "2026-12-01"
+    ],
+    "select": [
+      "balance",
+      "consumption"
+    ],
+    "expected": 20
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      },
+      "2026-12-01"
+    ],
+    "select": [
+      "balance",
+      "closingReported"
+    ],
+    "expected": null
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      },
+      "2026-12-01"
+    ],
+    "select": [
+      "balance",
+      "status"
+    ],
+    "expected": "pending_evidence"
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      },
+      "2026-12-01"
+    ],
+    "select": [
+      "balance",
+      "independentReceiptVerified"
+    ],
+    "expected": false
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25,
+              "2026-12-02": -1
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        },
+        {
+          "source_row": 12,
+          "record_type": "stock_plant_balance_snapshot",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 100
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      }
+    ],
+    "select": [
+      "date"
+    ],
+    "expected": "2026-12-01"
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20,
+              "2026-12-02": 1
+            }
+          }
+        },
+        {
+          "source_row": 12,
+          "record_type": "stock_plant_balance_snapshot",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 100
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      }
+    ],
+    "select": [
+      "date"
+    ],
+    "expected": "2026-12-01"
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25,
+              "2026-12-02": 0
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20,
+              "2026-12-02": 1
+            }
+          }
+        },
+        {
+          "source_row": 12,
+          "record_type": "stock_plant_balance_snapshot",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 100
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      }
+    ],
+    "select": [
+      "balance",
+      "transport"
+    ],
+    "expected": 0
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25,
+              "2026-12-02": 0
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20,
+              "2026-12-02": 1
+            }
+          }
+        },
+        {
+          "source_row": 12,
+          "record_type": "stock_plant_balance_snapshot",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 100
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      }
+    ],
+    "select": [
+      "balance",
+      "invalidFlows"
+    ],
+    "expected": [
+      "consumption"
+    ]
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25,
+              "2026-12-02": -1
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20,
+              "2026-12-02": -2
+            }
+          }
+        },
+        {
+          "source_row": 12,
+          "record_type": "stock_plant_balance_snapshot",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 100
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      }
+    ],
+    "select": [
+      "balance",
+      "invalidFlows"
+    ],
+    "expected": [
+      "transport"
+    ]
+  },
+  {
+    "args": [
+      [
+        {
+          "source_row": 10,
+          "record_type": "stock_week_transport_total",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 25,
+              "2026-12-02": 0
+            }
+          }
+        },
+        {
+          "source_row": 11,
+          "record_type": "stock_week_consumption_plant",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": -20
+            }
+          }
+        },
+        {
+          "source_row": 12,
+          "record_type": "stock_plant_balance_snapshot",
+          "source_sheet": "Cierre",
+          "normalized_values": {
+            "unit": "t",
+            "cutoff": "2026-12-02",
+            "week_start": "2026-11-30",
+            "daily_actual_through_cutoff": {
+              "2026-12-01": 100
+            }
+          }
+        }
+      ],
+      {
+        "period_end": "2026-12-02",
+        "source_file": "fixture.xlsx",
+        "period_start": "2026-11-30",
+        "source_file_sha256": "fixture"
+      }
+    ],
+    "select": [
+      "balance",
+      "invalidFlows"
+    ],
+    "expected": []
+  }
+]
