@@ -2,6 +2,7 @@
 import {useState,useEffect,useRef,type FormEvent} from 'react';
 import useSWR,{mutate as refreshCache} from 'swr';
 import {GanttExceptionSourceRecords} from './gantt-exception-source-records';
+import {readGanttExceptionOrigin} from '@/lib/gerencia/gantt-exception-origin.mjs';
 import {detectOperationalExceptions,exceptionCsv,exceptionReference} from '@/lib/gerencia/operational-exceptions.mjs';
 import type {ReviewEvidence} from '@/lib/gerencia/operational-review-evidence';
 type Assignment={id:string;title:string;assignee_profile_id:string;source_reference:string;due_date:string|null;status:string;resolution_note:string|null;updated_at:string};
@@ -21,6 +22,7 @@ export function OperationalExceptions({areas,day,asOf,refreshing,onRefresh}:{are
   const exceptions=detectOperationalExceptions(areas);
   const [code,setCode]=useState('');
   const [sourceCode,setSourceCode]=useState('');
+  const [sourceAssignment,setSourceAssignment]=useState('');
   const [editing,setEditing]=useState<Assignment|null>(null);
   const [reason,setReason]=useState('');
   const assigneeInput=useRef<HTMLSelectElement>(null);
@@ -66,7 +68,7 @@ export function OperationalExceptions({areas,day,asOf,refreshing,onRefresh}:{are
         <div className="flex items-baseline justify-between gap-2"><h3 className="text-sm font-medium">{item.label}</h3><span className="text-2xl font-semibold tabular-nums">{format.format(item.value)}</span></div>
         <p className="text-xs text-muted-foreground">{item.note}</p>
         <div className="flex flex-wrap items-center justify-between gap-2"><a className="text-xs text-primary underline underline-offset-4" href={item.href}>Revisar módulo</a><button className={button} aria-expanded={sourceCode===item.code} onClick={()=>setSourceCode(sourceCode===item.code?'':item.code)}>{sourceCode===item.code?'Ocultar registros':'Ver registros'}</button>{data&&<button className={button} disabled={pending||refreshing} onClick={()=>{setEditing(null);setCode(item.code);setAssignee('');setDue(day??'');setMessage('');setFailure('');}}>Asignar acción</button>}</div>
-        {sourceCode===item.code&&<GanttExceptionSourceRecords key={item.code} code={item.code} expected={item.value}/>}
+        {sourceCode===item.code&&<GanttExceptionSourceRecords key={item.code+":"+day} code={item.code} recordedDay={day} expected={item.value}/>}
       </article>)}
       {!exceptions.length&&<p className="text-sm text-muted-foreground">{areas?'No se detectaron indicadores positivos con los datos consultados.':'Actualiza la evidencia para consultar excepciones.'}</p>}
     </div>
@@ -81,7 +83,14 @@ export function OperationalExceptions({areas,day,asOf,refreshing,onRefresh}:{are
         <div className="flex flex-wrap gap-2"><button className={button+' bg-primary text-primary-foreground'} disabled={pending||refreshing||!assignee||!due||(!!editing&&reason.trim().length<10)}>{pending?'Guardando…':editing?'Guardar cambio':'Registrar compromiso'}</button><button type="button" className={button} disabled={pending} onClick={()=>{setCode('');setEditing(null);}}>Cancelar</button></div>
       </form>}
       {message&&<p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}{failure&&<p role="alert" className="text-sm text-destructive">{failure}</p>}
-      <div className="grid gap-2">{data.items.map(item=><article key={item.id} className="min-w-0 rounded-md border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong className="break-words">{item.title}</strong><span className="rounded border px-2 py-0.5 text-xs">{statuses[item.status]??item.status}</span></div><p className="mt-1 text-xs text-muted-foreground">{names.get(item.assignee_profile_id)||'Responsable no disponible'} · Vence {item.due_date??'Sin fecha'}{item.status!=='done'&&item.due_date&&day&&item.due_date<day?' · Vencido':''}</p>{item.resolution_note&&<p className="mt-2 break-words text-xs">{item.resolution_note}</p>}{data.scheduleAvailable&&item.status!=='done'&&<button className={button+' mt-2'} disabled={pending} onClick={()=>{setCode('');setEditing(item);setAssignee(item.assignee_profile_id);setDue(item.due_date&&day&&item.due_date>=day?item.due_date:day??'');setReason('');setFailure('');setMessage('');}}>Cambiar responsable o fecha</button>}{data.history?.some(h=>h.commitment_id===item.id)&&<details className="mt-2 text-xs"><summary className="cursor-pointer">Historial de asignación</summary>{data.history.filter(h=>h.commitment_id===item.id).map(h=><p className="mt-2 break-words" key={h.id}>{names.get(h.previous_assignee)??'Responsable anterior no disponible'} → {names.get(h.new_assignee)??'Responsable no disponible'} · {h.previous_due_date??'Sin fecha'} → {h.new_due_date} · {h.reason}</p>)}</details>}</article>)}</div>
+      <div className="grid gap-2">{data.items.map(item=>{
+        const origin=readGanttExceptionOrigin(item.source_reference);
+        const showSource=sourceAssignment===item.id;
+        return <article key={item.id} className="min-w-0 rounded-md border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><strong className="break-words">{item.title}</strong><span className="rounded border px-2 py-0.5 text-xs">{statuses[item.status]??item.status}</span></div><p className="mt-1 text-xs text-muted-foreground">{names.get(item.assignee_profile_id)||'Responsable no disponible'} · Vence {item.due_date??'Sin fecha'}{item.status!=='done'&&item.due_date&&day&&item.due_date<day?' · Vencido':''}</p>{origin?<div className="mt-2 space-y-2 rounded bg-muted/25 p-2">
+          <p className="break-words text-xs"><span className="font-medium">Indicador de origen:</span> {origin.label} · Jornada <time dateTime={origin.day}>{origin.day}</time></p>
+          <button type="button" className={button} aria-expanded={showSource} onClick={()=>setSourceAssignment(showSource?'':item.id)}>{showSource?'Ocultar fuente actual':'Consultar fuente actual'}</button>
+          {showSource&&<GanttExceptionSourceRecords key={item.id} code={origin.code} recordedDay={origin.day}/>}
+        </div>:<p className="mt-2 text-xs text-muted-foreground">Origen Gantt no verificable para este compromiso.</p>}{item.resolution_note&&<p className="mt-2 break-words text-xs">{item.resolution_note}</p>}{data.scheduleAvailable&&item.status!=='done'&&<button className={button+' mt-2'} disabled={pending} onClick={()=>{setCode('');setEditing(item);setAssignee(item.assignee_profile_id);setDue(item.due_date&&day&&item.due_date>=day?item.due_date:day??'');setReason('');setFailure('');setMessage('');}}>Cambiar responsable o fecha</button>}{data.history?.some(h=>h.commitment_id===item.id)&&<details className="mt-2 text-xs"><summary className="cursor-pointer">Historial de asignación</summary>{data.history.filter(h=>h.commitment_id===item.id).map(h=><p className="mt-2 break-words" key={h.id}>{names.get(h.previous_assignee)??'Responsable anterior no disponible'} → {names.get(h.new_assignee)??'Responsable no disponible'} · {h.previous_due_date??'Sin fecha'} → {h.new_due_date} · {h.reason}</p>)}</details>}</article>;})}</div>
       {!data.items.length&&<p className="text-sm text-muted-foreground">Todavía no hay compromisos registrados desde esta revisión.</p>}{data.total>data.items.length&&<p className="text-xs text-muted-foreground">Mostrando los últimos {data.items.length} de {data.total} compromisos.</p>}
       <a className="inline-block text-sm font-medium text-primary underline underline-offset-4" href="/dashboard/acciones">Gestionar estados y resultados en Acciones</a>
     </div>}
