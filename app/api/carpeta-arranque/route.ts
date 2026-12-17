@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
       id, empresa_nombre, empresa_rut, contacto_email, status,
       revisor_l1_nombre, revisor_l1_status, revisor_l1_fecha,
       revisor_l2_nombre, revisor_l2_status, revisor_l2_fecha,
-      submitted_at, created_at, updated_at,
+      compliance_period, submitted_at, created_at, updated_at,
       carpeta_documentos ( id, slot_index, documento_nombre, file_name, file_path, uploaded_at, l1_status, l1_observaciones, l2_status, l2_observaciones )
     `)
     .order('created_at', { ascending: false });

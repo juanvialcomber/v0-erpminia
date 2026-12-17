@@ -114,7 +114,7 @@ export default function LegalPage() {
             <span className="text-xs text-muted-foreground">Proveedores</span>
           </div>
           <p className="mt-3 text-sm font-semibold">
-            {coverageError ? 'Cumplimiento no disponible' : coverage ? `${coverage.summary.without_folder + coverage.summary.in_review} requieren atención` : 'Revisando cumplimiento…'}
+            {coverageError ? 'Cumplimiento no disponible' : coverage ? `${coverage.summary.in_review} carpetas en revisión` : 'Revisando cumplimiento…'}
           </p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {coverage ? `${coverage.summary.without_folder} sin carpeta · ${coverage.summary.in_review} en revisión` : 'Cumplimiento del período actual.'}

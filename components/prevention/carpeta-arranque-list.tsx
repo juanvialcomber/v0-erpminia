@@ -11,6 +11,7 @@ import {
   CheckCircle2, AlertCircle, Clock, CircleDot,
   ChevronDown, ChevronUp, Download, Eye, Send, Loader2,
 } from 'lucide-react';
+import { firstReviewDocuments } from '@/lib/eecc-review-queue.mjs';
 import { cn } from '@/lib/utils';
 import { EeccPdfPreview } from '@/components/prevention/eecc-pdf-preview';
 // Tipos
@@ -41,6 +42,7 @@ interface Carpeta {
   revisor_l2_nombre: string | null;
   revisor_l2_status: 'cumple' | 'no_cumple' | null;
   revisor_l2_fecha: string | null;
+  compliance_period: string | null;
   submitted_at: string | null;
   created_at: string;
   carpeta_documentos: DocSlot[];
@@ -250,18 +252,23 @@ function ReviewModal({
   );
 }
 // Lista principal
-export default function CarpetaArranqueList({ status }: { status: string }) {
+export default function CarpetaArranqueList({ status, onReviewSaved }: { status: string; onReviewSaved?: () => void }) {
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<{ carpeta: Carpeta; level: 1 | 2; slotIndex?: number; readOnly?: boolean } | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
-      const res = await fetch('/api/carpeta-arranque', { credentials: 'include' });
-      if (!res.ok) return;
+      const res = await fetch('/api/carpeta-arranque', { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) throw new Error('No se pudieron cargar las carpetas');
       const data = await res.json();
-      setCarpetas(data.carpetas || []);
+      if (!Array.isArray(data.carpetas)) throw new Error('Respuesta de carpetas no válida');
+      setCarpetas(data.carpetas);
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -269,7 +276,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
   useEffect(() => { load(); }, [load]);
   const filtered = carpetas.filter(c => {
     if (status === 'todas') return true;
-    if (status === 'en_revision_l1') return c.status === 'en_revision_l1' || (c.status === 'pendiente' && c.carpeta_documentos.some(d => d.file_name && !d.l1_status));
+    if (status === 'en_revision_l1') return firstReviewDocuments(c).length > 0;
     if (status === 'en-revision') return ['en_revision_l1', 'en_revision_l2'].includes(c.status);
     return c.status === status;
   });
@@ -281,11 +288,17 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
       </div>
     );
   }
+  if (loadFailed) {
+    return <Card><CardContent className="space-y-3 py-8 text-center">
+      <p role="alert" className="text-sm text-muted-foreground">No se pudieron cargar las carpetas.</p>
+      <Button type="button" variant="outline" size="sm" onClick={() => void load()}>Reintentar</Button>
+    </CardContent></Card>;
+  }
   if (filtered.length === 0) {
     return (
       <Card>
         <CardContent className="py-12 text-center">
-          <p className="text-muted-foreground">No hay carpetas en este estado.</p>
+          <p className="text-muted-foreground">{status === 'en_revision_l1' ? 'No hay documentos por revisar.' : 'No hay carpetas en este estado.'}</p>
         </CardContent>
       </Card>
     );
@@ -296,6 +309,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
         {filtered.map(carpeta => {
           const docs = carpeta.carpeta_documentos || [];
           const uploadedDocs = docs.filter(d => d.file_name);
+          const hasReviewableFiles = docs.some(d => d.file_name && d.file_path);
           const isExpanded = expanded === carpeta.id;
           const totalDocs = docs.length;
           return (
@@ -306,7 +320,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-3 flex-wrap">
                       <h3 className="font-semibold text-base truncate">{carpeta.empresa_nombre}</h3>
-                      <StatusBadge status={carpeta.status} />
+                      {carpeta.status === 'pendiente' && !hasReviewableFiles ? <Badge variant="outline">Sin archivos</Badge> : <StatusBadge status={carpeta.status} />}
                     </div>
                     <div className="flex items-center gap-4 mt-1 flex-wrap">
                       {carpeta.empresa_rut && (
@@ -316,11 +330,9 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
                       <span className="text-xs text-muted-foreground">
                         Creada: {new Date(carpeta.created_at).toLocaleDateString('es-CL')}
                       </span>
-                      {formatPeriodLabel(carpeta.submitted_at || carpeta.created_at) && (
-                        <span className="text-xs text-primary/90">
-                          Período: {formatPeriodLabel(carpeta.submitted_at || carpeta.created_at)}
-                        </span>
-                      )}
+                      <span className="text-xs text-primary/90">
+                        {carpeta.compliance_period ? `Período: ${formatPeriodLabel(`${carpeta.compliance_period.slice(0, 10)}T12:00:00-03:00`)}` : 'Sin período asignado'}
+                      </span>
                     </div>
                   </div>
                   <button
@@ -382,7 +394,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
                       </div>
                     </div>
                   </div>
-                  {carpeta.status === 'pendiente' && uploadedDocs.length === 0 && (
+                  {carpeta.status === 'pendiente' && !hasReviewableFiles && (
                     <p className="text-xs text-muted-foreground">Esperando documentos de la contratista. Sin archivos enviados, Legal no puede aprobar ni rechazar.</p>
                   )}
                   {/* Action buttons */}
@@ -473,7 +485,7 @@ export default function CarpetaArranqueList({ status }: { status: string }) {
           slotIndex={reviewing.slotIndex}
           readOnly={reviewing.readOnly}
           onClose={() => setReviewing(null)}
-          onSaved={() => { setReviewing(null); load(); }}
+          onSaved={() => { setReviewing(null); void load(); onReviewSaved?.(); }}
         />
       )}
     </>
