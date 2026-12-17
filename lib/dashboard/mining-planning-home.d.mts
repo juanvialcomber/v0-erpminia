@@ -24,4 +24,9 @@ export type MiningPlanningHomeModel={
 };
 export function resolveMiningPlanningRole(cargo?:string|null):MiningPlanningRole|null;
 export function miningPlanningLinks(canView:(key:string)=>boolean,canEdit:(key:string)=>boolean):MiningPlanningLink[];
+export function miningPlanningInboxItems(role:MiningPlanningRole|null,day:string,evidence:{
+  program:{state:string};
+  stock:{state:string;end:string|null};
+  statistics:{state:string;end:string|null};
+}):Array<{key:string;title:string;action:string;detail?:string;priority:number}>;
 export function buildMiningPlanningHome(data:DailyClosureData,role:MiningPlanningRole):MiningPlanningHomeModel;

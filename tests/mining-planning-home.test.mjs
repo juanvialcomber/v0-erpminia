@@ -1,6 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveMiningPlanningRole, miningPlanningLinks, buildMiningPlanningHome } from '../lib/dashboard/mining-planning-home.mjs';
+import { resolveMiningPlanningRole, miningPlanningLinks, buildMiningPlanningHome, miningPlanningInboxItems } from '../lib/dashboard/mining-planning-home.mjs';
+
+test('planning inbox assigns distinct actions for the same documented draft and historical cuts', () => {
+  const evidence = {
+    program: { state: 'received' },
+    stock: { state: 'available', end: '2026-11-30' },
+    statistics: { state: 'available', end: '2026-11-30' },
+  };
+  const lead = miningPlanningInboxItems('mining_planning_lead', '2026-12-17', evidence);
+  const support = miningPlanningInboxItems('mining_planning_support', '2026-12-17', evidence);
+  assert.deepEqual(lead.map(item => item.key), ['program', 'stock', 'statistics']);
+  assert.deepEqual(support.map(item => item.key), lead.map(item => item.key));
+  assert.match(lead[0].action, /decidir por el flujo autorizado/);
+  assert.match(support[0].action, /Preparar el respaldo/);
+  assert.match(support[1].detail, /2026-11-30/);
+  assert.deepEqual(miningPlanningInboxItems(null, '2026-12-17', evidence), []);
+});
+
+test('approved and current sources create no tasks, and a failed read is not a missing source', () => {
+  const lead = 'mining_planning_lead';
+  assert.deepEqual(miningPlanningInboxItems(lead, '2026-12-17', {
+    program: { state: 'approved' },
+    stock: { state: 'available', end: '2026-12-16' },
+    statistics: { state: 'unavailable', end: null },
+  }), []);
+  const tasks = miningPlanningInboxItems(lead, '2026-12-17', {
+    program: { state: 'unavailable' },
+    stock: { state: 'conflict', end: null },
+    statistics: { state: 'missing', end: null },
+  });
+  assert.deepEqual(tasks.map(item => item.key), ['stock', 'statistics']);
+  assert.match(tasks[0].title, /conflicto/);
+  assert.equal(tasks[1].detail, undefined);
+});
 
 test('resolve planning by verified cargo, not person, generic engineering or maintenance',()=>{
   assert.equal(resolveMiningPlanningRole('JEFE ING. PLA MINA'),'mining_planning_lead');

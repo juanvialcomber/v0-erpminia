@@ -23,7 +23,7 @@ export type GanttLiveEvidence = {
 
 const missingSource = (state: string): SourceEvidence => ({ state, file: null, start: null, end: null });
 
-async function readMines(context: OrganizationSuccessContext, day: string): Promise<NonNullable<GanttLiveEvidence['minas']>> {
+export async function readMines(context: OrganizationSuccessContext, day: string): Promise<NonNullable<GanttLiveEvidence['minas']>> {
   const [stock, statistics, program] = await Promise.allSettled([
     readMinasStockSource(context),
     context.supabase.from('production_source_documents').select('source_file,period_start,period_end')
