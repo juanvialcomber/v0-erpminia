@@ -24,7 +24,7 @@ test('expiry moves only unfinished vouchers out of the active queue, at the serv
 test('folio lookup uses the existing organization and requester scope and cannot also carry a QR',()=>{
  const route=readFileSync(new URL('../app/api/bodega/vales/route.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../app/dashboard/bodega/vales/page.tsx',import.meta.url),'utf8');
- assert.match(route,/warehouse_consumption_vouchers'\)\.select\('\*,warehouse_consumption_voucher_lines\(\*\)'\)\.eq\('organization_id', org\)/);
+ assert.match(route,/warehouse_consumption_vouchers'\)\.select\('[^']*'\)\.eq\('organization_id', org\)/);
  assert.match(route,/if \(!access.can_approve && !access.can_deliver\) query = query.eq\('requested_by', context.userId\)/);
  assert.match(route,/folioValues.length!==1\|\|!folio\|\|params.has\('qr'\)/);
  assert.match(route,/if\(folio\)query=query\.eq\('folio',folio\);/);

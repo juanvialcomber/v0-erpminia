@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
       }));
       return NextResponse.json({ rows });
     }
-    let query = db.from('warehouse_consumption_vouchers').select('*,warehouse_consumption_voucher_lines(*)').eq('organization_id', org);
+    let query = db.from('warehouse_consumption_vouchers').select('*,warehouse_consumption_voucher_lines(*,quantity_exact:quantity::text,delivered_exact:delivered::text)').eq('organization_id', org);
     if (!access.can_approve && !access.can_deliver) query = query.eq('requested_by', context.userId);
     const params=request.nextUrl.searchParams;
     const qr = params.get('qr');
