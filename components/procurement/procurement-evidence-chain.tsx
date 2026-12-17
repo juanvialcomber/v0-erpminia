@@ -86,7 +86,7 @@ function EvidenceSamples({ samples }: { samples: EvidenceChain['samples'] }) {
         <thead><tr className="border-b text-muted-foreground"><th className="p-2">Estado Laudus</th><th className="p-2">Documento fuente</th><th className="p-2">Moneda / relación</th></tr></thead>
         <tbody>{samples.financial.map(({status,count,sample}) => <tr key={status} className="border-b">
           <td className="p-2">{sampleLabels[status] ?? status} · {number(count)}</td>
-          <td className="p-2">{sample ? sample.documentNumber || sample.sourceInvoiceId : 'Sin filas de este estado'}</td>
+          <td className="p-2">{sample ? <a className="text-primary underline" href={'/dashboard/finanzas/trazabilidad?factura='+encodeURIComponent(sample.sourceInvoiceId)}>{sample.documentNumber || sample.sourceInvoiceId} · Revisar en Finanzas</a> : 'Sin filas de este estado'}</td>
           <td className="p-2">{sample ? <><p>{sample.currency || 'Sin moneda confirmada'}</p><p className="text-muted-foreground">{sample.isCreditAdjustment ? 'Ajuste, no pago. ' : ''}Sin vínculo MOTIL verificado.</p></> : '—'}</td>
         </tr>)}</tbody>
       </table>

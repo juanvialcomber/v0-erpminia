@@ -1,5 +1,10 @@
 'use client';
+import { OperationLinks } from '@/components/production/operation-links';
 
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
+import { WeeklyTimeline } from './weekly-timeline';
+import { LiveReviewOverview } from '@/components/operations/live-review-overview';
+import { ManagementReview } from '@/components/operations/management-review';
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, CircleDashed, Clock3, UserRound } from 'lucide-react';
@@ -82,7 +87,7 @@ function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLi
         <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {([['Stock inicial',m.balance.openingTons],['Extracción Peumo',m.balance.peumoTons],['Extracción Don Jaime',m.balance.donJaimeTons],['Transporte informado',m.balance.transportTons],['Consumo',m.balance.consumptionTons],['Ajustes de apertura',m.balance.adjustmentsTons],['Stock final informado',m.balance.closingTons],['Diferencia residual',m.balance.residualTons]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{amountLabel(value)}</dd></div>)}
         </dl>
-        {m.balance.exceptions.length>0?<div className="mt-3 border-t pt-2"><p className="font-medium">Excepciones del período ({m.balance.exceptions.length})</p><ul className="mt-1 space-y-1 text-xs">{m.balance.exceptions.map(item=><li key={item.date}>{cutoffLabel(item.date)} · {item.status==='source_balanced'?'Ajuste de apertura':item.status==='difference'?'Diferencia de balance':'Respaldo incompleto'}{item.adjustmentTons!==null&&item.adjustmentTons!==0?' · '+amountLabel(item.adjustmentTons)+' t':''}</li>)}</ul></div>:null}
+        {m.balance.exceptions.length>0?<div className="mt-3 border-t pt-2"><p className="font-medium">Excepciones del período ({m.balance.exceptions.length})</p><ul className="mt-1 space-y-1 text-xs">{m.balance.exceptions.map(item=><li key={item.date}>{cutoffLabel(item.date)} · {item.status==='source_balanced'?'Ajuste de apertura':item.status==='difference'?'Diferencia de balance':'Respaldo incompleto'}{item.adjustmentTons!==null&&item.adjustmentTons!==0?' · '+amountLabel(item.adjustmentTons)+' t':''}<OperationLinks date={item.date}/></li>)}</ul></div>:null}
         <p className="mt-2 text-xs text-muted-foreground">Conciliación documental, no recepción física independiente ni aprobación del ajuste.</p>
       </details>:null}
       <p className="text-xs text-muted-foreground">El corte y el programa son respaldo de revisión. Un borrador no habilita una comparación con plan aprobado ni acredita cumplimiento.</p>
@@ -121,6 +126,7 @@ export default function GanttProgressPage() {
   const [milestoneReviews, setMilestoneReviews] = useState<MinasGanttReview[] | null>(null);
   const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
+  const [refreshVersion,setRefreshVersion] = useState(0);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
@@ -138,6 +144,8 @@ export default function GanttProgressPage() {
     if (loading) return;
     if (!user) { setLoadingReviews(false); return; }
     let active = true;
+    setLoadError('');
+    setLoadingReviews(true);
     fetch('/api/gerencia/gantt-acceptance', { credentials: 'include', cache: 'no-store' })
       .then(async (response) => {
         const payload = await response.json();
@@ -151,7 +159,7 @@ export default function GanttProgressPage() {
       .catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : 'No fue posible cargar el Gantt.'); })
       .finally(() => { if (active) setLoadingReviews(false); });
     return () => { active = false; };
-  }, [loading, user]);
+  }, [loading, user, refreshVersion]);
 
   const latestByUnit = useMemo(() => {
     const latest = new Map<string, AcceptanceReview>();
@@ -196,7 +204,7 @@ export default function GanttProgressPage() {
   }
 
   if (loading || loadingReviews) return <div className="flex min-h-[50vh] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-b-primary" /></div>;
-  if (!user || loadError) return <div className="flex min-h-[50vh] items-center justify-center p-4"><Card className="max-w-md border-destructive/30 bg-destructive/5"><CardContent className="flex gap-3 p-4"><AlertCircle className="h-5 w-5 shrink-0 text-destructive" /><div><h2 className="font-semibold text-destructive">Acceso no disponible</h2><p className="mt-1 text-sm text-muted-foreground">{loadError || 'Inicia sesión para consultar el avance Gantt.'}</p></div></CardContent></Card></div>;
+  if (!user || loadError) return <div className="flex min-h-[50vh] items-center justify-center p-4"><Card className="max-w-md border-destructive/30 bg-destructive/5"><CardContent className="flex gap-3 p-4"><AlertCircle className="h-5 w-5 shrink-0 text-destructive" /><div><h2 className="font-semibold text-destructive">Acceso no disponible</h2><p className="mt-1 text-sm text-muted-foreground">{loadError || 'Inicia sesión para consultar el avance Gantt.'}</p>{user&&<Button className="mt-3" variant="outline" onClick={()=>setRefreshVersion(n=>n+1)}>Reintentar</Button>}</div></CardContent></Card></div>;
 
   return (
     <div className="space-y-6">
@@ -214,6 +222,10 @@ export default function GanttProgressPage() {
         <div className="bg-card p-5"><p className="text-xs text-muted-foreground">Cómo se calcula</p>{/* Regla de cálculo del modelo: 5 gates × 20%. La interfaz lo explica como cinco revisiones iguales. */}<p className="mt-1 text-xl font-semibold tracking-tight">5 revisiones iguales</p><p className="mt-1 text-xs text-muted-foreground">Archivos · Tareas · Permisos · Prueba · Visto bueno.</p></div>
       </section>
 
+      <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
+      <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
+      <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
+
       <section className="overflow-hidden rounded-lg border bg-card" aria-label="Avance por área">
         <div className="border-b px-5 py-4"><h2 className="text-lg font-semibold">Áreas</h2><p className="text-sm text-muted-foreground">Revisa las tareas pendientes y el siguiente paso de cada área.</p></div>
         <div className="divide-y">
@@ -228,7 +240,7 @@ export default function GanttProgressPage() {
             ).length;
             const canReview = reviewableUnitKeys.includes(unit.key);
             const developmentTasks = developmentTasksForUnit(unit.key);
-            return <article key={unit.key} className="space-y-4 px-5 py-5">
+            return <article key={unit.key} id={"area-" + unit.key} tabIndex={-1} className="scroll-mt-24 space-y-4 px-5 py-5">
               <div className="grid gap-4 lg:grid-cols-[220px_1fr_100px] lg:items-center">
                 <div><div className="flex items-center gap-2"><h3 className="font-semibold">{unit.name}</h3><span className="rounded-full border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{sourceStatusLabel(unit.sourceStatus)}</span></div><p className="mt-1 text-xs text-muted-foreground">{unit.phase}</p><p className="mt-1 text-xs text-muted-foreground">{date.format(new Date(`${unit.startsOn}T12:00:00`))} → {date.format(new Date(`${unit.endsOn}T12:00:00`))}</p></div>
                 <div><div className="mb-2 flex items-center justify-between gap-3 text-xs"><span className="text-muted-foreground">{verified} de 5 revisiones completas</span><span className="font-medium">{progress == null ? 'Sin revisión' : progressLabel}</span></div><Progress value={progress ?? 0} aria-label={progress == null ? `${unit.name}: sin evaluación` : `${unit.name}: ${progress}%`} /></div>
@@ -239,7 +251,7 @@ export default function GanttProgressPage() {
               <OperationalEvidence unitKey={unit.key} evidence={operationalEvidence} />
               {developmentTasks.length ? <section className="space-y-3" aria-label={`Plan de programación de ${unit.name}`}>
                 <div><h4 className="font-semibold">Plan de programación · {unit.name}</h4><p className="text-xs text-muted-foreground">{developmentTasks.length} tareas propuestas dentro de la etapa original. Las fuentes identificadas son un punto de partida: hay que verificar cada Excel antes de programar. Este plan no acredita avance, aceptación ni autoriza al worker autónomo.</p></div>
-                <div className="grid gap-3 xl:grid-cols-2">{developmentTasks.map(task => <article key={task.key} className="rounded-md border p-3 text-xs">
+                <div className="grid gap-3 xl:grid-cols-2">{developmentTasks.map(task => <article key={task.key} id={"tarea-" + task.key} tabIndex={-1} className="scroll-mt-24 rounded-md border p-3 text-xs">
                   <div className="flex items-start justify-between gap-3"><h5 className="text-sm font-medium">{task.title}</h5><span className="shrink-0 rounded-full border px-2 py-0.5 font-medium">{task.priority} · propuesta</span></div>
                   <p className="mt-2 text-muted-foreground"><span className="font-medium text-foreground">Clave:</span> {task.key}</p>
                   <p className="mt-1 text-muted-foreground"><span className="font-medium text-foreground">Fuente ({task.sourceState === 'metadata' ? 'metadatos identificados' : 'por confirmar'}):</span> {task.source}</p>
@@ -268,9 +280,9 @@ export default function GanttProgressPage() {
                           : item.state === 'blocked' ? 'Bloqueado'
                           : milestoneReviews === null ? 'Estado sin verificar' : 'Pendiente';
                         const overdue = milestoneReviews !== null && current?.decision !== 'accepted'
-                          && dueOn < (operationalEvidence?.day ?? '');
+                          && dueOn < currentChileDate();
                         return (
-                          <article key={item.key} className="rounded-md border p-3">
+                          <article key={item.key} id={"hito-" + item.key} tabIndex={-1} className="scroll-mt-24 rounded-md border p-3">
                           <div className="flex items-start justify-between gap-3">
                             <div>{item.group ? <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{item.group}</p> : null}<h5 className="text-sm font-medium">{item.title}</h5></div>
                             <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${item.state === 'blocked' ? 'border-destructive/40 text-destructive' : 'text-muted-foreground'}`}>

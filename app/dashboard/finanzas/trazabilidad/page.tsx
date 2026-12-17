@@ -1,7 +1,9 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { ReviewToolbar } from '@/components/operations/review-toolbar';
+import { invoiceMatches } from '@/lib/operations-review.mjs';
 import useSWR from 'swr';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -82,6 +84,11 @@ const currencyMoney = (value: unknown, currency: unknown) => {
 export default function FinanceTraceabilityPage() {
   const params = useSearchParams();
   const q = params.get('q') || '';
+  const invoiceParam = params.get('factura') || '';
+  const [invoiceQuery,setInvoiceQuery] = useState(invoiceParam);
+  const [invoiceFilter,setInvoiceFilter] = useState('all');
+  const [invoiceLimit,setInvoiceLimit] = useState(10);
+  useEffect(()=>{setInvoiceQuery(invoiceParam);setInvoiceLimit(10)},[invoiceParam]);
   const status = params.get('status') || 'all';
   const url = `/api/finance/event-ledger?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}`;
   const { data, error, isLoading } = useSWR(url, fetcher);
@@ -90,6 +97,9 @@ export default function FinanceTraceabilityPage() {
     fetcher,
     { revalidateOnFocus: false, refreshInterval: 30 * 60 * 1000 },
   );
+  const availableInvoices = nativeTrace.data?.invoices ?? [];
+  const filteredInvoices = availableInvoices.filter(i=>invoiceMatches(i,invoiceQuery) &&
+    (invoiceFilter==='all' || (i.nativeTraceCount ?? 0)===0));
   const reviewState = useSWR<ReviewFeedbackResponse>(
     '/api/integrations/laudus/finance-review-feedback',
     fetcher,
@@ -196,8 +206,15 @@ export default function FinanceTraceabilityPage() {
               ))}
             </div>
 
+            <div className="p-3">
+              <ReviewToolbar query={invoiceQuery} onQuery={q=>{setInvoiceQuery(q);setInvoiceLimit(10)}} placeholder="Folio, proveedor o ID Laudus"
+                filter={invoiceFilter} onFilter={f=>{setInvoiceFilter(f);setInvoiceLimit(10)}} options={ [['all','Todas'],['review','Sin traza']] }
+                count={filteredInvoices.length} total={availableInvoices.length}/>
+              <p className="mt-2 text-xs text-muted-foreground">Búsqueda en la muestra de facturas recibida; no es el universo de facturas Laudus.</p>
+              {!filteredInvoices.length && <p className="py-3 text-sm">Sin coincidencias en la muestra disponible.</p>}
+            </div>
             <div>
-              {(nativeTrace.data.invoices || []).slice(0, 5).map((invoice) => {
+              {filteredInvoices.slice(0, invoiceLimit).map((invoice) => {
                 const invoiceId = invoice.invoiceExternalId || '';
                 const priorReview = latestReviewByInvoice.get(invoiceId);
                 const canReview = ready && canEdit('fin_finanzas') && Boolean(invoiceId);
@@ -294,6 +311,7 @@ export default function FinanceTraceabilityPage() {
                 );
               })}
               {reviewNotice ? <p className="border-t px-4 py-3 text-xs text-muted-foreground">{reviewNotice}</p> : null}
+              {filteredInvoices.length>invoiceLimit && <button className="m-4 text-sm text-primary underline" onClick={()=>setInvoiceLimit(n=>n+10)}>Ver más facturas</button>}
             </div>
 
             <details className="border-t px-4 py-3 text-xs text-muted-foreground">

@@ -409,7 +409,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
         <WorkOrderFluidUsagePanel workOrderId={id} readOnly />
         <WorkOrderWastePanel workOrderId={id} readOnly />
         <WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} />
-        <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /></div>
+        <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /><Link className="mt-2 inline-block text-sm text-primary underline" href={"/dashboard/bodega/materiales-mantenimiento?ot="+encodeURIComponent(id)}>Conciliar materiales de esta OT en Bodega</Link></div>
 
         <details className="group rounded-lg border bg-card">
           <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-sm font-medium">
@@ -475,7 +475,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
 
     {!isHistorical ? <>
       <WorkOrderStandardPlanPanel workOrderId={id} />
-      <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /></div>
+      <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /><Link className="mt-2 inline-block text-sm text-primary underline" href={"/dashboard/bodega/materiales-mantenimiento?ot="+encodeURIComponent(id)}>Conciliar materiales de esta OT en Bodega</Link></div>
       <WorkOrderPartsPanel workOrderId={id} />
       <WorkOrderPurchasingFlow workOrderId={id} />
       <WorkOrderExecutionPanel workOrderId={id} />

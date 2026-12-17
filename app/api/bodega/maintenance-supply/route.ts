@@ -59,10 +59,10 @@ export async function GET(request: NextRequest) {
     const [requirementsResult, authorityResult, organizationResult] = await Promise.all([
       context.supabase
         .from('work_order_material_requirements')
-        .select('id,work_order_id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,required_date,notes')
+        .select('id,work_order_id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,required_date,notes',{count:'exact'})
         .eq('organization_id', context.organizationId)
         .neq('status', 'cancelled')
-        .order('required_date', { ascending: true, nullsFirst: false })
+        .order('required_date', { ascending: true, nullsFirst: false }).order('id')
         .limit(500),
       context.supabase
         .from('bodega_stock_source_authority_service_v1')
@@ -192,6 +192,11 @@ export async function GET(request: NextRequest) {
       sourceAuthority: authorityResult.data || null,
       rows,
       rowCount: rows.length,
+      coverage: {
+        total: requirementsResult.count ?? null, loaded: requirements.length,
+        linked: rows.length, unlinked: requirements.length - rows.length,
+        complete: requirementsResult.count === requirements.length && rows.length === requirements.length,
+      },
       readOnly: true,
       installationQuantityMeaning: 'Cantidad declarada instalada por supervisión. No representa retiro, vale ni descuento de inventario. El consumo histórico considerado en Laudus no genera una nueva obligación ni acredita un movimiento individual.',
       stockQuantityMeaning: 'Saldo observado exclusivamente en Laudus Bodega Central (002); no representa una reserva ni disponibilidad para retirar.',

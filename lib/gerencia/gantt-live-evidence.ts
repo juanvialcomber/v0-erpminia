@@ -1,4 +1,5 @@
 import 'server-only';
+import {readOperationalReviewEvidence,type ReviewEvidence} from './operational-review-evidence';
 import type { OrganizationSuccessContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, isAdminRole, type ModuleAccessMap } from '@/lib/api/module-access';
 import { readMinasStockSource } from '@/lib/production/minas-stock-source';
@@ -12,6 +13,7 @@ type ProgramEvidence = { state: string; code: string|null; start: string|null; e
 type PurchaseEvidence = { state: string; total: number|null; stages: { status: string; count: number }[]; excludedUatRequests:number|null };
 export type GanttLiveEvidence = {
   asOf: string;
+  reviewAreas?: ReviewEvidence;
   day: string;
   minas: { stock: SourceEvidence; statistics: SourceEvidence; program: ProgramEvidence; balance: Omit<ReturnType<typeof summarizeStockPeriod>,'daily'> | null } | null;
   compras: PurchaseEvidence | null;
@@ -103,11 +105,12 @@ async function readFinance(context: OrganizationSuccessContext) {
 export async function readGanttLiveEvidence(context: OrganizationSuccessContext, matrix: ModuleAccessMap): Promise<GanttLiveEvidence> {
   const day=currentChileDate();
   const admin=isAdminRole(context.role);
-  const [minas,compras,planta,finanzas]=await Promise.all([
+  const [minas,compras,planta,finanzas,reviewAreas]=await Promise.all([
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.PROD_OPERACIONES]) ? readMines(context,day) : Promise.resolve(null),
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.FIN_COMPRAS]) ? readPurchases(context) : Promise.resolve(null),
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.PROD_OPERACIONES]) ? readPlant(context,day) : Promise.resolve(null),
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.FIN_FINANZAS]) ? readFinance(context) : Promise.resolve(null),
+    readOperationalReviewEvidence(context,matrix,day),
   ]);
-  return {asOf:new Date().toISOString(),day,minas,compras,planta,finanzas};
+  return {asOf:new Date().toISOString(),day,minas,compras,planta,finanzas,reviewAreas};
 }

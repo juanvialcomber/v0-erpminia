@@ -1,5 +1,8 @@
 'use client';
 
+import { useState } from 'react';
+import { ReviewToolbar } from '@/components/operations/review-toolbar';
+import { reviewSearch, contractMatches } from '@/lib/operations-review.mjs';
 import useSWR from 'swr';
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
@@ -15,9 +18,9 @@ type ContractItem = {
   project_name: string | null;
   responsible_area: string | null;
   responsible_person: string | null;
-  contract_value: number;
-  currency: string;
-  paid_amount: number;
+  contract_value: number | null;
+  currency: string | null;
+  paid_amount: number | null;
   paid_percentage: number | null;
   execution_percentage: number | null;
   delta_percentage_points: number | null;
@@ -31,8 +34,10 @@ type ContractItem = {
 
 type Payload = {
   data: ContractItem[];
+  coverage?: {available:number;total:number|null;complete:boolean};
   summary: {
     total: number;
+    without_financial_comparison?: number;
     without_execution: number;
     payment_ahead_of_execution: number;
     without_evidence: number;
@@ -52,12 +57,12 @@ const fetcher = async (url: string) => {
   return payload;
 };
 
-function money(value: number, currency: string) {
-  return new Intl.NumberFormat('es-CL', {
-    style: 'currency',
-    currency: currency || 'CLP',
-    maximumFractionDigits: 0,
-  }).format(value);
+function money(value: number | null, currency: string | null) {
+  if(value === null || !Number.isFinite(value)) return "Sin dato";
+  if (!currency || !/^[A-Z]{3}$/i.test(currency)) return value.toLocaleString('es-CL') + ' · Moneda sin confirmar';
+  try { return new Intl.NumberFormat('es-CL', {
+    style: 'currency', currency: currency.toUpperCase(), maximumFractionDigits: currency.toUpperCase()==='CLP'?0:2,
+  }).format(value); } catch { return value.toLocaleString('es-CL') + ' · Moneda sin confirmar'; }
 }
 
 function percentage(value: number | null) {
@@ -66,6 +71,8 @@ function percentage(value: number | null) {
 }
 
 export default function ContractControlPage() {
+  const [query,setQuery]=useState('');
+  const [filter,setFilter]=useState('all');
   const { data, error, isLoading } = useSWR<Payload>('/api/legal/contract-control', fetcher, {
     revalidateOnFocus: false,
   });
@@ -78,6 +85,7 @@ export default function ContractControlPage() {
     return <StatePanel tone="error" title="Control contractual no disponible" description="No se estiman avances ni pagos faltantes." />;
   }
 
+  const visible=reviewSearch(data.data,query,['contract_number','title','contractor_name','responsible_person','responsible_area']).filter(item=>contractMatches(item,filter));
   return (
     <div className="space-y-5">
       <header className="border-b border-border/70 pb-4">
@@ -88,10 +96,12 @@ export default function ContractControlPage() {
         </p>
       </header>
 
-      <section className="grid overflow-hidden rounded-md border sm:grid-cols-5">
+      {data.coverage && !data.coverage.complete && <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">Vista parcial: {data.coverage.available} de {data.coverage.total ?? 'total no confirmado'} contratos. Los indicadores de abajo corresponden a esta selección.</p>}
+      <section className="grid overflow-hidden rounded-md border sm:grid-cols-3 xl:grid-cols-6">
         {[
           ['Contratos', data.summary.total],
           ['Sin avance', data.summary.without_execution],
+          ['Sin comparación financiera', data.summary.without_financial_comparison ?? 'N/D'],
           ['Pago > avance', data.summary.payment_ahead_of_execution],
           ['Sin respaldo', data.summary.without_evidence],
           ['Requieren revisión', data.summary.with_attention],
@@ -103,8 +113,11 @@ export default function ContractControlPage() {
         ))}
       </section>
 
+      <ReviewToolbar query={query} onQuery={setQuery} placeholder="Contrato, contratista o responsable" filter={filter} onFilter={setFilter}
+        options={ [['all','Todos'],['attention','Requieren revisión'],['evidence','Sin respaldo'],['advance','Sin avance'],['payment','Pago > avance']] }
+        count={visible.length} total={data.data.length}/>
       <section className="divide-y overflow-hidden rounded-md border">
-        {data.data.length ? data.data.map((item) => (
+        {visible.length ? visible.map((item) => (
           <article key={item.id} className="p-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
               <div className="min-w-0">
@@ -119,6 +132,7 @@ export default function ContractControlPage() {
                   {[item.contractor_name, item.property_name, item.project_name].filter(Boolean).join(' · ') || 'Sin contexto adicional registrado'}
                 </p>
                 {item.attention_reason ? <p className="mt-2 text-sm">{item.attention_reason}</p> : null}
+                <a href={'/dashboard/legal/pagos-facturas?contrato='+encodeURIComponent(item.id)+'#contratos-financieros'} className="mt-2 inline-block text-xs text-primary underline">Consultar respaldo financiero</a>
               </div>
 
               <div className="shrink-0 text-xs text-muted-foreground md:text-right">
@@ -138,7 +152,7 @@ export default function ContractControlPage() {
           </article>
         )) : (
           <p className="p-4 text-sm text-muted-foreground">
-            No hay contratos registrados en la fuente canónica. MOTIL no simula avances ni pagos.
+            {data.data.length ? 'Sin contratos para esta selección.' : 'No hay contratos registrados en la fuente canónica.'}
           </p>
         )}
       </section>
