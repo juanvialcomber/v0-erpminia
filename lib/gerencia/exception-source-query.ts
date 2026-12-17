@@ -15,9 +15,9 @@ export const exceptionSources={
 } as const;
 export type ExceptionCode=keyof typeof exceptionSources;
 export function isExceptionCode(code:string):code is ExceptionCode{return Object.prototype.hasOwnProperty.call(exceptionSources,code);}
-export function exceptionSourceQuery(ctx:OrganizationSuccessContext,code:ExceptionCode,day:string,head=false){
+export function exceptionSourceQuery(ctx:OrganizationSuccessContext,code:ExceptionCode,day:string,head=false,idsOnly=false){
   const source=exceptionSources[code];
-  const q=ctx.supabase.from(source.table).select(head?'id':source.columns,{count:'exact',head}).eq('organization_id',ctx.organizationId);
+  const q=ctx.supabase.from(source.table).select(head||idsOnly?'id':source.columns,{count:'exact',head}).eq('organization_id',ctx.organizationId);
   switch(code){
     case 'ot-overdue':return q.not('created_by','is',null).in('status',active).lt('scheduled_date',day);
     case 'materials-purchase':return q.eq('status','procurement_needed');
