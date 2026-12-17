@@ -32,9 +32,10 @@ test('keys preserve existing user and tenant isolation, and read-denied or unres
 
 test('planning tasks require the active verified cargo and existing production edit grant', async () => {
  const block=extract('app/api/actions/inbox/route.ts','  const planningRole =','  let geologyReviewedTasks:');
+ const keys=extract('app/api/actions/inbox/route.ts','const MINING_PLAN_TASKS:', '\n\nfunction defaultModuleRoute');
  const load=runInNewContext(
    '(async (context,profile,cargoName,getUserModuleAccess,readMines)=>{'+
-   stripTypeScriptTypes(block,{mode:'strip'})+'\nreturn {planningTasks,planningSourceUnavailable}})',
+   stripTypeScriptTypes(keys+'\n'+block,{mode:'strip'})+'\nreturn {planningTasks,planningSourceUnavailable}})',
    {miningPlanningInboxItems,resolveMiningPlanningRole,currentChileDate:()=> '2026-12-17',MODULE_KEYS:{PROD_OPERACIONES:'prod_operaciones'}},
    {timeout:1000,contextCodeGeneration:{strings:false,wasm:false}},
  );
@@ -65,7 +66,7 @@ test('planning tasks require the active verified cargo and existing production e
    assert.equal(result.planningTasks.length,1);
    assert.equal(result.planningTasks[0].responsibility,expected);
    assert.equal(result.planningTasks[0].organization_id,context.organizationId);
-   assert.equal(result.planningTasks[0].task_key,'mining_planning:program:2026-12');
+   assert.equal(result.planningTasks[0].task_key,'geology:current_plan:missing');
    assert.equal(result.planningSourceUnavailable,true);
  }
  assert.equal(reads,2);

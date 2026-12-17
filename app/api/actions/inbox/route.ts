@@ -83,6 +83,10 @@ const responsibilityRank: Record<RoleTask['responsibility'], number> = {
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MINING_PLAN_TASKS: Readonly<Record<string, string | undefined>> = {
+  program: 'geology:current_plan:missing',
+  statistics: 'geology:source_freshness:extraction',
+};
 
 function defaultModuleRoute(task: Pick<RoleTask, 'domain'>) {
   if (task.domain === 'maintenance') return '/dashboard/mantenimiento';
@@ -97,8 +101,6 @@ function resolveTaskRoute(task: RoleTask, reviewRoutes: Map<string, ReviewRouteR
   const [kind, rawId, ...rest] = task.task_key.split(':');
 
   if (kind === 'mining_planning') {
-    if (rawId === 'program') return '/dashboard/produccion/minas#monthly-heading';
-    if (rawId === 'statistics') return '/dashboard/produccion/actualizar-fuentes/extraccion';
     return '/dashboard/produccion/minas#respaldo-cierre';
   }
 
@@ -132,7 +134,7 @@ function resolveTaskRoute(task: RoleTask, reviewRoutes: Map<string, ReviewRouteR
   }
 
   if (kind === 'geology' && rawId === 'current_plan') {
-    return '/dashboard/produccion/inteligencia';
+    return '/dashboard/produccion/minas#monthly-heading';
   }
 
   if (kind === 'geology' && rawId === 'hole' && rest[0] && UUID_PATTERN.test(rest[0])) {
@@ -341,12 +343,14 @@ export async function GET(request: NextRequest) {
   const planningTasks: Array<Omit<RoleTask, 'personal_status' | 'snoozed_until' | 'visible_now' |
     'actions' | 'module_route' | 'urgency_label' | 'responsibility_label'>> = [];
   let planningSourceUnavailable = false;
+  let verifiedPlanningCargo = false;
   if (planningRole) {
     try {
       const access = await getUserModuleAccess(context.userId);
       const sameCargo = access.hasCargo && access.cargoId === profile.cargo_id &&
         resolveMiningPlanningRole(access.cargoName) === planningRole;
-      if (sameCargo && access.access[MODULE_KEYS.PROD_OPERACIONES] === 'ED') {
+      verifiedPlanningCargo = sameCargo && access.access[MODULE_KEYS.PROD_OPERACIONES] === 'ED';
+      if (verifiedPlanningCargo) {
         const day = currentChileDate();
         const evidence = await readMines(context, day);
         planningSourceUnavailable = [evidence.program, evidence.stock, evidence.statistics]
@@ -356,7 +360,7 @@ export async function GET(request: NextRequest) {
             organization_id: context.organizationId,
             cargo_id: profile.cargo_id,
             cargo_name: cargoName ?? '',
-            task_key: 'mining_planning:' + item.key + ':' + day.slice(0, 7),
+            task_key: MINING_PLAN_TASKS[item.key] ?? 'mining_planning:' + item.key + ':' + day.slice(0, 7),
             domain: 'plant',
             severity: 'warning',
             priority_score: item.priority,
@@ -389,6 +393,11 @@ export async function GET(request: NextRequest) {
       cargoId: profile.cargo_id,
       cargoName,
     });
+    if (verifiedPlanningCargo) {
+      geologyReviewedTasks = geologyReviewedTasks.filter(task =>
+        !Object.values(MINING_PLAN_TASKS).includes(task.task_key)
+      );
+    }
   } catch (error) {
     geologyTaskSourceError = true;
     console.error('[role-task-inbox] geology reviewed actions unavailable', error);
@@ -534,6 +543,7 @@ export async function GET(request: NextRequest) {
   }).filter((task) => task.visible_now);
 
   const tasks = deduplicateTasks(rawTasks);
+  const planningSourceWarnings = planningSourceUnavailable ? ['mining_planning_sources_unavailable'] : [];
   const backlogCutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
   const isOverdue = (task: RoleTask) => Boolean(task.due_at && new Date(task.due_at).getTime() < nowMs);
   const isBacklog = (task: RoleTask) => Boolean(task.occurred_at && new Date(task.occurred_at).getTime() < backlogCutoff);
@@ -555,9 +565,8 @@ export async function GET(request: NextRequest) {
     rawTaskCount: rawTasks.length,
     deduplicatedTaskCount: tasks.length,
     coverageAvailable: true,
-    coverageWarnings: [
-      ...(geologyTaskSourceError ? ['geology_reviewed_actions_unavailable'] : []),
-      ...(planningSourceUnavailable ? ['mining_planning_sources_unavailable'] : []),
-    ],
+    coverageWarnings: geologyTaskSourceError
+      ? [...planningSourceWarnings, 'geology_reviewed_actions_unavailable']
+      : planningSourceWarnings,
   });
 }
