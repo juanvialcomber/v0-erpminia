@@ -1,3 +1,5 @@
+import {isFinanceRadarQuestion,verifyFinanceRadarLink} from '@/lib/intelligence/finance-review-radar.mjs';
+import {assistantPilotIntent,verifiedAssistantPilotLink} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import { isDanielMasterEvidenceHref } from '@/lib/finance/daniel-master';
 import { NextRequest, NextResponse } from 'next/server';
 import type { OrganizationSuccessContext } from '@/lib/api/organization-context';
@@ -54,6 +56,8 @@ function refsFromPayload(payload: any): CoreSourceRef[] {
   const linked: CoreSourceRef[] = [];
   if (Array.isArray(payload?.evidenceRefs)) {
     for (const ref of payload.evidenceRefs.slice(0, 8)) {
+      const pilotLink=verifiedAssistantPilotLink(ref)??verifyFinanceRadarLink(ref);
+      if(pilotLink) {linked.push(pilotLink);continue;}
       if (ref?.source === 'maestro_daniel' && typeof ref.href === 'string'
         && typeof ref.label === 'string' && isDanielMasterEvidenceHref(ref.href)) {
         linked.push({ source: ref.source, href: ref.href, label: ref.label });
@@ -186,9 +190,11 @@ export async function handlePersistentOperationalDomainAssistant(args: HandlerAr
       conversationId: typeof body?.conversationId === 'string' ? body.conversationId : null,
       firstMessage: message,
     });
-    const history = await getCoreConversationHistory(context.supabase, scope, conversation.id);
-    const standaloneMessage = await rewriteFollowUp(message, history);
-    const advisoryHandoffs = await loadSupportAdvisoryHandoffs(context, domain, message);
+    const exactPilotQuestion=assistantPilotIntent(domain,message)||(domain==='finance'&&isFinanceRadarQuestion(message))?message:undefined;
+    // Explicit pilot references never inherit a prior decision or need an LLM rewrite.
+    const standaloneMessage=exactPilotQuestion??await rewriteFollowUp(message,
+      await getCoreConversationHistory(context.supabase,scope,conversation.id));
+    const advisoryHandoffs = exactPilotQuestion ? [] : await loadSupportAdvisoryHandoffs(context, domain, message);
     const advisoryContext = supportAdvisoryHandoffPrompt(
       advisoryHandoffs,
       'Si el caso ya no está respaldado o contradice la evidencia operacional actual, dilo explícitamente. No mantengas cifras, estados, causas, severidad ni prioridad sólo porque aparezcan en el handoff.',
@@ -208,7 +214,8 @@ export async function handlePersistentOperationalDomainAssistant(args: HandlerAr
       context,
       domain,
       allowedDomains: args.allowedDomains,
-      standaloneQuestion: domain === 'finance' || domain === 'inventory' ? standaloneMessage : undefined,
+      standaloneQuestion: exactPilotQuestion || (domain === 'finance' || domain === 'inventory' ? standaloneMessage : undefined),
+      exactPilotQuestion,
     });
     const payload = await operationalResponse.json().catch(() => null);
 
