@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { ArrowRight, Plus, Search } from 'lucide-react';
 import { sharedProjectHref } from '@/lib/project-control/project-review-links.mjs';
+import { CanonicalWorkbookReview } from '@/components/project-control/canonical-workbook-review';
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
 import { FormEvent, useRef, useState } from 'react';
 import useSWR from 'swr';
@@ -283,6 +284,7 @@ export default function IngenieriaProyectosPage() {
         </section>
       </> : null}
 
+      <CanonicalWorkbookReview />
       <SharedProjectPortfolio />
 
       {data ? (

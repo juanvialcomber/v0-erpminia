@@ -7,6 +7,7 @@ import useSWR from 'swr';
 import useSWRMutation from 'swr/mutation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { CanonicalWorkbookReview } from '@/components/project-control/canonical-workbook-review';
 import { StatePanel } from '@/components/ui/state-panel';
 import { DANIEL_METRIC_LABELS } from '@/lib/finance/daniel-master';
 import type { DanielCalculationTrace, DanielCalculation, DanielCalculationIssue, DanielMaster, DanielMasterCalculationRun, DanielMasterMetric, DanielMasterRow } from '@/lib/finance/daniel-master';
@@ -155,6 +156,7 @@ function DanielMasterContent() {
           </p>
         )}
       </header>
+      <CanonicalWorkbookReview />
 
       <section className="space-y-3 rounded-md border p-4" aria-label="Conciliación de indicadores">
         <div className="flex flex-wrap items-start justify-between gap-3">

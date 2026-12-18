@@ -1,0 +1,34 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getOrganizationContext } from '@/lib/api/organization-context';
+import { CONTRACT_WORKBOOK_SHA, projectWorkbookCases } from '@/lib/project-control/canonical-workbook-review.mjs';
+
+export const dynamic='force-dynamic';
+const headers={'Cache-Control':'private, no-store'};
+export async function GET(request:NextRequest){
+  const context=await getOrganizationContext(request);
+  if(!context.ok)return context.response;
+  const org=context.organizationId,db=context.supabase;
+  const access=await db.rpc('project_control_portfolio_v1',{p_organization_id:org,p_actor_id:context.userId,p_year:2027});
+  if(access.error?.code==='42501')return NextResponse.json({error:'Sin acceso a la revisión de proyectos.'},{status:403,headers});
+  if(access.error||!access.data)return NextResponse.json({error:'No se pudo verificar el acceso a proyectos.'},{status:503,headers});
+  const area=access.data.area;
+  if(!['finance','legal','engineering'].includes(area))return NextResponse.json({error:'Sin acceso a esta fuente.'},{status:403,headers});
+  const [source,manifest,sheets,rows]=await Promise.all([
+    db.from('production_source_documents').select('source_file,canonical_role,row_count,formula_count')
+      .eq('organization_id',org).eq('source_file_sha256',CONTRACT_WORKBOOK_SHA).maybeSingle(),
+    db.from('motil_email_source_manifest').select('sheet_count,source_profile,source_cutoff_date,ingest_state')
+      .eq('organization_id',org).eq('source_sha256',CONTRACT_WORKBOOK_SHA).eq('domain','legal_contract_progress').maybeSingle(),
+    db.from('production_source_sheet_registry').select('id',{count:'exact',head:true})
+      .eq('organization_id',org).eq('source_file_sha256',CONTRACT_WORKBOOK_SHA).eq('row_level_materialized',true),
+    db.from('production_source_normalized_records').select('id',{count:'exact',head:true})
+      .eq('organization_id',org).eq('source_file_sha256',CONTRACT_WORKBOOK_SHA).eq('record_type','daniel_contract_workbook_raw_row'),
+  ]);
+  const cases=projectWorkbookCases(manifest.data?.source_profile?.exelito_source_audit,area);
+  if([source,manifest,sheets,rows].some(result=>result.error)||!source.data||source.data.canonical_role!=='canonical'||
+     !manifest.data||manifest.data.ingest_state!=='staged'||!cases||sheets.count!==manifest.data.sheet_count||
+     rows.count!==source.data.row_count){
+    return NextResponse.json({error:'No se pudo verificar la cobertura completa de la fuente contractual.'},{status:503,headers});
+  }
+  return NextResponse.json({readOnly:true,area,source:{name:source.data.source_file,
+    sheets:sheets.count,rows:rows.count,formulas:source.data.formula_count,cutoff:manifest.data.source_cutoff_date},cases},{headers});
+}
