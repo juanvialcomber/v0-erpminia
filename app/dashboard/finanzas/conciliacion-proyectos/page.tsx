@@ -7,6 +7,8 @@ import {Button} from '@/components/ui/button';
 import {sourceLineDifference} from '@/lib/project-control/reconciliation-presentation.mjs';
 import {findReconciliationFolio,FOLIO_MAX_PAGES,RECONCILIATION_PAGE_SIZE} from '@/lib/project-control/reconciliation-folio-lookup.mjs';
 
+import {readReconciliationScope,reconciliationScopeSearch} from '@/lib/project-control/reconciliation-view-scope.mjs';
+
 const sources=[['accounting','Asientos contables'],['invoice','Facturas'],['order','Órdenes de compra'],['asset_cost','Costos de activos']] as const;
 type Kind=typeof sources[number][0];
 type Project={id:string;name:string};
@@ -87,11 +89,9 @@ export default function Reconciliation(){
   const lastTrigger=useRef<HTMLButtonElement|null>(null);
   const [selected,setSelected]=useState<Evidence|null>(null),[decision,setDecision]=useState('returned'),[reference,setReference]=useState(''),[document,setDocument]=useState(''),[busy,setBusy]=useState(false);
   useEffect(()=>{
-    const q=new URLSearchParams(window.location.search),m=q.get('period'),p=q.get('project'),source=q.get('fuente');
     const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago',year:'numeric',month:'2-digit'}).format(new Date());
-    setMonth(m&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)?m:current);
-    if(p&&/^[a-f0-9-]{36}$/i.test(p))setProject(p);
-    if(sources.some(([key])=>key===source))setKind(source as Kind);
+    const scope=readReconciliationScope(window.location.search,current);
+    setMonth(scope.period);setProject(scope.project);setKind(scope.source as Kind);setFilter(scope.filter);
     setReady(true);
   },[]);
   useEffect(()=>{
@@ -114,6 +114,15 @@ export default function Reconciliation(){
     folioController.current?.abort();
     folioController.current=null;
     setFolioBusy(false);setFolioError('');setFolioResult(null);
+  }
+  function changeScope(next: Partial<{period:string;source:Kind;project:string;filter:string}>){
+    const scope={period:month,source:kind,project,filter,...next};
+    if(scope.period===month&&scope.source===kind&&scope.project===project&&scope.filter===filter)return;
+    clearFolio();setFolio('');setPageQuery('');setOffset(0);setLoading(true);
+    setMonth(scope.period);setKind(scope.source);setProject(scope.project);setFilter(scope.filter);
+    const url=new URL(window.location.href);
+    url.search=reconciliationScopeSearch(url.search,scope);
+    if(url.href!==window.location.href)window.history.replaceState(null,'',url);
   }
   async function findFolio(){
     if(!canFindFolio||!folio.trim()||!data||folioBusy||busy||loading)return;
@@ -149,7 +158,7 @@ export default function Reconciliation(){
   const query=normalize(pageQuery.trim());
   const visibleRows=data?.rows.filter(row=>!query||[row.folio,row.external_id,row.supplier,row.account_name,row.asset_code].some(value=>value&&normalize(value).includes(query)))??[];
   function focusPending(){
-    clearFolio();setFilter('pending');setOffset(0);setPageQuery('');
+    changeScope({filter:'pending'});
     reviewFilter.current?.focus({preventScroll:true});
     reviewFilter.current?.scrollIntoView({block:'nearest'});
   }
@@ -165,15 +174,18 @@ export default function Reconciliation(){
 
     <section aria-label="Filtros" className="space-y-3 rounded-xl bg-card p-3 sm:p-4">
       <nav className="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 sm:grid-cols-4" aria-label="Fuentes de conciliación">
-        {sources.map(([key,name])=><button key={key} type="button" disabled={busy} aria-pressed={kind===key} onClick={()=>{if(kind!==key){clearFolio();setKind(key);setOffset(0);setPageQuery('')}}} className={`min-h-11 rounded-md px-2 py-2 text-sm leading-tight outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${kind===key?'bg-card text-foreground font-semibold':'text-muted-foreground hover:bg-card/60 hover:text-foreground'}`}>{name}</button>)}
+        {sources.map(([key,name])=><button key={key} type="button" disabled={busy} aria-pressed={kind===key} onClick={()=>changeScope({source:key})} className={`min-h-11 rounded-md px-2 py-2 text-sm leading-tight outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${kind===key?'bg-card text-foreground font-semibold':'text-muted-foreground hover:bg-card/60 hover:text-foreground'}`}>{name}</button>)}
       </nav>
       <div className="flex items-center justify-between gap-2 pt-1"><p className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground"><SlidersHorizontal className="size-4" aria-hidden="true"/> Alcance de revisión</p>
+        <div className="flex flex-wrap justify-end gap-1">
+        {project||filter!=='all'?<Button type="button" size="sm" variant="ghost" disabled={busy} onClick={()=>{changeScope({project:'',filter:'all'});reviewFilter.current?.focus()}} className="min-h-10">Limpiar filtros</Button>:null}
         <Button type="button" size="sm" variant="ghost" disabled={loading||busy} onClick={()=>{clearFolio();setReload(n=>n+1)}} className="min-h-10 gap-2"><RefreshCw aria-hidden="true" className="size-4"/>Actualizar</Button>
+        </div>
       </div>
       <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,.65fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
-        <label className="min-w-0 text-xs font-medium">Período<input type="month" min="2019-01" max="2100-12" value={month} disabled={busy} className={field} onChange={e=>{if(e.target.value){clearFolio();setMonth(e.target.value);setOffset(0);setPageQuery('')}}}/></label>
-        <label className="min-w-0 text-xs font-medium">Proyecto sugerido<select className={field} value={project} disabled={busy} onChange={e=>{clearFolio();setProject(e.target.value);setOffset(0);setPageQuery('')}}><option value="">Todos los registros</option>{project&&!data?.projects.some(p=>p.id===project)&&<option value={project}>Proyecto seleccionado</option>}{data?.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <label className="min-w-0 text-xs font-medium">Estado de revisión<select ref={reviewFilter} className={field+' scroll-mt-20'} value={filter} disabled={busy} onChange={e=>{clearFolio();setFilter(e.target.value);setOffset(0);setPageQuery('')}}><option value="all">Todos</option><option value="pending">Pendientes y excepciones</option><option value="eligible">Coincidencias por revisar</option><option value="stale">Fuente modificada</option><option value="reviewed">Con observación</option></select></label>
+        <label className="min-w-0 text-xs font-medium">Período<input type="month" min="2019-01" max="2100-12" value={month} disabled={busy} className={field} onChange={e=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value))changeScope({period:e.target.value})}}/></label>
+        <label className="min-w-0 text-xs font-medium">Proyecto sugerido<select className={field} value={project} disabled={busy} onChange={e=>changeScope({project:e.target.value})}><option value="">Todos los registros</option>{project&&!data?.projects.some(p=>p.id===project)&&<option value={project}>Proyecto seleccionado</option>}{data?.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="min-w-0 text-xs font-medium">Estado de revisión<select ref={reviewFilter} className={field+' scroll-mt-20'} value={filter} disabled={busy} onChange={e=>changeScope({filter:e.target.value})}><option value="all">Todos</option><option value="pending">Pendientes y excepciones</option><option value="eligible">Coincidencias por revisar</option><option value="stale">Fuente modificada</option><option value="reviewed">Con observación</option></select></label>
       </div>
     </section>
 
