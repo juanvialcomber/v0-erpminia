@@ -7,6 +7,7 @@ import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-o
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { findOtherRunningWorkOrder } from '@/lib/maintenance/other-running-work-order';
 import { getWorkOrderReleaseReadiness } from '@/lib/maintenance/work-order-release-readiness';
+import { workOrderMeterPair } from '@/lib/maintenance/work-order-terrain-input.mjs';
 import { readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
 import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopSiteFromRoleTitle } from '@/lib/maintenance/workshop-site-scope';
 
@@ -233,14 +234,34 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         );
       }
     }
-    if (body.meter_exit_reading !== undefined) {
-      const exit = body.meter_exit_reading;
-      const entry = body.meter_reading ?? currentOrderState.meter_reading;
-      if (!currentOrderState.canonical_asset_id || (exit !== null && (typeof exit !== 'number' || !Number.isFinite(exit) || exit < 0 || entry == null || exit < Number(entry)))) {
-        return NextResponse.json({ error: 'Lectura de salida inválida o inferior a la entrada.' }, { status: 400 });
+    const changesMeter = body.meter_reading !== undefined || body.meter_exit_reading !== undefined || body.meter_unit !== undefined;
+    if (changesMeter) {
+      if (!currentOrderState.canonical_asset_id) {
+        return NextResponse.json({ error: 'Vincula un equipo antes de registrar sus lecturas.' }, { status: 400 });
+      }
+      const entry = body.meter_reading !== undefined ? body.meter_reading : currentOrderState.meter_reading;
+      const exit = body.meter_exit_reading !== undefined ? body.meter_exit_reading : currentOrderState.meter_exit_reading;
+      if (entry !== null || exit !== null) {
+        const pair = workOrderMeterPair(entry, exit);
+        if (!pair.ok) return NextResponse.json({ error: pair.error }, { status: 400 });
+        if (body.meter_reading !== undefined) body.meter_reading = pair.entry;
+        if (body.meter_exit_reading !== undefined) body.meter_exit_reading = pair.exit;
+      }
+      if (currentOrderState.meter_unit && body.meter_unit !== undefined && currentOrderState.meter_unit !== body.meter_unit && (currentOrderState.meter_reading != null || currentOrderState.meter_exit_reading != null)) {
+        return NextResponse.json({ error: 'No puedes cambiar la unidad de una lectura ya registrada.' }, { status: 400 });
       }
     }
-    if (body.meter_reading !== undefined && body.meter_reading !== null && (!Number.isFinite(Number(body.meter_reading)) || Number(body.meter_reading) < 0)) return NextResponse.json({error:'Lectura de entrada inválida'},{status:400});
+    const scopedUpdate = (values: Record<string, unknown>) => context.supabase
+      .from('maintenance_work_orders').update(values).eq('id', id).eq('organization_id', context.organizationId);
+    function constrainMeterWrite(update: ReturnType<typeof scopedUpdate>) {
+      if (!changesMeter) return update;
+      for (const field of ['status', 'canonical_asset_id', 'meter_unit', 'meter_reading', 'meter_exit_reading'] as const) {
+        const value = currentOrderState[field];
+        update = value == null ? update.is(field, null) : update.eq(field, value);
+      }
+      if (!hasModuleWrite && executionAccess.ok) update = update.eq('assigned_person_id', executionAccess.personId);
+      return update;
+    }
     if (body.status === 'in_progress') {
       const releaseReadiness = await getWorkOrderReleaseReadiness(context.supabase, context.organizationId, id);
       if (!releaseReadiness.ready) {
@@ -300,8 +321,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (body.meter_reading !== undefined) closureData.meter_reading = body.meter_reading;
       if (body.meter_unit !== undefined) closureData.meter_unit = body.meter_unit;
       if (body.meter_exit_reading !== undefined) closureData.meter_exit_reading = body.meter_exit_reading;
-      const { error: detailError } = await context.supabase.from('maintenance_work_orders').update(closureData).eq('id', id).eq('organization_id', context.organizationId);
+      const { data: savedDetails, error: detailError } = await constrainMeterWrite(
+        scopedUpdate(closureData),
+      ).select('id').maybeSingle();
       if (detailError) throw detailError;
+      if (!savedDetails) return NextResponse.json({ error: 'La OT cambió. Vuelve a abrirla antes de cerrarla.' }, { status: 409 });
       const { error: closeError } = await context.supabase.rpc('close_work_order_safely', { p_work_order_id: id });
       if (closeError) throw closeError;
       const { data: closed, error: loadError } = await context.supabase.from('maintenance_work_orders').select('*').eq('id', id).eq('organization_id', context.organizationId).single();
@@ -354,8 +378,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       updateData.cost_center_id = nextCostCenterId;
     }
 
-    const { data, error } = await context.supabase.from('maintenance_work_orders').update(updateData).eq('id', id).eq('organization_id', context.organizationId).select('*').single();
+    const { data, error } = await constrainMeterWrite(
+      scopedUpdate(updateData),
+    ).select('*').maybeSingle();
     if (error) throw error;
+    if (!data) return NextResponse.json({ error: 'La OT cambió. Vuelve a abrirla antes de guardar las lecturas.' }, { status: 409 });
     const changedFields = ['title','description','work_type','priority','scheduled_date','status']
       .filter((key) => updateData[key] !== undefined);
     if (changedFields.length > 0) {

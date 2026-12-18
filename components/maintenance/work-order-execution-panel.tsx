@@ -1,4 +1,6 @@
 'use client';
+import { TerrainWorkOrderMeter } from '@/components/maintenance/terrain-work-order-meter';
+import { formatWorkOrderMeter } from '@/lib/maintenance/work-order-terrain-input.mjs';
 import { formatWorkOrderDate } from '@/lib/maintenance/work-order-calendar-date.mjs';
 
 import { useState } from 'react';
@@ -98,14 +100,12 @@ type WorkOrderSummary = {
   preventive_actions?: string | null;
 };
 
-export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly = false }: { workOrderId: string; equipmentLabel: string; readOnly?: boolean }) {
+export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly = false, canEditMeters = false, onMetersSaved }: { workOrderId: string; equipmentLabel: string; readOnly?: boolean; canEditMeters?: boolean; onMetersSaved?: () => void | Promise<unknown> }) {
   const { data: photoData } = useSWR(workOrderId ? `/api/maintenance/work-orders/${workOrderId}/evidence` : null, fetcher);
   const { data, error, isLoading, mutate } = useSWR(
     workOrderId ? `/api/maintenance/work-orders/${workOrderId}/execution` : null,
     fetcher,
   );
-  const [entryMeter, setEntryMeter] = useState('');
-  const [exitMeter, setExitMeter] = useState('');
   const [technicianId, setTechnicianId] = useState('');
   const [supportPersonId, setSupportPersonId] = useState('');
   const [hours, setHours] = useState('');
@@ -135,21 +135,6 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
   const costs = data?.costs || {};
   const reportPhotos = (Array.isArray(photoData?.evidence) ? photoData.evidence : []).filter((photo: { signed_url?: string | null }) => Boolean(photo.signed_url)) as Array<{ id: string; signed_url: string; file_name?: string | null }>;
 
-  const saveMeters = async () => {
-    setBusyKey('meters');
-    setMessage(null);
-    try {
-      const response = await fetch(`/api/maintenance/work-orders/${workOrderId}`, {
-        method: 'PATCH', credentials: 'include', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({meter_reading: Number(entryMeter || workOrder.meter_reading), meter_unit: 'hours', meter_exit_reading: exitMeter === '' ? workOrder.meter_exit_reading ?? null : Number(exitMeter)})
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'No se pudo guardar el horómetro');
-      await mutate();
-      setEntryMeter(''); setExitMeter('');
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'No se pudo guardar'); }
-    finally { setBusyKey(null); }
-  };
   const printReport = async () => {
     const images = Array.from(document.querySelectorAll<HTMLImageElement>('#work-order-final-report img'));
     await Promise.all(images.map(async (img) => {
@@ -251,7 +236,10 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
         #work-order-final-report section { break-inside: avoid; }
         #work-order-final-report .ot-print-title { color: #293B38 !important; }
       }`}</style>
-      {!readOnly && workOrder.canonical_asset_id && !['completed','closed','cancelled','canceled'].includes(workOrder.status || '') && (!workOrder.meter_unit || workOrder.meter_unit === 'hours') ? <Card className="print:hidden"><CardHeader><CardTitle className="text-base">Horómetros de intervención</CardTitle></CardHeader><CardContent className="grid gap-3 sm:grid-cols-2"><div><Label>Entrada (h)</Label><Input type="number" min="0" step="any" value={entryMeter || String(workOrder.meter_reading ?? '')} onChange={e=>setEntryMeter(e.target.value)} /></div><div><Label>Salida (h)</Label><Input type="number" min="0" step="any" value={exitMeter || String(workOrder.meter_exit_reading ?? '')} onChange={e=>setExitMeter(e.target.value)} /></div><Button disabled={busyKey !== null || (entryMeter === '' && workOrder.meter_reading == null)} onClick={()=>void saveMeters()}>Guardar horómetros</Button>{message ? <p role="alert">{message}</p> : null}</CardContent></Card> : null}
+      {!readOnly && canEditMeters && workOrder.canonical_asset_id && !['completed', 'closed', 'cancelled', 'canceled'].includes(workOrder.status || '') && (!workOrder.meter_unit || workOrder.meter_unit === 'hours') ? (
+        <div className="print:hidden"><TerrainWorkOrderMeter key={workOrderId} workOrderId={workOrderId}
+          initialEntry={workOrder.meter_reading} initialExit={workOrder.meter_exit_reading} onSaved={() => Promise.all([mutate(), onMetersSaved?.()])} /></div>
+      ) : null}
       <Card className="shadow-none print:shadow-none" id="work-order-final-report">
         <div className="ot-print-header hidden items-center justify-between gap-8 px-6 pt-5 print:flex">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -321,7 +309,10 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
             <div><p className="text-xs text-muted-foreground">Personal asignado</p><p className="mt-1 font-medium">{workOrder.assigned_to_name || 'Sin asignar'}</p><p className="text-xs text-muted-foreground">{labor.length ? `${labor.length} registro(s) de mano de obra` : 'Horas de mano de obra sin registrar'}</p></div>
             <div><p className="text-xs text-muted-foreground">Costo registrado</p><p className="mt-1 font-medium">{Number(costs.total_cost || 0) > 0 ? money(costs.total_cost) : 'Pendiente de valorización'}</p></div>
           </div>
-          <section className="grid grid-cols-2 gap-4 rounded-lg border p-4"><div>Lectura de entrada: {workOrder.meter_reading ?? 'Sin registro'} {workOrder.meter_unit || ''}</div><div>Lectura de salida: {workOrder.meter_exit_reading ?? 'Sin registro'} {workOrder.meter_unit || ''}</div></section>
+          {workOrder.canonical_asset_id ? <section className="grid grid-cols-2 gap-4 rounded-lg border p-4 print:break-inside-avoid" aria-label="Lecturas del equipo">
+            <div>Lectura de entrada: <strong>{formatWorkOrderMeter(workOrder.meter_reading, workOrder.meter_unit)}</strong></div>
+            <div>Lectura de salida: <strong>{formatWorkOrderMeter(workOrder.meter_exit_reading, workOrder.meter_unit)}</strong></div>
+          </section> : null}
           <section className="rounded-lg border-2 border-[#CE814C] bg-[#F4EEE7] p-4 text-[#293B38] print:break-inside-avoid" aria-label="Validación de supervisor">
             <h2 className="text-sm font-bold uppercase tracking-wide">Validación de supervisor</h2>
             {supervisorReview?.status === 'approved' ? (

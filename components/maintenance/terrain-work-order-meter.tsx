@@ -11,12 +11,16 @@ export function TerrainWorkOrderMeter({ workOrderId, initialEntry, initialExit, 
   const [entry, setEntry] = useState<string | null>(null);
   const [exit, setExit] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ error: boolean; message: string; field?: 'entry' | 'exit' } | null>(null);
   const inputValue = entry ?? String(initialEntry ?? '');
   const outputValue = exit ?? String(initialExit ?? '');
   async function save() {
-    const patch = terrainMeterPatch(inputValue, outputValue);
-    if (!patch.ok) { setFeedback({ error: true, message: patch.error }); return; }
+    const patch = terrainMeterPatch(inputValue, outputValue, initialEntry, initialExit);
+    if (!patch.ok) { setFeedback({ error: true, message: patch.error, field: patch.field }); return; }
+    if (patch.data.meter_reading === undefined && patch.data.meter_exit_reading === undefined) {
+      setFeedback({ error: false, message: 'Sin cambios en las lecturas.' });
+      return;
+    }
     setBusy(true);
     setFeedback(null);
     try {
@@ -39,8 +43,8 @@ export function TerrainWorkOrderMeter({ workOrderId, initialEntry, initialExit, 
     <p className="font-semibold">Horómetros de intervención</p>
     <p className="text-sm text-muted-foreground">Registra la lectura del equipo. Puedes guardar la entrada ahora y completar la salida después.</p>
     <div className="grid grid-cols-2 gap-3">
-      <label className="space-y-1 text-sm"><span>Entrada (h)</span><input inputMode="decimal" value={inputValue} onChange={(e) => setEntry(e.target.value)} className="block h-11 w-full rounded-md border bg-background px-3" /></label>
-      <label className="space-y-1 text-sm"><span>Salida (h)</span><input inputMode="decimal" value={outputValue} onChange={(e) => setExit(e.target.value)} className="block h-11 w-full rounded-md border bg-background px-3" /></label>
+      <label className="space-y-1 text-sm"><span>Entrada (h)</span><input inputMode="decimal" disabled={busy} aria-invalid={feedback?.field === 'entry'} value={inputValue} onChange={(e) => setEntry(e.target.value)} className="block h-11 w-full rounded-md border bg-background px-3" /></label>
+      <label className="space-y-1 text-sm"><span>Salida (h)</span><input inputMode="decimal" disabled={busy} aria-invalid={feedback?.field === 'exit'} value={outputValue} onChange={(e) => setExit(e.target.value)} className="block h-11 w-full rounded-md border bg-background px-3" /></label>
     </div>
     <Button type="button" disabled={busy || (entry === null && exit === null)} onClick={() => void save()}>Guardar horómetros</Button>
     {feedback ? <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-sm text-destructive' : 'text-sm'}>{feedback.message}</p> : null}
