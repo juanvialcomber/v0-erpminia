@@ -62,7 +62,7 @@ test('treasury exposes Laudus open exposure as read-only evidence without creati
   assert.match(route,/No constituye una CxP aprobada en MOTIL ni habilita pagos/);
   assert.match(page,/Exposición financiera observada/);
   assert.match(page,/Fuente financiera · sólo lectura/);
-  assert.match(page,/No se puede registrar pago desde estas partidas hasta que la obligación sea promovida y aprobada en MOTIL/);
+  assert.match(page,/No se puede registrar pago desde estas partidas/);
 });
 
 

@@ -46,8 +46,8 @@ test('procurement API exposes exception resolution and payment approval', () => 
 test('supplier invoice workspace shows open exceptions and audited payment approval', () => {
   assert.match(page, /ProgressiveInvoiceWorkflow/);
   assert.match(ui, /Excepciones abiertas/);
-  assert.match(ui, /Aprobar pago/);
+  assert.match(ui, /Aprobar factura para Tesorería/);
   assert.match(ui, /Aceptar excepción de pago/);
   assert.match(ui, /Fundamento de la decisión/);
-  assert.match(ui, /Pago aprobado/);
+  assert.match(ui, /Obligación aprobada/);
 });
