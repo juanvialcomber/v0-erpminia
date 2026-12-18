@@ -110,4 +110,6 @@ test('Legal retains existing portfolio without receiving dual-module reconciliat
   assert.match(panel,/Propuesta sin confirmar/);
   assert.match(panel,/No crean proyectos/);
   assert.match(panel,/cellFormula:true/);
+  assert.match(portfolio,/event.target!==event.currentTarget/);
+  assert.match(panel,/event.target!==event.currentTarget/);
 });

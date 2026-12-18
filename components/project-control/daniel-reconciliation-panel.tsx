@@ -136,7 +136,7 @@ export function DanielReconciliationPanel({year,area}:{year:number;area:'finance
   const candidate=(row:ReconciliationData['rows'][number])=>Boolean(row.center||row.projectCandidates.length);
   const filtered=data?.rows.filter(row=>filter==='all'||(filter==='candidate')===candidate(row))??[];
   const proposed=data?.rows.filter(row=>row.label&&proposals[row.row]&&(proposals[row.row].projectId||proposals[row.row].centerId||proposals[row.row].note.trim())).length??0;
-  return <details className="rounded-md bg-muted/30 px-3 py-3" onToggle={event=>{const next=event.currentTarget.open;setOpen(next);if(next){setResult(null);setProposals({});}}}>
+  return <details className="rounded-md bg-muted/30 px-3 py-3" onToggle={event=>{if(event.target!==event.currentTarget)return;const next=event.currentTarget.open;setOpen(next);if(next){setResult(null);setProposals({});}}}>
     <summary className="cursor-pointer text-sm font-medium">Conciliar fuentes de Daniel y cartera</summary>
     {open?<div className="mt-3 space-y-4">
       {!result?<p role="status" className="text-sm text-muted-foreground">Consultando fuentes…</p>:result.error?<div className="space-y-2"><p role="alert" className="text-sm">{result.error===403?'No tienes acceso a esta conciliación.':'No se pudieron consultar todas las fuentes.'}</p><Button type="button" variant="outline" size="sm" onClick={()=>{setResult(null);setRetry(n=>n+1)}}>Reintentar</Button></div>:null}

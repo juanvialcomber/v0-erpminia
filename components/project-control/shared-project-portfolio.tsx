@@ -32,7 +32,7 @@ export function SharedProjectPortfolio(){
  const current=result?.year===year&&result.retry===retry?result:null;
  const data=current?.data;
  return <section className="rounded-lg border bg-card" aria-label="Cartera compartida de proyectos">
-   <details onToggle={event=>{setOpen(event.currentTarget.open);setResult(null);}}>
+   <details onToggle={event=>{if(event.target!==event.currentTarget)return;setOpen(event.currentTarget.open);setResult(null);}}>
      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Control de proyectos y presupuesto<span className="mt-1 block text-xs font-normal text-muted-foreground">Cartera compartida entre Ingeniería, Legal y Finanzas</span></summary>
      {open?<div className="space-y-4 border-t p-4">
        <div className="flex flex-wrap items-center justify-between gap-3">
