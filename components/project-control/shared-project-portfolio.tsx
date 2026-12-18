@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { projectEvidenceHref, sharedProjectHref, sharedProjectId, visibleProjectRows } from '@/lib/project-control/project-review-links.mjs';
+import { projectEvidenceHref, sharedProjectId, visibleProjectRows } from '@/lib/project-control/project-review-links.mjs';
+import { legalBudgetYear, legalProjectContractHref, legalProjectYearHref } from '@/lib/project-control/legal-contract-focus.mjs';
 import type { LegalProjectContractPreview } from '@/lib/project-control/legal-project-contracts.mjs';
 import { Button } from '@/components/ui/button';
 import { DanielReconciliationPanel } from '@/components/project-control/daniel-reconciliation-panel';
@@ -16,17 +17,21 @@ const descriptions = { engineering:'Revisa la cartera y el avance físico.', leg
 export function SharedProjectPortfolio({legalReview=false}:{legalReview?:boolean}={}){
  const [open,setOpen]=useState(false);
  const [focusProject,setFocusProject]=useState<string|null>(null);
+ const [year,setYear]=useState(2027);
  useEffect(()=>{
    const params=new URLSearchParams(window.location.search);
    const id=sharedProjectId(params.get('project'));
    if(params.getAll('project').length===1&&id){
      setFocusProject(id);
+     if(params.getAll('year').length===1){
+       const restored=legalBudgetYear(params.get('year'));
+       if(restored)setYear(restored);
+     }
      setOpen(true);
    }
  },[]);
- const [year,setYear]=useState(2027);
  const [retry,setRetry]=useState(0);
- const [result,setResult]=useState<{year:number;retry:number;data?:Portfolio;error?:number}|null>(null);
+ const [result,setResult]=useState<{year:number;retry:number;focus:string|null;data?:Portfolio;error?:number}|null>(null);
  useEffect(()=>{
    if(!open)return;
    setResult(null);
@@ -37,23 +42,25 @@ export function SharedProjectPortfolio({legalReview=false}:{legalReview?:boolean
    if(contractProject)params.set('legalProject',contractProject);
    fetch('/api/project-control/portfolio?'+params,{credentials:'include',cache:'no-store',signal:controller.signal})
      .then(async response=>{
-       if(!response.ok){if(active)setResult({year,retry,error:response.status});return;}
+       if(!response.ok){if(active)setResult({year,retry,focus:focusProject,error:response.status});return;}
        const data:Portfolio=await response.json();
        if(!Array.isArray(data.projects)||!Array.isArray(data.centers)||!Object.hasOwn(descriptions,data.area)||data.year!==year)throw new Error('Invalid portfolio');
-       if(active)setResult({year,retry,data});
+       if(active)setResult({year,retry,focus:focusProject,data});
      })
-     .catch(()=>{if(active)setResult({year,retry,error:503});});
+     .catch(()=>{if(active)setResult({year,retry,focus:focusProject,error:503});});
    return ()=>{active=false;controller.abort();};
  },[open,year,retry,legalReview,focusProject]);
- const current=result?.year===year&&result.retry===retry?result:null;
+ const current=result?.year===year&&result.retry===retry&&result.focus===focusProject?result:null;
  const data=current?.data;
  const visibleProjects=visibleProjectRows(data?.projects??[],focusProject);
  function clearFocus(){
    setFocusProject(null);
    const url=new URL(window.location.href);
    url.searchParams.delete('project');
+   url.searchParams.delete('year');
    window.history.replaceState(null,'',url);
  }
+ const years=Array.from(new Set([2027,2028,2029,2030,2031,year])).sort((a,b)=>a-b);
  const closeHref=data?.area==='finance'?'/dashboard/finanzas/cierre-mensual':data?.area==='engineering'?'/dashboard/ingenieria/proyectos/cierre-mensual':data?.area==='legal'?'/dashboard/legal/cierre-mensual':null;
  return <section id="cartera-compartida" className="scroll-mt-20 rounded-xl bg-card" aria-label="Cartera compartida de proyectos">
    <details open={open} onToggle={event=>{if(event.target!==event.currentTarget||event.currentTarget.open===open)return;setOpen(event.currentTarget.open);setResult(null);}}>
@@ -65,7 +72,7 @@ export function SharedProjectPortfolio({legalReview=false}:{legalReview?:boolean
          <Button type="button" variant="ghost" size="sm" onClick={clearFocus}>Ver toda la cartera</Button>
        </div>:null}
        <div className="flex flex-wrap items-center justify-between gap-3">
-         <label className="flex items-center gap-2 text-sm">Año presupuestario<select className="min-h-10 rounded-md border bg-background px-3" value={year} onChange={event=>setYear(Number(event.target.value))}>{Array.from({length:5},(_,i)=>2027+i).map(y=><option key={y} value={y}>{y}</option>)}</select></label>
+         <label className="flex items-center gap-2 text-sm">Año presupuestario<select className="min-h-10 rounded-md border bg-background px-3" value={year} onChange={event=>setYear(Number(event.target.value))}>{years.map(y=><option key={y} value={y}>{y}</option>)}</select></label>
          <Button variant="outline" size="sm" onClick={()=>setRetry(n=>n+1)}>Actualizar</Button>
        </div>
        {!current?<p role="status" className="text-sm text-muted-foreground">Consultando cartera…</p>:current.error?<p role="status" className="text-sm text-muted-foreground">{current.error===401||current.error===403?'No tienes acceso a esta cartera.':'No se pudo consultar la cartera. Usa Actualizar para reintentar.'}</p>:data?<>
@@ -81,7 +88,7 @@ export function SharedProjectPortfolio({legalReview=false}:{legalReview?:boolean
            <div><p className="text-xs text-muted-foreground">Avance físico</p><p className="text-sm">{p.physical_progress_pct===null?'Sin registro':p.physical_progress_pct+'%'}</p></div>
            <div><p className="text-xs text-muted-foreground">Contratos vinculados</p><p className="text-sm">{p.contract_count}</p></div>
            {legalReview&&data.area==='legal'&&!focusProject?<div className="md:col-span-4">
-             {sharedProjectHref('legal',p.id)?<a href={sharedProjectHref('legal',p.id)??undefined} className="inline-flex min-h-10 items-center rounded-md bg-muted px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary">Revisar contratos: {p.project_name}</a>:null}
+             {legalProjectYearHref(p.id,year)?<a href={legalProjectYearHref(p.id,year)??undefined} className="inline-flex min-h-10 items-center rounded-md bg-muted px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary">Revisar contratos: {p.project_name}</a>:null}
            </div>:null}
            {data.area==='finance'?<div className="flex flex-wrap items-center gap-2 md:col-span-4">
              {([{kind:'invoice',label:'Revisar facturas sugeridas'},{kind:'order',label:'Revisar OC sugeridas'}]).map(({kind,label})=>{
@@ -98,12 +105,15 @@ export function SharedProjectPortfolio({legalReview=false}:{legalReview?:boolean
            data.legalContracts?.projectId===focusProject?<>
              <p role="status" className="text-xs font-medium">{data.legalContracts.total===0?'No hay contratos vinculados en MOTIL. Esto no acredita que no existan contratos.':`${data.legalContracts.rows.length} de ${data.legalContracts.total} vínculos consultables${data.legalContracts.truncated?' · vista parcial':''}.`}</p>
              {data.legalContracts.unverified>0?<p className="text-xs">Hay vínculos cuyo contrato no se pudo verificar.</p>:null}
-             {data.legalContracts.rows.length?<ul className="space-y-2">{data.legalContracts.rows.map(c=><li key={c.id} className="space-y-1 rounded-md bg-card p-3 text-sm">
+             {data.legalContracts.rows.length?<ul className="space-y-2">{data.legalContracts.rows.map(c=>{
+               const detailHref=legalProjectContractHref(c.id,focusProject,year);
+               return <li key={c.id} className="space-y-1 rounded-md bg-card p-3 text-sm">
                <p className="break-words font-medium">{c.number?c.number+' · ':''}{c.title??'Contrato sin título registrado'}</p>
                <p className="text-xs text-muted-foreground">{c.status?'Estado en registro: '+c.status:'Estado no informado'}{c.endDate?' · Vence '+c.endDate:''}</p>
                <p className="break-words text-xs">Referencia del vínculo: {c.reference??'Sin referencia registrada'}</p>
                <p className="text-xs font-medium">{c.hasFile?'Archivo registrado en la ficha contractual':'Sin archivo contractual registrado'}</p>
-             </li>)}</ul>:null}
+               {detailHref?<Link href={detailHref} prefetch={false} className="inline-flex min-h-10 items-center text-xs font-semibold underline">Abrir control de este contrato</Link>:null}
+             </li>})}</ul>:null}
            </>:<p role="status" className="text-sm">Consultando contratos vinculados…</p>}
          </section>:null}
          {focusProject?null:data.area==='finance'||data.area==='engineering'?<DanielReconciliationPanel key={year} year={year} area={data.area}/>:null}
