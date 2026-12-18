@@ -149,6 +149,7 @@ export default function ComprasPage() {
         <div className="grid gap-px border-t bg-border sm:grid-cols-2 lg:grid-cols-4">
           {[
             ['/dashboard/compras/facturas','Facturas y pagos'],
+            ['/dashboard/traspasos/conformidad','Conformidad de servicios'],
             ['/dashboard/compras/documentos','Documentos'],
             ['/dashboard/compras/fuentes','Fuentes'],
             ['/dashboard/compras/calendario','Calendario'],

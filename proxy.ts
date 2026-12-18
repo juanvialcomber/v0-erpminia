@@ -246,6 +246,7 @@ function financeManagerAllowed(path: string, method: string): boolean {
   if (path === '/api/actions/state') return true;
   // Exact read dependencies for the handoff and finance dossier; their handlers
   // still enforce their own module access and same-organization scope.
+  if (path === '/api/gerencia/traspasos/conformidad') return readOnly || method === 'POST'; // API verifica el caso y su responsable.
   if (['/api/gerencia/traspasos','/api/gerencia/traspasos/constancias','/api/finance/laudus-order-trace','/api/finance/laudus-invoice-lines','/api/finance/laudus-invoice-payments'].includes(path)) return readOnly;
   // Route-level finance permissions and organization checks govern review decisions.
   if (path === '/api/integrations/laudus/finance-reconciliation-review') return readOnly || method === 'POST';
