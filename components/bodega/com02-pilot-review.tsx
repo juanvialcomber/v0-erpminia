@@ -7,6 +7,7 @@ import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
 import {com02PilotReview} from '@/lib/bodega/com02-pilot-review.mjs';
+import {com02CaseHref} from '@/lib/procurement/com02-case-reference.mjs';
 import {parseVoucherFolio} from '@/lib/bodega/voucher-queue.mjs';
 
 const stateCopy = {
@@ -27,12 +28,14 @@ function amount(value:string|null,unit:string|null) {
   return value!==null && unit!==null ? `${value.replace('.',',')} ${unit}` : 'Sin dato verificable';
 }
 
-export function Com02PilotReview() {
+export function Com02PilotReview({caseReference,cacheScope='standalone'}:{caseReference?:string|null;cacheScope?:string}={}) {
+  const embedded=caseReference!==undefined;
   const [input,setInput]=useState('');
-  const [folio,setFolio]=useState<string|null>(null);
+  const [localFolio,setFolio]=useState<string|null>(null);
+  const folio=embedded?caseReference:localFolio;
   const [invalid,setInvalid]=useState(false);
   const lookup=folio ? `/api/bodega/vales?folio=${encodeURIComponent(folio)}` : null;
-  const {data,error,isLoading,isValidating,mutate}=useSWR(lookup,readVoucher,{shouldRetryOnError:false});
+  const {data,error,isLoading,isValidating,mutate}=useSWR(lookup?[lookup,cacheScope] as const:null,([url])=>readVoucher(url),{shouldRetryOnError:false,revalidateOnMount:true});
   const result=folio && !isValidating && data!==undefined && !error ? com02PilotReview(data,folio) : null;
   return <section aria-labelledby="com02-pilot-title" className="space-y-4 rounded-xl bg-muted/45 p-4 sm:p-5">
     <div>
@@ -40,7 +43,7 @@ export function Com02PilotReview() {
       <h2 id="com02-pilot-title" className="mt-1 text-lg font-semibold">Revisar un vale del piloto</h2>
       <p className="mt-1 text-sm text-muted-foreground">Parte con una OT real. Confirma con el responsable el material, la cantidad, la unidad y quién lo retira.</p>
     </div>
-    <form className="space-y-2" onSubmit={event=>{
+    {!embedded && <form className="space-y-2" onSubmit={event=>{
       event.preventDefault();
       const parsed=parseVoucherFolio(input);
       setInvalid(!parsed);
@@ -55,8 +58,9 @@ export function Com02PilotReview() {
         <Button type="submit" variant="outline">Consultar vale</Button>
       </div>
       {invalid && <p id="com02-folio-error" role="alert" className="text-sm text-destructive">Ingresa un folio válido.</p>}
-    </form>
+    </form>}
     <div aria-live="polite" className="space-y-3 text-sm">
+      {embedded && !folio && <p className="text-muted-foreground">Ingresa y consulta un folio para ver su detalle.</p>}
       {folio && (isLoading || isValidating) && <p>Consultando vale…</p>}
       {error && folio && !isValidating && <p>{stateCopy.unavailable}</p>}
       {result && result.state!=='review' && <p className="font-medium">{stateCopy[result.state]}</p>}
@@ -83,6 +87,7 @@ export function Com02PilotReview() {
       </ol>
       <Link className="mt-2 inline-block font-medium text-foreground underline underline-offset-4" href="/dashboard/compras/flujo#revision-recepcion-com02">Revisar partidas de la OC en Compras</Link>
     </details>
+    {!embedded && <Link className="inline-block text-sm font-medium underline underline-offset-4" href={com02CaseHref(result?.state==='review'?folio:null,null)}>Revisar junto a una OC</Link>}
     <p className="text-xs text-muted-foreground">Solo consulta. No modifica saldos, vales ni el estado de la Gantt.</p>
   </section>;
 }
