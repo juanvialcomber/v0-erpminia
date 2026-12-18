@@ -68,3 +68,40 @@ test('generated operational order numbers never turn UAT intake evidence into pr
   assert.match(route,/procurement_intake_requests!procurement_operational_orders_intake_request_id_fkey!inner/);
   assert.match(route,/\.eq\('intake.organization_id',org\)\.eq\('intake.evidence_scope','operational'\)/);
 });
+
+// GER-01: the five acceptance examples from the reviewed Gantt packet.
+test('GER-01 accepts a valid cutoff',()=>{
+  assert.deepEqual(summarizeGanttSource(...[[{"source_file":"corte.xlsx","period_start":"2026-11-01","period_end":"2026-11-30"}],null,"2026-12-12"]),{"state":"available","file":"corte.xlsx","start":"2026-11-01","end":"2026-11-30"});
+});
+test('GER-01 reports missing evidence',()=>{
+  assert.deepEqual(summarizeGanttSource(...[[],null,"2026-12-12"]),{"state":"missing","file":null,"start":null,"end":null});
+});
+test('GER-01 rejects a future cutoff',()=>{
+  assert.deepEqual(summarizeGanttSource(...[[{"source_file":"corte.xlsx","period_start":"2026-11-01","period_end":"2026-12-13"}],null,"2026-12-12"]),{"state":"conflict","file":null,"start":null,"end":null});
+});
+test('GER-01 rejects a nonexistent calendar date',()=>{
+  assert.deepEqual(summarizeGanttSource(...[[{"source_file":"corte.xlsx","period_start":"2026-11-01","period_end":"2026-11-31"}],null,"2026-12-12"]),{"state":"conflict","file":null,"start":null,"end":null});
+});
+test('GER-01 rejects a newer row after an older first row',()=>{
+  assert.deepEqual(summarizeGanttSource(...[[{"source_file":"corte.xlsx","period_start":"2026-11-01","period_end":"2026-11-30"},{"source_file":"mas-nuevo.xlsx","period_start":"2026-11-01","period_end":"2026-12-04"}],null,"2026-12-12"]),{"state":"conflict","file":null,"start":null,"end":null});
+});
+test('GER-01 handles leap years and rejects malformed or reversed bounds',()=>{
+  const leap={source_file:'corte.xlsx',period_start:'2024-02-01',period_end:'2024-02-29'};
+  const conflict={state:'conflict',file:null,start:null,end:null};
+  assert.equal(summarizeGanttSource([leap],null,'2024-03-01').state,'available');
+  for (const row of [
+    {...leap,period_start:'2024-02-30'},
+    {...leap,period_end:'2023-02-29'},
+    {...leap,period_end:'2024-2-29'},
+    {...leap,period_start:'2024-03-01'},
+  ]) assert.deepEqual(summarizeGanttSource([row],null,'2024-03-01'),conflict);
+  assert.deepEqual(summarizeGanttSource([leap],null,'2024-02-30'),conflict);
+});
+test('GER-01 preserves a correctly descending pair and rejects a malformed alternate cutoff',()=>{
+  const current={source_file:'actual.xlsx',period_start:'2026-11-01',period_end:'2026-11-30'};
+  const older={source_file:'previo.xlsx',period_start:'2026-10-01',period_end:'2026-10-31'};
+  assert.deepEqual(summarizeGanttSource([current,older],null,'2026-12-12'),
+    {state:'available',file:'actual.xlsx',start:'2026-11-01',end:'2026-11-30'});
+  assert.deepEqual(summarizeGanttSource([current,{...older,period_end:'2026-10-32'}],null,'2026-12-12'),
+    {state:'conflict',file:null,start:null,end:null});
+});
