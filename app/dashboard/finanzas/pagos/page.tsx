@@ -188,7 +188,8 @@ export default function PayablesPage() {
   if (unreconciled.length) {
     nextTitle = 'Conciliar un pago registrado';
     nextDescription = 'Hay un pago registrado en MOTIL pendiente de contrastar con evidencia bancaria. No vuelvas a registrar ese pago.';
-    nextControl = <Button onClick={() => openReconcile(unreconciled[0])} disabled={!canEdit}><Landmark className="mr-2 h-4 w-4"/>Revisar comprobante</Button>;
+    const invoiceId=payables.find(row=>row.id===unreconciled[0].payable_id)?.invoice_id;
+    nextControl=invoiceId?<Link href={invoiceDossierHref(invoiceId)} prefetch={false} className="text-sm font-semibold text-primary underline underline-offset-4">Abrir factura y revisar comprobante</Link>:null;
   } else if (dueMissing.length) {
     nextTitle = 'Definir vencimiento';
     nextDescription = `Factura ${dueMissing[0].invoice_number}: la obligación ya está aprobada; falta registrar la fecha que indica el respaldo.`;
@@ -210,7 +211,7 @@ export default function PayablesPage() {
     const item=handoff.rows[0];
     nextTitle=item.label;
     nextDescription=`Factura ${item.invoiceNumber} · Le toca a: ${item.owner}. ${item.detail}`;
-    nextControl=canOpenProcurement?<Link href={handoffHref(item)} className="text-sm font-semibold text-primary underline underline-offset-4">Abrir factura MOTIL</Link>:procurementLink;
+    nextControl=<Link href={invoiceDossierHref(item.invoiceId)} prefetch={false} className="text-sm font-semibold text-primary underline underline-offset-4">Abrir factura MOTIL</Link>;
   } else if(handoffError||!handoff) {
     nextTitle='Verificar facturas de Compras';
     nextDescription='La bandeja operativa aún no está confirmada. No interpretes esta lectura como ausencia de pendientes.';
