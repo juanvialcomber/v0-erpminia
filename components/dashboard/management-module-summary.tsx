@@ -28,7 +28,8 @@ function VolumeBreakdown({metric}:{metric:ManagementModuleMetric}) {
     <dl className="space-y-1.5 text-sm">
       {metric.detail.map(item=><div className="flex items-center justify-between gap-3" key={item.label}>
         <dt className="flex min-w-0 items-center gap-2 text-muted-foreground"><span aria-hidden="true"
-          className={'size-2 shrink-0 rounded-sm '+chartColors[item.tone]}/>{item.label}</dt>
+          className={'size-2 shrink-0 rounded-sm '+chartColors[item.tone]}/>
+          {item.href?<Link href={item.href} prefetch={false} className="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{item.label}</Link>:item.label}</dt>
         <dd className="shrink-0 font-medium tabular-nums">{number.format(item.count)}</dd>
       </div>)}
     </dl>
@@ -64,8 +65,10 @@ function ModuleSummaryTile({module,session}:{module:ManagementModule & {key:Mana
 }
 
 export function ManagementModuleSummary({modules,session}:{modules:ManagementModule[];session:Session}) {
-  const leading = modules.filter((item):item is ManagementModule & {key:ManagementMetricKey}=>Object.hasOwn(managementMetricUrls,item.key));
-  const other = modules.filter(item=>!Object.hasOwn(managementMetricUrls,item.key));
+  const hasDashboard = (item:ManagementModule):item is ManagementModule & {key:ManagementMetricKey} =>
+    Object.hasOwn(managementMetricUrls,item.key) && (item.key!=='legal'||item.href==='/dashboard/legal');
+  const leading = modules.filter(hasDashboard);
+  const other = modules.filter(item=>!hasDashboard(item));
   return <section aria-labelledby="gerencia-modulos" className="space-y-4">
     <div>
       <h2 id="gerencia-modulos" className="font-heading text-xl font-light">Dashboards de MOTIL</h2>
