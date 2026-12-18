@@ -8,7 +8,10 @@ import {GanttRecurringExceptions} from './gantt-recurring-exceptions';
 import type {RecurrencePeriod} from '@/lib/gerencia/gantt-recurring-exceptions.mjs';
 import {GanttPersistentEscalation} from './gantt-persistent-escalation';
 import type {PersistentEscalation} from '@/lib/gerencia/gantt-persistent-escalation.mjs';
-import {useRef,useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
+import Link from 'next/link';
+import {useSearchParams} from 'next/navigation';
+import {filterManagementFollowupItems,followupSignals,ganttFollowupAreas,ganttFollowupHref,ganttFollowupRequest} from '@/lib/gerencia/general-management-followup.mjs';
 import useSWR from 'swr';
 import {GanttEarlyWarning} from './gantt-early-warning';
 import {GanttCorrectivePriority} from './gantt-corrective-priority';
@@ -54,6 +57,14 @@ function ModuleGrid({rows,verified}:{rows:ModuleMetrics[];verified:boolean}){
   </div>)}</div>;
 }
 export function GanttManagementPerformance(){
+  const params=useSearchParams();
+  const focus=ganttFollowupRequest(params);
+  const target=focus?ganttFollowupHref(focus.area,focus.signal).split('#')[1]:null;
+  const focusKey=focus?focus.area+':'+focus.signal:'';
+  const visitedFocus=useRef('');
+  const clearParams=new URLSearchParams(params.toString());
+  clearParams.delete('seguimientoArea');clearParams.delete('seguimientoEstado');
+  const clearedHref='/dashboard/gerencia/avance-gantt'+(clearParams.size?'?'+clearParams.toString():'')+(target?'#'+target:'');
   const {data,error,isLoading,isValidating,mutate}=useSWR('/api/gerencia/gantt-performance',load,{revalidateOnFocus:true});
   const [weekIndex,setWeekIndex]=useState(0);
   const [selected,setSelected]=useState('');
@@ -69,13 +80,26 @@ export function GanttManagementPerformance(){
   const [showVerified,setShowVerified]=useState(false);
   const [queueLimit,setQueueLimit]=useState(10);
   const [closureLimit,setClosureLimit]=useState(10);
+  const readyForFocus=Boolean(data);
+  useEffect(()=>{
+    if(!focusKey){visitedFocus.current='';return;}
+    if(!target||!readyForFocus||visitedFocus.current===focusKey)return;
+    const frame=requestAnimationFrame(()=>{
+      const node=document.getElementById(target);
+      if(!node)return;
+      visitedFocus.current=focusKey;
+      node.focus({preventScroll:true});
+      node.scrollIntoView({block:'start'});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[target,focusKey,readyForFocus]);
   if(data===null)return null;
   const week=data?.weeks[weekIndex]??data?.weeks[0];
   const closure=data?.closures.find(c=>c.id===selected);
-  const queue=filterGanttOverdueQueue(data?.queue??[],{level:queueScope,assigneeId:queueOwnerId});
+  const queue=filterGanttOverdueQueue(filterManagementFollowupItems(data?.queue??[],focus,'overdue'),{level:queueScope,assigneeId:queueOwnerId});
   const ownerLabels=workloadOwnerLabels(data?.workload??[]);
   const overdueByOwner=overdueCountsByAssignee(data?.queue??[]);
-  const closures=data?.closures.filter(c=>showVerified||!c.receipt)??[];
+  const closures=filterManagementFollowupItems(data?.closures.filter(c=>showVerified||!c.receipt)??[],focus,'closures');
   async function verify(e:FormEvent){
     e.preventDefault();if(!closure?.canVerify||saving)return;
     setSaving(true);setFailure('');setMessage('');
@@ -112,6 +136,10 @@ export function GanttManagementPerformance(){
     {isLoading&&!data&&<p role="status" className="p-4 text-sm text-muted-foreground">Cargando historial…</p>}
     {error&&<p role="alert" className="p-4 text-sm text-destructive">{error.message} No se muestran indicadores incompletos.</p>}
     {data&&!error&&<>
+      {focus&&<div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 p-3 text-sm" role="status">
+        <span><strong>{ganttFollowupAreas[focus.area]}</strong> · {followupSignals[focus.signal]}. El filtro se aplica solo a ese detalle; el resumen total no cambia.</span>
+        <Link href={clearedHref} prefetch={false} className="font-medium text-primary underline underline-offset-4">Quitar filtro de Gerencia</Link>
+      </div>}
       {data.executiveRisk&&<GanttExecutiveRisk overview={data.executiveRisk} onOpenOverdue={clearOwnerOverdue}/>}
       {snapshotCsv&&<div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
         <p className="text-xs text-muted-foreground">Semana en curso, riesgos al corte y cobertura documental. Sin nombres ni datos de origen.</p>
@@ -121,7 +149,7 @@ export function GanttManagementPerformance(){
         {[['Cumplimiento en plazo',data.summary.rate===null?'N/D':data.summary.rate+'%',data.summary.onTime+' de '+data.summary.due+' exigibles'],['Compromisos vencidos',data.summary.overdue,data.queue.filter(c=>c.level==='critical').length+' críticos'],['Terminados',data.summary.completed,'Resultado informado'],['Cierres verificados',data.verificationAvailable?data.summary.verified:'N/D','Revisión independiente'],['Cobertura documental',data.documentCoverage?.rate==null?'N/D':data.documentCoverage.rate+'%',data.documentCoverage?data.documentCoverage.checked+' de '+data.documentCoverage.eligible+' cierres con selector disponible':'Verificación no disponible']].map(([title,value,detail])=><div key={title} className="min-w-0 rounded-md border p-3"><p className="text-xs text-muted-foreground">{title}</p><p className="my-1 text-2xl font-semibold tabular-nums">{value}</p><p className="text-xs text-muted-foreground">{detail}</p></div>)}
       </div>
       <p className="px-4 pb-4 text-xs text-muted-foreground">Los indicadores miden compromisos de la carta Gantt, no cumplimiento operacional completo ni avance aprobado. Las fechas límite de hoy aún no son exigibles. La cobertura documental sólo cuenta archivos comprobados al verificar; no incluye referencias manuales ni documentos anteriores sin comprobación.</p>
-      {Array.isArray(data.correctivePriority)&&<div id={executiveRiskTargets.today} className="scroll-mt-24" tabIndex={-1}><GanttCorrectivePriority items={data.correctivePriority}/></div>}
+      {Array.isArray(data.correctivePriority)&&<div id={executiveRiskTargets.today} className="scroll-mt-24" tabIndex={-1}><GanttCorrectivePriority key={focusKey} items={filterManagementFollowupItems(data.correctivePriority,focus,'active')}/></div>}
       {Array.isArray(data.riskQueue)&&<div id={executiveRiskTargets.upcoming} className="scroll-mt-24" tabIndex={-1}><GanttEarlyWarning items={data.riskQueue}/></div>}
       <div ref={overduePanel} id={executiveRiskTargets.overdue} aria-label="Cola de compromisos vencidos" role="region" className="scroll-mt-24 space-y-3 border-t p-4" tabIndex={-1}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Escalamiento por vencimiento</h3><a className="text-sm text-primary underline underline-offset-4" href="/dashboard/acciones">Gestionar acciones</a></div>
@@ -152,8 +180,8 @@ export function GanttManagementPerformance(){
         {week&&<><p className="text-xs text-muted-foreground">Corte {week.cutoff} · {week.summary.due} compromisos exigibles en la semana. Cohortes según fecha límite; estado reconstruido desde el historial al corte.</p><ModuleGrid rows={week.modules} verified={data.verificationAvailable}/></>}
         <details className="rounded-md border p-3"><summary className="cursor-pointer text-sm font-medium">Ver evolución de 8 semanas</summary><div className="mt-3 space-y-2">{data.weeks.map(w=><div key={w.start} className="grid grid-cols-[minmax(0,1fr)_minmax(80px,1fr)] items-center gap-3 text-xs"><span>{w.start} · {w.summary.onTime}/{w.summary.due}</span><Rate metrics={w.summary}/></div>)}</div></details>
       </div>
-      <div className="space-y-3 border-t p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Verificación de acciones correctivas</h3><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showVerified} onChange={e=>{setShowVerified(e.target.checked);setClosureLimit(10);}}/> Incluir verificados</label></div>
+      <div id="gantt-closure-detail" tabIndex={-1} className="scroll-mt-24 space-y-3 border-t p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Verificación de acciones correctivas</h3>{focus?.signal!=='closures'&&<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showVerified} onChange={e=>{setShowVerified(e.target.checked);setClosureLimit(10);}}/> Incluir verificados</label>}</div>
         {!data.verificationAvailable&&<p className="rounded border border-amber-500/40 p-3 text-sm">El registro de verificaciones aún no está habilitado. Los cierres informados no se consideran verificados.</p>}
         {message&&<p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{message}</p>}{failure&&<p role="alert" className="text-sm text-destructive">{failure}</p>}
         {!closures.length&&<p className="text-sm text-muted-foreground">No hay cierres en esta selección.</p>}

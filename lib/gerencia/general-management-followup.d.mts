@@ -1,0 +1,15 @@
+import type {GanttSnapshot} from './gantt-operational-snapshot.mjs';
+export type FollowupAreaKey='mantenimiento'|'bodega'|'rrhh'|'hse'|'legal';
+export type FollowupSignal='overdue'|'blocked'|'active'|'closures';
+export type FollowupRequest={area:FollowupAreaKey;signal:FollowupSignal};
+export type FollowupArea={key:FollowupAreaKey;name:string;registered:number;active:number;overdue:number;blocked:number;
+  completed:number;pendingClosure:number|null;signal:FollowupSignal|null;focus:{title:string;assignee:string}|null};
+export type GeneralManagementFollowup={day:string;verificationAvailable:boolean;areas:FollowupArea[]};
+export const ganttFollowupAreas:Record<FollowupAreaKey,string>;
+export const followupSignals:Record<FollowupSignal,string>;
+export const followupScope:string;
+export function canReadOrganizationGantt(access:{ready:boolean;isAdmin:boolean;role:string|null;organizationId:string|null;userId:string|null}):boolean;
+export function ganttFollowupRequest(params:Pick<URLSearchParams,'getAll'>):FollowupRequest|null;
+export function ganttFollowupHref(area:FollowupAreaKey,signal:FollowupSignal):string;
+export function filterManagementFollowupItems<T extends {module:string;status?:string;receipt?:unknown}>(items:T[],request:FollowupRequest|null,section:FollowupSignal):T[];
+export function projectGeneralManagementFollowup(snapshot:GanttSnapshot):GeneralManagementFollowup;
