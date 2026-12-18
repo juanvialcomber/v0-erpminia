@@ -13,7 +13,7 @@ export function MotilInvoiceDecisionCard({operational,treasury}:{operational:Inv
         <h2 className="mt-1 break-words font-heading text-2xl font-light">Factura {operational.invoiceNumber}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{orderLabel}</p>
       </div>
-      <p className="inline-flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck aria-hidden="true" className="size-4"/> Solo consulta</p>
+      <p className="inline-flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck aria-hidden="true" className="size-4"/> {treasury?'Resumen de evidencia':'Solo consulta'}</p>
     </div>
     <div className="rounded-md bg-background/70 p-4">
       <p className="text-xs text-muted-foreground">Siguiente paso · {action.owner}</p>

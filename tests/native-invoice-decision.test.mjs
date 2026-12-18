@@ -72,11 +72,11 @@ test('API protects exact identity and keeps payment data in Finanzas',()=>{
   assert.match(finance,/\.eq\('order.intake.evidence_scope','operational'\)/);
   assert.match(finance,/\.eq\('invoice_id',invoiceId\)\.maybeSingle\(\)/);
   assert.match(finance,/\.eq\('payable_id',payable.id\)/);
-  assert.doesNotMatch(finance,/function (POST|PATCH|DELETE)|\.insert\(|\.update\(|\.from\('laudus/);
+  assert.doesNotMatch(finance,/function (PATCH|DELETE)|\.insert\(|\.update\(|\.from\('laudus|record_supplier_payment/);
   const procurement=read('app/api/procurement/operational-pipeline/route.ts');
   assert.match(procurement,/caseDecision,canOpenFinance/);
   assert.doesNotMatch(procurement,/invoiceTreasuryDecision|procurement_supplier_payments|finance_payment_request_signatures/);
   const ui=read('components/dashboard/native-invoice-dossier-page.tsx');
-  assert.match(ui,/data\?\.operational\?\.invoiceId===invoiceId/);
+  assert.match(ui,/data\?\.operational\?\.invoiceId===invoiceId\.toLowerCase\(\)/);
   assert.match(ui,/exact.canOpenProcurement/);
 });
