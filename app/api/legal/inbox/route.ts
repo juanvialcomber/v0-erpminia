@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
+import { isControlledUatPayable, isGonzaloHseAction } from '@/lib/legal/inbox-scope.mjs';
 
 async function authorize(request: NextRequest) {
   const context = await getOrganizationContext(request);
@@ -144,7 +145,7 @@ export async function GET(request: NextRequest) {
     signaturesByRequest.set(signature.request_id, (signaturesByRequest.get(signature.request_id) || 0) + 1);
   }
 
-  const legalItems = (casesResult.data || []).map((row) => {
+  const legalItems = (casesResult.data || []).filter((row) => !isGonzaloHseAction(row)).map((row) => {
     const dueDate = dateKey(row.due_at);
     const daysUntil = daysFromToday(dueDate, today);
     return {
@@ -172,8 +173,17 @@ export async function GET(request: NextRequest) {
     };
   });
 
-  const financeItems = payableRows
-    .filter((row) => !['paid', 'pagado', 'cancelled', 'canceled', 'void', 'voided'].includes(String(row.status || '').toLowerCase()))
+  const openPayables = payableRows
+    .filter((row) => !['paid', 'pagado', 'cancelled', 'canceled', 'void', 'voided'].includes(String(row.status || '').toLowerCase()));
+  if (!invoicesResult.error && openPayables.some((row) => row.invoice_id && !invoicesById.has(row.invoice_id))) {
+    warnings.push('Algunas facturas no se pudieron verificar y no se muestran.');
+  }
+  const financeItems = openPayables
+    .filter((row) => {
+      const invoice = row.invoice_id ? invoicesById.get(row.invoice_id) : null;
+      const supplier = row.supplier_id ? suppliersById.get(row.supplier_id) : null;
+      return (!row.invoice_id || !!invoice) && !isControlledUatPayable(invoice, supplier);
+    })
     .map((row) => {
       const invoice = row.invoice_id ? invoicesById.get(row.invoice_id) : null;
       const supplier = row.supplier_id ? suppliersById.get(row.supplier_id) : null;
