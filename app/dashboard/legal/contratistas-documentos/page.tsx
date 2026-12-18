@@ -59,7 +59,7 @@ export default function LegalContractorDocumentsPage() {
           Bandeja de documentos
         </summary>
         <div className="border-t">
-          <CarpetaArranquePage legalContext compliancePeriod={data?.period ?? null} />
+          <CarpetaArranquePage legalContext compliancePeriod={error ? null : data?.period ?? null} />
         </div>
       </details>
 
