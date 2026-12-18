@@ -4,7 +4,7 @@ import { CanonicalWorkbookReview } from '@/components/project-control/canonical-
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
 import Link from 'next/link';
 import useSWR from 'swr';
-import { ArrowRight, BellRing, CheckCircle2, ChevronDown, CircleDollarSign, FolderCheck, TriangleAlert } from 'lucide-react';
+import { ArrowRight, BellRing, CheckCircle2, CircleDollarSign, FolderCheck, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -160,23 +160,6 @@ export default function LegalPage() {
         <SharedProjectPortfolio legalReview />
       </section>
 
-      <details className="group rounded-lg bg-muted/30">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Herramientas y áreas de soporte <ChevronDown aria-hidden="true" className="h-4 w-4 group-open:rotate-180" />
-        </summary>
-        <div className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            ['/dashboard/legal/laudus','Evidencia financiera'],
-            ['/dashboard/legal/control-contractual','Control contractual'],
-            ['/dashboard/legal/documentos','Archivo Legal'],
-            ['/dashboard/legal/casos','Casos'],
-            ['/dashboard/legal/compliance-360','Cumplimiento'],
-            ['/dashboard/legal/sernageomin','Obligaciones'],
-            ['/dashboard/legal/propiedad-minera','Propiedad minera'],
-            ['/dashboard/legal/permisos-licencias','Permisos'],
-          ].map(([href,label]) => <Link key={href} href={href} className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{label}</Link>)}
-        </div>
-      </details>
 
     </div>
   );
