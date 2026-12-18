@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     if (!warehouse.data) return respond({ error: 'Bodega Central (002) no está configurada.' }, 503);
     if (!product.data) return respond({ error: 'El material no está disponible en el catálogo válido.' }, 404);
     const warehouseId = warehouse.data.id;
-    const [laudus, physical, opening, motil, voucherSource] = await Promise.all([
+    const [laudus, physical, opening, motil, voucherSource, selection, permission] = await Promise.all([
       db.from('laudus_central_warehouse_stock_reconciliation_v1')
         .select('amount:laudus_stock::text,unit:unit_of_measure,cutoff:source_date_to,positions:stock_position_count,state:product_reconciliation_status')
         .eq('organization_id', org).eq('canonical_product_id', id).eq('inventory_eligibility', 'eligible').maybeSingle(),
@@ -64,6 +64,11 @@ export async function GET(request: NextRequest) {
         .eq('organization_id', org).eq('warehouse_id', warehouseId).eq('canonical_product_id', id).maybeSingle(),
       db.from('bodega_inventory_operational_service_v1').select('reconciliation_state')
         .eq('organization_id', org).eq('canonical_product_id', id).maybeSingle(),
+      db.from('motil_central_voucher_pilot_status_v1').select('canonical_product_id,verified')
+        .eq('organization_id', org).eq('warehouse_id', warehouseId).maybeSingle(),
+      db.rpc('motil_bodega_can_confirm_own_opening_v1', {
+        p_organization_id: org, p_warehouse_id: warehouseId, p_actor_profile_id: context.userId,
+      }),
     ]);
     return respond({
       product: product.data,
@@ -74,6 +79,11 @@ export async function GET(request: NextRequest) {
       voucherSourceState: voucherSource.data?.reconciliation_state ?? null,
       unavailable: [laudus, physical, opening, motil, voucherSource].flatMap((result, index) =>
         result.error ? [['laudus', 'physical', 'opening', 'motil', 'voucherSource'][index]] : []),
+      nativeVoucher: {
+        state: selection.error ? 'unavailable' : selection.data == null ? 'not_selected' :
+          selection.data.canonical_product_id !== id ? 'another_selected' : selection.data.verified === true ? 'active' : 'blocked',
+        canSelect: !selection.error && !selection.data && !permission.error && permission.data === true,
+      },
       readOnly: true,
     });
   } catch {
