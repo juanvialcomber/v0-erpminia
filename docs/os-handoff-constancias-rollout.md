@@ -11,7 +11,7 @@ Los otros equipos con acceso a la ficha pueden ver la fecha de la última consta
 
 ## Puerta de puesta en marcha
 
-- Migración aditiva: `20261218180915_motil_os_handoff_constancias.sql`. Crea una tabla vacía con RLS y un RPC de solo registro, accesibles por el servicio. No cambia registros operacionales existentes ni ejecuta pruebas en producción.
-- Antes de aplicar: aprobar esta migración exacta y comprobar CI. Mientras la tabla o RPC no estén disponibles, el formulario no se habilita.
+- Migración aditiva: `20261218182103_motil_os_handoff_constancias.sql`. Crea una tabla vacía con RLS y un RPC de solo registro, accesibles por el servicio. No cambia registros operacionales existentes ni ejecuta pruebas en producción.
+- Producción: la migración ya se aplicó con aprobación y quedó registrada como versión `20261218182103`. El archivo fue renombrado para coincidir con el registro; el SQL no cambió. No volver a ejecutar en una base que ya tenga esa versión.
 - Después de aplicar: verificar por lectura que existen tabla y RPC, RLS está habilitada y los roles de cliente no pueden leer la tabla ni ejecutar el RPC. No crear una constancia de prueba en producción.
 - Primera revisión real: usar un vale que Esteban confirme como parte de una OT real o un acta que Ingeniería pueda identificar. Revisar uno por uno, sin usar los folios de capacitación.
