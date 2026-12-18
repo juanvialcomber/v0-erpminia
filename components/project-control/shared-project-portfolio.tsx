@@ -83,7 +83,7 @@ export function SharedProjectPortfolio(){
              <p className="w-full text-xs text-muted-foreground">Abre el mes actual. Son propuestas de origen, no imputaciones confirmadas.</p>
            </div>:null}
          </article>)}</div>}
-         {!focusProject&&(data.area==='finance'||data.area==='engineering')?<DanielReconciliationPanel key={year} year={year} area={data.area}/>:null}
+         {focusProject?null:data.area==='finance'||data.area==='engineering'?<DanielReconciliationPanel key={year} year={year} area={data.area}/>:null}
          {!focusProject&&data.project_total>data.projects.length?<p className="text-xs text-muted-foreground">Mostrando {data.projects.length} de {data.project_total} proyectos.</p>:null}
          {!focusProject&&data.budget_version!==null?<details className="rounded-md border"><summary className="cursor-pointer px-3 py-3 text-sm font-medium">Distribución por centro de costo</summary><div className="divide-y border-t">{data.centers.length?data.centers.map(c=><div key={c.id} className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4"><p className="break-words text-sm font-medium">{c.name}</p><div><p className="text-xs text-muted-foreground">Presupuesto</p><p className="break-words text-sm">{pesos(c.budget_clp)}</p></div><div><p className="text-xs text-muted-foreground">Asignado</p><p className="break-words text-sm">{pesos(c.allocated_clp)}</p></div><div><p className="text-xs text-muted-foreground">Sin asignar</p><p className="break-words text-sm">{pesos(c.unallocated_clp)}</p></div></div>):<p className="p-3 text-sm text-muted-foreground">No hay centros de costo en la versión aprobada.</p>}</div></details>:null}
        </>:null}
