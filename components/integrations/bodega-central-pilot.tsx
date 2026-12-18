@@ -41,9 +41,31 @@ const comparisons = {
   unknown: 'Sin base comparable entre Laudus y el conteo físico.',
 };
 
-function Evidence({ data }: { data: CentralPilotEvidence }) {
+function Evidence({ data, refresh }: { data: CentralPilotEvidence; refresh: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false);
+  const [activationError, setActivationError] = useState('');
+  async function select() {
+    if (busy || !data.opening?.countId) return;
+    setBusy(true);
+    setActivationError('');
+    try {
+      const result = await fetch(endpoint + '/activar-vale', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productId: data.product.id, countId: data.opening.countId, confirmed: true }),
+      });
+      const payload = await result.json().catch(() => null);
+      if (!result.ok || payload?.selected !== true) throw new Error(payload?.error || 'No se confirmó la activación.');
+      await refresh();
+    } catch (error) {
+      setActivationError(error instanceof Error ? error.message : 'No se pudo comprobar la activación. Actualiza la evidencia.');
+    } finally { setBusy(false); }
+  }
   const { product, laudus, physical, opening, motil, unavailable } = data;
   const review = compareCentralPilot(data);
+  const native = data.nativeVoucher;
+  const readyForSelection = native?.canSelect === true && !!opening?.countId &&
+    physical?.id === opening.countId && physical.decision === 'approved_for_opening' &&
+    !!motil && motil.countId === opening.countId && !unavailable.includes('opening') && !unavailable.includes('motil');
   const tiles = [
     { label: 'Laudus', key: 'laudus', quantity: review.hasLaudusPosition && laudus?.state === 'matched' ? amount(laudus.amount, laudus.unit) : 'Sin posición verificable', detail: laudus?.cutoff ? 'Corte: ' + dateLabel(laudus.cutoff) : 'Referencia externa, no saldo inicial' },
     { label: 'Último conteo físico', key: 'physical', quantity: physical ? amount(physical.amount, physical.unit) : 'Sin conteo', detail: physical ? dateLabel(physical.at) + ' · ' + (physical.decision === 'approved_for_opening' ? 'Confirmado para apertura' : physical.decision === 'recount_required' ? 'Requiere reconteo' : 'Sin confirmar') : 'El cero de Laudus no reemplaza el conteo' },
@@ -64,12 +86,20 @@ function Evidence({ data }: { data: CentralPilotEvidence }) {
     <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
       <p className="font-medium">{steps[review.step]}</p>
       <p className="text-xs text-muted-foreground">{comparisons[review.numbers]}</p>
-      {data.voucherSourceState !== 'aligned' && <p className="text-xs text-muted-foreground">La fuente de vales no está alineada o no pudo verificarse. No des por hecho que una entrega descontará stock.</p>}
+      {native?.state === 'active' ? <p>Vale con saldo MOTIL activo para este material. Laudus queda como referencia y no condiciona el descuento.</p> :
+        native?.state === 'blocked' ? <p role="alert">Descuento bloqueado: revisa el libro MOTIL y las entregas pendientes.</p> :
+        native?.state === 'another_selected' ? <p>El piloto de descuento tiene otro material activo.</p> :
+        data.voucherSourceState !== 'aligned' && <p className="text-xs text-muted-foreground">Sin saldo habilitado para este piloto. No des por hecho que la entrega descontará stock.</p>}
     </div>
     <div className="flex flex-wrap gap-2">
       <Button asChild variant="outline" size="sm"><Link prefetch={false} href={'/dashboard/bodega/conteo-motil?productId=' + encodeURIComponent(product.id)}>{review.step === 'count' || review.step === 'recount' ? 'Ir al conteo físico' : 'Ver conteos del material'}</Link></Button>
       <Button asChild variant="outline" size="sm"><Link prefetch={false} href={openingHref}>{review.step === 'opening' ? 'Revisar apertura' : 'Ver libro de movimientos'}</Link></Button>
     </div>
+    {readyForSelection && <form className="flex flex-wrap items-center gap-3 rounded-md bg-muted/40 p-3" onSubmit={event => { event.preventDefault(); void select(); }}>
+      <label className="text-sm"><input type="checkbox" required /> Confirmo usar esta apertura de MOTIL para los próximos vales de este material.</label>
+      <Button type="submit" size="sm" disabled={busy}>{busy ? 'Activando…' : 'Activar descuento para este material'}</Button>
+    </form>}
+    {activationError && <p role="alert" className="text-sm text-destructive">{activationError}</p>}
     <BodegaPendingDeliveries key={product.id} productId={product.id} />
   </div>;
 }
@@ -115,6 +145,6 @@ export function BodegaCentralPilot({ initialProductId }: { initialProductId?: st
     </>}
     {error ? <p role="alert" className="text-sm text-destructive">{error.message}</p> :
       isLoading ? <p role="status" className="text-sm text-muted-foreground">Consultando la evidencia del material…</p> :
-      data && data.product.id === selected && <Evidence data={data} />}
+      data && data.product.id === selected && <Evidence key={selected} data={data} refresh={mutate} />}
   </section>;
 }

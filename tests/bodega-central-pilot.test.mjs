@@ -41,6 +41,19 @@ test('pilot API stays read-only, checks the active organization and filters Bode
   assert.match(route, /access\.organizationId !== org/);
   assert.match(route, /\.eq\('code', '002'\)/);
   assert.equal((route.match(/\.eq\('warehouse_id', warehouseId\)\.eq\('canonical_product_id', id\)/g) || []).length, 3);
-  assert.doesNotMatch(route, /export async function (POST|PUT|DELETE|PATCH)|\.(insert|update|upsert|delete|rpc)\(/);
+  assert.doesNotMatch(route, /export async function (POST|PUT|DELETE|PATCH)|\.(insert|update|upsert|delete)\(/);
   assert.match(route, /'Cache-Control': 'private, no-store'/);
+});
+
+test('voucher pilot exposes a reviewed opening for an explicit warehouse-head selection only', () => {
+  const route = readFileSync('app/api/bodega/central-pilot/activar-vale/route.ts', 'utf8');
+  const evidence = readFileSync('app/api/bodega/central-pilot/route.ts', 'utf8');
+  const vouchers = readFileSync('app/api/bodega/vales/route.ts', 'utf8');
+  const page = readFileSync('app/dashboard/bodega/vales/page.tsx', 'utf8');
+  assert.match(route, /requireModuleAccess\(request, MODULE_KEYS\.BODEGA_INVENTARIO, true\)/);
+  assert.match(route, /body\?\.confirmed !== true/);
+  assert.match(route, /p_org: context\.organizationId, p_actor: context\.userId/);
+  assert.match(evidence, /canSelect: !selection\.error && !selection\.data && !permission\.error && permission\.data === true/);
+  assert.match(vouchers, /stockReconciled: selected \? pilot\.verified === true/);
+  assert.match(page, /qr===v\.qr_reference&&hasRemaining&&l\.nativeStockState!=='blocked'/);
 });

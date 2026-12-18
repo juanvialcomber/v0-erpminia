@@ -8,6 +8,10 @@ export type CentralPilotEvidence = {
   motil: (Quantity & {countId: string | null}) | null;
   voucherSourceState: string | null;
   unavailable: string[];
+  nativeVoucher?: {
+    state: 'unavailable' | 'not_selected' | 'another_selected' | 'active' | 'blocked';
+    canSelect: boolean;
+  };
   readOnly: true;
 };
 export function compareCentralPilot(evidence: CentralPilotEvidence): {

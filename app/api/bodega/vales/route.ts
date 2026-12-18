@@ -217,14 +217,24 @@ export async function GET(request: NextRequest) {
         }
       }
     }
+    const nativePilot = productIds.length && warehouseIds.length
+      ? await db.from('motil_central_voucher_pilot_status_v1').select('warehouse_id,canonical_product_id,verified')
+          .eq('organization_id', org).in('warehouse_id', warehouseIds).in('canonical_product_id', productIds).maybeSingle()
+      : null;
     const rowsWithStockStatus = voucherRows.map(voucher => ({
       ...voucher,
-      warehouse_consumption_voucher_lines: (voucher.warehouse_consumption_voucher_lines || []).map(line => ({
-        ...line,
-        sourceReconciliationState: sourceStates.get(line.canonical_product_id) || 'missing_source',
-        stockReconciled: reconciledPositions.has(voucher.warehouse_id + ':' + line.canonical_product_id) && sourceStates.get(line.canonical_product_id) === 'aligned',
-        stockReconciliationPending: pendingQueueLines.has(line.id),
-      })),
+      warehouse_consumption_voucher_lines: (voucher.warehouse_consumption_voucher_lines || []).map(line => {
+        const pilot = nativePilot?.data;
+        const selected = pilot?.warehouse_id === voucher.warehouse_id && pilot.canonical_product_id === line.canonical_product_id;
+        return {
+          ...line,
+          sourceReconciliationState: sourceStates.get(line.canonical_product_id) || 'missing_source',
+          nativeStockState: selected ? pilot.verified === true ? 'active' : 'blocked' : null,
+          stockReconciled: selected ? pilot.verified === true :
+            reconciledPositions.has(voucher.warehouse_id + ':' + line.canonical_product_id) && sourceStates.get(line.canonical_product_id) === 'aligned',
+          stockReconciliationPending: pendingQueueLines.has(line.id),
+        };
+      }),
     }));
     return NextResponse.json({ rows: rowsWithStockStatus, users: users.data, warehouses: warehouses.data, orders: orders.data, requesters: requesters.data, access, settings, actorId: context.userId, checkedAt, ...(workOrderEvidence ? { workOrderEvidence } : {}), ...(movementEvidence === undefined ? {} : { movementEvidence }) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
@@ -257,7 +267,8 @@ export async function POST(request: NextRequest) {
       delivery_activation_pending: 'Las entregas aún no están habilitadas.',
       decimal_stock_contract_pending: 'La entrega fraccionaria requiere validar primero el contrato decimal de inventario.',
       stock_reconciliation_ack_required: 'Confirma que conoces la advertencia: el stock aún no está conciliado físicamente.',
-      insufficient_available: 'No hay existencia disponible suficiente.',
+      insufficient_available: 'No hay existencia disponible suficiente. No se registró la entrega; revisa el faltante con Compras.',
+      central_voucher_opening_unverified: 'No cuadran los respaldos del saldo MOTIL. No se registró la entrega; revisa el libro de Bodega Central.',
       idempotency_conflict: 'Este intento ya fue utilizado con otros datos. Actualiza el vale.',
       voucher_expired: 'El vale venció. Solicita uno nuevo.',
       invalid_state: 'El vale cambió de estado. Actualiza la lista.',
