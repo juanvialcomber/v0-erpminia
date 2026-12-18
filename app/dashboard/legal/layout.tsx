@@ -51,18 +51,18 @@ export default function LegalLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-lg border border-border/70 bg-background p-2">
+      <div className="rounded-lg bg-muted/25 p-2">
         <div className="flex flex-wrap items-center justify-between gap-2 px-2 pb-2">
           <Link href="/dashboard/legal" className="text-xs font-semibold uppercase tracking-[0.12em]">Legal / Elías</Link>
           <span className="text-xs text-muted-foreground">Prioridades · Documentos · Cumplimiento · Contratos</span>
         </div>
-        <nav className="flex flex-wrap gap-1" aria-label="Navegación principal de Legal">
+        <nav className="relative flex flex-wrap gap-1" aria-label="Navegación principal de Legal">
           {primary.map(link)}
-          <details className="group relative">
+          <details className="group">
             <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-md px-3 text-sm font-medium text-muted-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               Más áreas <span aria-hidden="true" className="ml-2">⌄</span>
             </summary>
-            <div className="absolute right-0 z-30 mt-1 grid min-w-52 gap-1 rounded-md border bg-background p-2 shadow-lg">
+            <div className="absolute inset-x-0 top-full z-30 mt-1 grid max-h-[60vh] gap-1 overflow-y-auto rounded-md bg-popover p-2 shadow-lg sm:left-auto sm:min-w-52">
               {secondary.map(link)}
             </div>
           </details>
