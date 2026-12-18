@@ -61,7 +61,7 @@ const fetcher = async (url: string): Promise<Discovery> => {
 };
 
 type ProgressSnapshot = { area: 'engineering'; projects: Array<{id: string; physical_progress_pct: number | null}> };
-const filters = [['all','Todas'],['source','Sin referencia'],['date','Sin fecha']] as const;
+const filters = [['all','Todas'],['source','Sin referencia'],['date','Sin fecha'],['progress','Sin avance registrado']] as const;
 type Filter = typeof filters[number][0];
 const sourceDate = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'UTC' });
 const updateDate = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'America/Santiago' });
@@ -91,6 +91,8 @@ export default function IngenieriaProyectosPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const intakeHeading = useRef<HTMLHeadingElement>(null);
+  const targetDateField = useRef<HTMLInputElement>(null);
+  const sourceField = useRef<HTMLInputElement>(null);
   const { data: progress, error: progressError } = useSWR<ProgressSnapshot>(data ? '/api/project-control/portfolio?year=2027' : null, progressFetcher);
   const projects = [...(data?.portfolio.projects ?? [])].sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
   const progressById = new Map(progress?.projects.map(project => [project.id, project.physical_progress_pct]));
@@ -98,9 +100,14 @@ export default function IngenieriaProyectosPage() {
   const missingSource = projects.filter(project => !project.source_reference?.trim()).length;
   const missingDate = projects.filter(project => !project.target_date).length;
   const withProgress = projects.filter(project => recordedProgress(progressById.get(project.id))).length;
+  const progressFilterReady=Boolean(progress&&!progressError);
+  const activeFilter=filter==='progress'&&!progressFilterReady?'all':filter;
   const visible = projects.filter(project =>
     (!queryKey || normalized([project.project_name, project.requesting_area, project.location ?? ''].join(' ')).includes(queryKey)) &&
-    (filter === 'all' || (filter === 'source' ? !project.source_reference?.trim() : !project.target_date)));
+    (activeFilter === 'all' ||
+      (activeFilter === 'source' && !project.source_reference?.trim()) ||
+      (activeFilter === 'date' && !project.target_date) ||
+      (activeFilter === 'progress' && progressById.get(project.id) === null)));
   const progressLabel = (id: string) => {
     const value = progressById.get(id);
     if (recordedProgress(value)) return value.toLocaleString('es-CL') + '% registrado';
@@ -108,9 +115,10 @@ export default function IngenieriaProyectosPage() {
     return progress ? 'Avance sin registro' : 'Consultando avance…';
   };
 
-  function showIntake() {
-    intakeHeading.current?.focus({ preventScroll: true });
-    intakeHeading.current?.scrollIntoView({ block: 'start' });
+  function showIntake(field?: HTMLInputElement | null) {
+    const target = field ?? intakeHeading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest' });
   }
 
   function change<K extends keyof DraftForm>(key: K, value: DraftForm[K]) {
@@ -131,7 +139,9 @@ export default function IngenieriaProyectosPage() {
     });
     setSaveError('');
     setSaved(false);
-    showIntake();
+    const hasSource = Boolean(project.source_reference?.trim());
+    const hasDate = Boolean(project.target_date);
+    showIntake(hasSource && !hasDate ? targetDateField.current : hasDate && !hasSource ? sourceField.current : null);
   }
 
   function resetForm() {
@@ -180,7 +190,7 @@ export default function IngenieriaProyectosPage() {
           <Button asChild size="lg" variant="ghost" className="h-11 bg-muted/70">
             <Link href="/dashboard/ingenieria/proyectos/cierre-mensual">Revisión mensual <ArrowRight aria-hidden="true"/></Link>
           </Button>
-          {data ? <Button type="button" size="lg" className="h-11" onClick={showIntake}><Plus aria-hidden="true"/>{editingId ? 'Ir a la edición' : 'Nueva ficha'}</Button> : null}
+          {data ? <Button type="button" size="lg" className="h-11" onClick={() => showIntake()}><Plus aria-hidden="true"/>{editingId ? 'Ir a la edición' : 'Nueva ficha'}</Button> : null}
         </div>
       </div>
 
@@ -212,26 +222,39 @@ export default function IngenieriaProyectosPage() {
             </label>
           </div>
           <div role="group" aria-label="Filtrar fichas" className="flex flex-wrap items-center gap-1">
-            {filters.map(([value,label]) => <Button type="button" key={value} variant="ghost" className={filter === value ? 'h-11 bg-primary/12' : 'h-11 text-muted-foreground'} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</Button>)}
+            {filters.map(([value,label]) => <Button type="button" key={value} variant="ghost" className={activeFilter === value ? 'h-11 bg-primary/12' : 'h-11 text-muted-foreground'} aria-pressed={activeFilter === value} disabled={value === 'progress' && !progressFilterReady} onClick={() => setFilter(value)}>{label}</Button>)}
           </div>
           <p className="text-xs text-muted-foreground" role="status">{visible.length} de {projects.length} fichas consultadas</p>
           {data.portfolio.total>projects.length ? <p className="text-xs text-muted-foreground">La consulta muestra {projects.length} de {data.portfolio.total} fichas; los indicadores se limitan a las consultadas.</p> : null}
           {progressError ? <p className="text-xs text-muted-foreground">El último avance físico no está disponible en esta consulta.</p> : null}
           {visible.length ? <ul className="grid gap-1 rounded-lg bg-muted/30 p-1.5">
-            {visible.map(project => <li key={project.id} className="grid min-w-0 gap-2 rounded-md bg-background/50 p-3 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto] sm:items-start">
+            {visible.map(project => {
+              const value = progressById.get(project.id);
+              const hasSource = Boolean(project.source_reference?.trim());
+              const action = !project.target_date && !hasSource ? 'Completar antecedentes'
+                : !project.target_date ? 'Completar fecha'
+                : !hasSource ? 'Agregar referencia'
+                : 'Continuar ficha';
+              return <li key={project.id} className="grid min-w-0 gap-2 rounded-md bg-background/50 p-3 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto] sm:items-start">
               <div className="min-w-0">
                 <h3 className="break-words text-sm font-medium leading-snug">{project.project_name}</h3>
                 <p className="mt-1 break-words text-xs text-muted-foreground">{project.requesting_area}{project.location ? ' · ' + project.location : ''}</p>
                 <p className="mt-1 text-xs text-muted-foreground">Borrador · actualizado {formatDate(project.updated_at)}</p>
               </div>
-              <div className="min-w-0 space-y-1">
-                <p className="break-words text-xs text-foreground">{project.target_date ? 'Fecha objetivo: ' + formatDate(project.target_date,true) : 'Sin fecha objetivo'} · {progressLabel(project.id)}</p>
-                <p className="break-words text-xs text-muted-foreground">{project.source_reference?.trim() ? 'Con referencia de origen' : 'Sin referencia de origen'}</p>
+              <div className="min-w-0 space-y-2">
+                <div className="space-y-1" role="group" aria-label="Último avance físico">
+                  <p className="text-xs font-medium tabular-nums text-foreground">{progressLabel(project.id)}</p>
+                  {recordedProgress(value) ? <div role="meter" aria-label="Avance físico registrado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={progressLabel(project.id)} className="h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full bg-secondary" style={{width: value + '%'}}/>
+                  </div> : null}
+                </div>
+                <p className="break-words text-xs text-muted-foreground">{project.target_date ? 'Fecha objetivo: ' + formatDate(project.target_date,true) : 'Sin fecha objetivo'} · {hasSource ? 'Con referencia de origen' : 'Sin referencia de origen'}</p>
               </div>
-              <Button type="button" size="sm" variant="ghost" className="h-11 justify-self-start bg-muted/80 sm:justify-self-end" aria-label={'Continuar ficha: '+project.project_name} onClick={() => edit(project)}>
-                Continuar <ArrowRight aria-hidden="true"/>
+              <Button type="button" size="sm" variant="ghost" className="h-11 justify-self-start bg-muted/80 sm:justify-self-end" aria-label={action+': '+project.project_name} onClick={() => edit(project)}>
+                {action} <ArrowRight aria-hidden="true"/>
               </Button>
-            </li>)}
+            </li>;
+            })}
           </ul> : <p className="rounded-lg bg-muted/45 p-4 text-sm text-muted-foreground">{projects.length ? 'No hay fichas para esta búsqueda o filtro.' : 'Aún no hay fichas de proyecto. Registra la primera con su antecedente de origen.'}</p>}
         </section>
       </> : null}
@@ -264,7 +287,7 @@ export default function IngenieriaProyectosPage() {
               </label>
               <label className={labelClass}>
                 Fecha objetivo
-                <input className={fieldClass} type="date" value={form.target_date} onChange={event => change('target_date', event.target.value)} />
+                <input ref={targetDateField} className={fieldClass + " scroll-mt-20"} type="date" value={form.target_date} onChange={event => change('target_date', event.target.value)} />
               </label>
             </div>
 
@@ -281,7 +304,7 @@ export default function IngenieriaProyectosPage() {
 
             <label className={labelClass}>
               Fuente o antecedente
-              <input className={fieldClass} maxLength={1000} value={form.source_reference} onChange={event => change('source_reference', event.target.value)} placeholder="Documento, correo, reunión o referencia" />
+              <input ref={sourceField} className={fieldClass + " scroll-mt-20"} maxLength={1000} value={form.source_reference} onChange={event => change('source_reference', event.target.value)} placeholder="Documento, correo, reunión o referencia" />
             </label>
 
             {saveError ? <p role="alert" className="text-sm text-destructive">{saveError}</p> : null}
