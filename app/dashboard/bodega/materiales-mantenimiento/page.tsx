@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { WorkOrderVoucherDecisionPanel } from '@/components/bodega/work-order-voucher-decision-panel';
 import { ReviewToolbar } from '@/components/operations/review-toolbar';
 import { materialNeedsReview, reviewSearch } from '@/lib/operations-review.mjs';
 import useSWR from 'swr';
@@ -240,6 +241,7 @@ export default function BodegaMaintenanceSupplyPage() {
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Estado del requerimiento</p><p className="mt-1 font-medium">{row.historicalLaudusConsumption ? 'Consumo histórico considerado en Laudus' : historical ? 'Histórico · sin compra pendiente' : row.requirementStatus === 'procurement_needed' ? 'Compra por revisar' : row.requirementStatus === 'fulfilled' ? 'Atendido' : row.requirementStatus === 'pending' ? 'Pendiente de revisión' : 'Estado sin confirmar'}</p></div>
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Último dato de stock</p><p className="mt-1 font-medium">{timeLabel(row.stockSyncedAt)}</p></div>
           </div>
+          {!historical && !row.historicalLaudusConsumption && <WorkOrderVoucherDecisionPanel key={row.requirementId} requirementId={row.requirementId}/>}
           {!historical && row.replenishment && <ReplenishmentEvidence value={row.replenishment} shortage={row.historicalShortage}/>}
           {row.reportedInstalledQuantity !== null ? (
             <p className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
