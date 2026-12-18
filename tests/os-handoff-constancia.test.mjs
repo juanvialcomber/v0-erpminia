@@ -22,7 +22,7 @@ test('the browser cannot supply actor or organization to the write and shows ref
   assert.doesNotMatch(route,/body\.(organizationId|actorId)|select\('.*reference_label/);
 });
 test('migration is additive and the service-only function rechecks scoped prerequisites',()=>{
-  const sql=readFileSync('supabase/migrations/20261218180915_motil_os_handoff_constancias.sql','utf8');
+  const sql=readFileSync('supabase/migrations/20261218182103_motil_os_handoff_constancias.sql','utf8');
   assert.match(sql,/alter table public\.os_handoff_constancias_v1 enable row level security/);
   assert.match(sql,/revoke all on function[\s\S]*grant execute[\s\S]*to service_role/);
   assert.match(sql,/security invoker set search_path=''/);
