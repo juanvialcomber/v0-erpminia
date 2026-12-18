@@ -2,17 +2,18 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { projectEvidenceHref, sharedProjectId, visibleProjectRows } from '@/lib/project-control/project-review-links.mjs';
+import { projectEvidenceHref, sharedProjectHref, sharedProjectId, visibleProjectRows } from '@/lib/project-control/project-review-links.mjs';
+import type { LegalProjectContractPreview } from '@/lib/project-control/legal-project-contracts.mjs';
 import { Button } from '@/components/ui/button';
 import { DanielReconciliationPanel } from '@/components/project-control/daniel-reconciliation-panel';
 
 type Project = { id:string; project_name:string; requesting_area:string; status:string; target_date:string|null; allocated_clp:string|null; contract_count:number; physical_progress_pct:number|null };
 type Center = { id:string; name:string; budget_clp:string; allocated_clp:string; unallocated_clp:string };
-type Portfolio = { area:'engineering'|'legal'|'finance'; year:number; budget_version:number|null; centers:Center[]; projects:Project[]; project_total:number; accounting_connected:boolean; commitments_connected:boolean };
+type Portfolio = { area:'engineering'|'legal'|'finance'; year:number; budget_version:number|null; centers:Center[]; projects:Project[]; project_total:number; accounting_connected:boolean; commitments_connected:boolean; legalContracts?:(LegalProjectContractPreview&{projectId:string}); legalContractsUnavailable?:boolean };
 const pesos = (value:string|null) => value===null ? 'Sin asignar' : /^-?\d+$/.test(value) ? '$ '+BigInt(value).toLocaleString('es-CL') : 'No verificable';
 const descriptions = { engineering:'Revisa la cartera y el avance físico.', legal:'Revisa los proyectos y sus vínculos contractuales.', finance:'Revisa las asignaciones del presupuesto y su distribución por centro de costo.' };
 
-export function SharedProjectPortfolio(){
+export function SharedProjectPortfolio({legalReview=false}:{legalReview?:boolean}={}){
  const [open,setOpen]=useState(false);
  const [focusProject,setFocusProject]=useState<string|null>(null);
  useEffect(()=>{
@@ -28,9 +29,13 @@ export function SharedProjectPortfolio(){
  const [result,setResult]=useState<{year:number;retry:number;data?:Portfolio;error?:number}|null>(null);
  useEffect(()=>{
    if(!open)return;
+   setResult(null);
    const controller=new AbortController();
    let active=true;
-   fetch('/api/project-control/portfolio?year='+year,{credentials:'include',cache:'no-store',signal:controller.signal})
+   const params=new URLSearchParams({year:String(year)});
+   const contractProject=legalReview?focusProject:null;
+   if(contractProject)params.set('legalProject',contractProject);
+   fetch('/api/project-control/portfolio?'+params,{credentials:'include',cache:'no-store',signal:controller.signal})
      .then(async response=>{
        if(!response.ok){if(active)setResult({year,retry,error:response.status});return;}
        const data:Portfolio=await response.json();
@@ -39,7 +44,7 @@ export function SharedProjectPortfolio(){
      })
      .catch(()=>{if(active)setResult({year,retry,error:503});});
    return ()=>{active=false;controller.abort();};
- },[open,year,retry]);
+ },[open,year,retry,legalReview,focusProject]);
  const current=result?.year===year&&result.retry===retry?result:null;
  const data=current?.data;
  const visibleProjects=visibleProjectRows(data?.projects??[],focusProject);
@@ -75,6 +80,9 @@ export function SharedProjectPortfolio(){
            <div><p className="text-xs text-muted-foreground">Asignación CLP</p><p className="break-words text-sm font-medium tabular-nums">{pesos(p.allocated_clp)}</p></div>
            <div><p className="text-xs text-muted-foreground">Avance físico</p><p className="text-sm">{p.physical_progress_pct===null?'Sin registro':p.physical_progress_pct+'%'}</p></div>
            <div><p className="text-xs text-muted-foreground">Contratos vinculados</p><p className="text-sm">{p.contract_count}</p></div>
+           {legalReview&&data.area==='legal'&&!focusProject?<div className="md:col-span-4">
+             {sharedProjectHref('legal',p.id)?<a href={sharedProjectHref('legal',p.id)??undefined} className="inline-flex min-h-10 items-center rounded-md bg-muted px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary">Revisar contratos: {p.project_name}</a>:null}
+           </div>:null}
            {data.area==='finance'?<div className="flex flex-wrap items-center gap-2 md:col-span-4">
              {([{kind:'invoice',label:'Revisar facturas sugeridas'},{kind:'order',label:'Revisar OC sugeridas'}]).map(({kind,label})=>{
                const href=projectEvidenceHref(kind,p.id);
@@ -83,6 +91,21 @@ export function SharedProjectPortfolio(){
              <p className="w-full text-xs text-muted-foreground">Abre el mes actual. Son propuestas de origen, no imputaciones confirmadas.</p>
            </div>:null}
          </article>)}</div>}
+         {legalReview&&data.area==='legal'&&focusProject&&visibleProjects.length>0?<section aria-label="Revisión contractual" className="space-y-3 rounded-lg bg-muted/45 p-4">
+           <h3 className="text-base font-medium">Contratos del proyecto</h3>
+           <p className="text-sm text-muted-foreground">Legal contrasta el alcance con el contrato y su respaldo. Un vínculo no es conformidad, recepción ni autorización de pago.</p>
+           {data.legalContractsUnavailable?<p role="alert" className="text-sm">No se pudieron verificar los vínculos. Usa Actualizar para reintentar.</p>:
+           data.legalContracts?.projectId===focusProject?<>
+             <p role="status" className="text-xs font-medium">{data.legalContracts.total===0?'No hay contratos vinculados en MOTIL. Esto no acredita que no existan contratos.':`${data.legalContracts.rows.length} de ${data.legalContracts.total} vínculos consultables${data.legalContracts.truncated?' · vista parcial':''}.`}</p>
+             {data.legalContracts.unverified>0?<p className="text-xs">Hay vínculos cuyo contrato no se pudo verificar.</p>:null}
+             {data.legalContracts.rows.length?<ul className="space-y-2">{data.legalContracts.rows.map(c=><li key={c.id} className="space-y-1 rounded-md bg-card p-3 text-sm">
+               <p className="break-words font-medium">{c.number?c.number+' · ':''}{c.title??'Contrato sin título registrado'}</p>
+               <p className="text-xs text-muted-foreground">{c.status?'Estado en registro: '+c.status:'Estado no informado'}{c.endDate?' · Vence '+c.endDate:''}</p>
+               <p className="break-words text-xs">Referencia del vínculo: {c.reference??'Sin referencia registrada'}</p>
+               <p className="text-xs font-medium">{c.hasFile?'Archivo registrado en la ficha contractual':'Sin archivo contractual registrado'}</p>
+             </li>)}</ul>:null}
+           </>:<p role="status" className="text-sm">Consultando contratos vinculados…</p>}
+         </section>:null}
          {focusProject?null:data.area==='finance'||data.area==='engineering'?<DanielReconciliationPanel key={year} year={year} area={data.area}/>:null}
          {!focusProject&&data.project_total>data.projects.length?<p className="text-xs text-muted-foreground">Mostrando {data.projects.length} de {data.project_total} proyectos.</p>:null}
          {!focusProject&&data.budget_version!==null?<details className="rounded-md border"><summary className="cursor-pointer px-3 py-3 text-sm font-medium">Distribución por centro de costo</summary><div className="divide-y border-t">{data.centers.length?data.centers.map(c=><div key={c.id} className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4"><p className="break-words text-sm font-medium">{c.name}</p><div><p className="text-xs text-muted-foreground">Presupuesto</p><p className="break-words text-sm">{pesos(c.budget_clp)}</p></div><div><p className="text-xs text-muted-foreground">Asignado</p><p className="break-words text-sm">{pesos(c.allocated_clp)}</p></div><div><p className="text-xs text-muted-foreground">Sin asignar</p><p className="break-words text-sm">{pesos(c.unallocated_clp)}</p></div></div>):<p className="p-3 text-sm text-muted-foreground">No hay centros de costo en la versión aprobada.</p>}</div></details>:null}

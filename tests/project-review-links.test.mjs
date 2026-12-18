@@ -6,7 +6,7 @@ const id='12345678-1234-1234-1234-123456789abc';
 test('engineering and finance use the same exact project ID but their own portfolio routes',()=>{
   assert.equal(sharedProjectHref('engineering',id),'/dashboard/ingenieria/proyectos?project='+id+'#cartera-compartida');
   assert.equal(sharedProjectHref('finance',id.toUpperCase()),'/dashboard/finanzas?project='+id+'#cartera-compartida');
-  assert.equal(sharedProjectHref('legal',id),null);
+  assert.equal(sharedProjectHref('legal',id),'/dashboard/legal?project='+id+'#cartera-compartida');
   assert.equal(sharedProjectHref('constructor',id),null);
 });
 test('suggested invoices and POs use finance reconciliation with exact ID and no inferred period',()=>{

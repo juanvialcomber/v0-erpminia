@@ -92,7 +92,7 @@ export default function LegalPage() {
         {inboxData?.warnings?.length ? <p className="border-t px-4 py-2 text-xs text-muted-foreground">{inboxData.warnings.join(' ')}</p> : null}
       </section>
 
-      <SharedProjectPortfolio />
+      <SharedProjectPortfolio legalReview />
 
       <section className="grid gap-3 lg:grid-cols-3" aria-label="Excepciones operativas">
         <Link href="/dashboard/legal/avances-pagos" className="rounded-md border p-4 transition-colors hover:bg-muted/30">
