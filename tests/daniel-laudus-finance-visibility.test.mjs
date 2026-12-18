@@ -4,10 +4,12 @@ import test from 'node:test';
 
 const strip = fs.readFileSync('components/integrations/laudus-finance-status-strip.tsx','utf8');
 const finance = fs.readFileSync('app/dashboard/finanzas/page.tsx','utf8');
+const history = fs.readFileSync('components/finance/finance-history-panel.tsx','utf8');
 const home = fs.readFileSync('components/dashboard/dashboard-home.tsx','utf8');
 
 test('finance exposes a healthy financial source without making ERP branding the workflow', () => {
-  assert.match(finance, /LaudusFinanceStatusStrip/);
+  assert.match(finance, /<FinanceHistoryPanel/);
+  assert.match(history, /LaudusFinanceStatusStrip/);
   assert.match(strip, /Fuente financiera/);
   assert.match(strip, /solo lectura/);
   assert.match(strip, /CxP/);

@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { uuid } from '@/lib/bodega/voucher-input.mjs';
 import { confirmedInvoiceCurrency, INVOICE_CURRENCY_REQUIRED, INVOICE_CURRENCY_MISMATCH, isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
@@ -12,6 +13,41 @@ export async function GET(request: NextRequest) {
   if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+
+  if (access.organizationId !== context.organizationId || access.user.id !== context.userId)
+    return NextResponse.json({error:'Organización no disponible.'},{status:403});
+  const focus=request.nextUrl.searchParams.get('invoiceId');
+  if (focus!==null) {
+    const headers={'Cache-Control':'private, no-store'};
+    if (request.nextUrl.searchParams.getAll('invoiceId').length!==1 || !uuid(focus))
+      return NextResponse.json({error:'Identificador de factura inválido.'},{status:400,headers});
+    try {
+      const db=context.supabase, org=context.organizationId;
+      const {data:invoice,error}=await db.from('procurement_supplier_invoices')
+        .select('id,organization_id,order_id,invoice_number,status,approved_for_payment_by,approved_for_payment_at,approval_basis,approval_notes,order:procurement_operational_orders!inner(organization_id,intake:procurement_intake_requests!inner(organization_id,evidence_scope))')
+        .eq('organization_id',org).eq('id',focus).eq('order.organization_id',org)
+        .eq('order.intake.organization_id',org).eq('order.intake.evidence_scope','operational').maybeSingle();
+      if(error)throw error;
+      if(!invoice?.id||/^UAT-/i.test(String(invoice.invoice_number??'').trim()))
+        return NextResponse.json({error:'Factura MOTIL no disponible para esta organización.'},{status:404,headers});
+      const [summary,lines,exceptions]=await Promise.all([
+        db.from('procurement_three_way_match_summary_v1').select('*').eq('organization_id',org)
+          .eq('invoice_id',focus).eq('order_id',invoice.order_id).maybeSingle(),
+        db.from('procurement_three_way_match_lines_v1').select('*',{count:'exact'}).eq('organization_id',org)
+          .eq('invoice_id',focus).eq('order_id',invoice.order_id).order('invoice_line_id').limit(401),
+        db.from('procurement_match_exceptions').select('*',{count:'exact'}).eq('organization_id',org)
+          .eq('invoice_id',focus).order('created_at',{ascending:false}).limit(401),
+      ]);
+      if(summary.error||lines.error||exceptions.error||lines.count!==lines.data?.length
+        ||exceptions.count!==exceptions.data?.length||(lines.data?.length??0)>400||(exceptions.data?.length??0)>400)
+        throw new Error('Expediente incompleto');
+      return NextResponse.json({pipeline:[],orderLines:[],invoices:[invoice],
+        invoiceMatchSummary:summary.data?[summary.data]:[],invoiceMatchLines:lines.data,
+        invoiceExceptions:exceptions.data,canEdit:access.canWrite},{headers});
+    } catch {
+      return NextResponse.json({error:'No se pudo verificar el expediente exacto. No se mostrará otra factura.'},{status:503,headers});
+    }
+  }
 
   try {
     const { data: pipeline, error: pipelineError } = await context.supabase

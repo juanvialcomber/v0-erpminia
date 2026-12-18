@@ -21,7 +21,7 @@ test('the native action calls keep evidence first, no automatic date or amount, 
   const route=readFileSync('app/api/finance/payables/route.ts','utf8');
   assert.match(page,/id="acciones-motil"/);
   assert.match(page,/if \(unreconciled\.length\)[\s\S]*else if \(dueMissing\.length\)/);
-  assert.match(page,/canOpenProcurement\?'\/dashboard\/piloto-com02':'\/dashboard\/traspasos'/);
+  assert.match(page,/canOpenProcurement\?'\/dashboard\/compras\/facturas':'\/dashboard\/traspasos'/);
   assert.match(page,/const openPay[^\n]+setPaymentAmount\(''\); setPaymentDate\(''\)/);
   assert.match(page,/proofChecked:paymentProofChecked/);
   const write=route.split("if (action === 'record_payment')")[1];

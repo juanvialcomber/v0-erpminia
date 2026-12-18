@@ -1,15 +1,14 @@
+import { AssetCandidateReviewSignal } from '@/components/finance/asset-candidate-review-signal';
+import { FinanceHistoryPanel } from '@/components/finance/finance-history-panel';
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { LaudusFinanceControlCard } from '@/components/integrations/laudus-finance-control-card';
-import { LaudusFinanceStatusStrip } from '@/components/integrations/laudus-finance-status-strip';
-import { LaudusFinanceReconciliationQueue } from '@/components/integrations/laudus-finance-reconciliation-queue';
 import { PurchaseOrderEvidence } from '@/components/finance/purchase-order-evidence';
-import { AssetCandidateReviewSignal } from '@/components/finance/asset-candidate-review-signal';
 
 const primarySections = [
+  ['/dashboard/finanzas/pagos', 'Pagos MOTIL', 'Revisar vencimientos y comprobantes'],
   ['/dashboard/finanzas/conciliacion', 'Conciliación', 'Resolver diferencias antes del cierre'],
-  ['/dashboard/finanzas/pagos', 'Pagos', 'Revisar vencimientos y decisiones de pago'],
   ['/dashboard/finanzas/compras', 'Compras', 'Seguir órdenes, recepciones y facturas'],
 ] as const;
 
@@ -44,7 +43,11 @@ export default function FinancePage() {
         </div>
       </section>
 
-      <LaudusFinanceReconciliationQueue />
+      <section aria-labelledby="finanzas-accion-motil" className="flex flex-col gap-3 rounded-lg bg-primary/5 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div><p className="text-xs font-medium text-primary">MOTIL · Operación diaria</p><h2 id="finanzas-accion-motil" className="mt-1 text-lg font-semibold">¿Qué falta para pagar?</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Respaldo de Compras, aprobaciones y comprobantes. Ve qué falta y a quién le toca.</p></div>
+        <Link href="/dashboard/finanzas/pagos#acciones-motil" className="shrink-0 text-sm font-medium text-primary underline underline-offset-4">Abrir acciones en MOTIL <ArrowRight className="ml-1 inline h-4 w-4" /></Link>
+      </section>
       <SharedProjectPortfolio />
 
       <details className="rounded-lg border bg-card">
@@ -88,18 +91,13 @@ export default function FinancePage() {
         <div className="space-y-4 border-t p-4">
           <PurchaseOrderEvidence />
           <LaudusFinanceControlCard />
-
-
-        </div>
-      </details>
-
-      <details className="rounded-lg border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Información de respaldo</summary>
-        <div className="space-y-4 border-t p-4">
-          <LaudusFinanceStatusStrip />
           <AssetCandidateReviewSignal />
+
+
         </div>
       </details>
+
+      <FinanceHistoryPanel />
       <section className="space-y-3" aria-label="Secciones de Finanzas">
         <div className="flex items-end justify-between gap-3 border-t pt-5">
           <div>

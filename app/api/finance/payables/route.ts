@@ -17,15 +17,51 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({error:'Organización no autorizada'},{status:403});
   }
 
+  const scope = request.nextUrl.searchParams.get('scope');
+  if (scope !== null && scope !== 'motil' && scope !== 'laudus')
+    return NextResponse.json({ error:'Fuente inválida.' }, { status:400 });
+  const isUatValue = (value: unknown) => typeof value === 'string' && /^UAT-/i.test(value.trim());
   const [
-    { data: payables, error: payablesError },
-    { data: payments, error: paymentsError },
+    { data: payables, error: payablesError, count: payableCount },
+    { data: payments, error: paymentsError, count: paymentCount },
     procurementAccess,
   ] = await Promise.all([
-    context.supabase.from('procurement_accounts_payable_v1').select('*').eq('organization_id', context.organizationId).order('due_date', { ascending: true, nullsFirst: true }),
-    context.supabase.from('procurement_supplier_payments').select('id,organization_id,payable_id,amount,currency,payment_date,payment_reference,notes,recorded_at,reconciled_at,reconciliation_reference,reconciliation_notes').eq('organization_id', context.organizationId).order('payment_date', { ascending: false }),
-    requireModuleAccess(request, MODULE_KEYS.FIN_COMPRAS).catch(()=>null),
+    scope === 'laudus' ? Promise.resolve({data:[],error:null,count:0}) : context.supabase.from('procurement_accounts_payable_v1').select('*',{count:'exact'}).eq('organization_id', context.organizationId).order('due_date', { ascending: true, nullsFirst: true }),
+    scope === 'laudus' ? Promise.resolve({data:[],error:null,count:0}) : context.supabase.from('procurement_supplier_payments').select('id,organization_id,payable_id,amount,currency,payment_date,payment_reference,notes,recorded_at,reconciled_at,reconciliation_reference,reconciliation_notes',{count:'exact'}).eq('organization_id', context.organizationId).order('payment_date', { ascending: false }),
+    scope === 'laudus' ? Promise.resolve(null) : requireModuleAccess(request, MODULE_KEYS.FIN_COMPRAS).catch(()=>null),
   ]);
+
+  if (payablesError || paymentsError) {
+    console.error('[finance/payables]', payablesError || paymentsError);
+    return NextResponse.json({ payables: [], payments: [], observedPayables: null, paymentReview: null, canEdit: access.canWrite, error: 'No se pudo cargar cuentas por pagar' }, { status: 500 });
+  }
+  const visiblePayables = (payables || []).filter((row) =>
+    !isUatValue(row.invoice_number) && !isUatValue(row.supplier_name),
+  );
+  const visiblePayments = (payments || []).filter((row) =>
+    !isUatValue(row.payment_reference) && !isUatValue(row.reconciliation_reference),
+  );
+  const canOpenProcurement = procurementAccess?.authorized===true && procurementAccess.user.id===context.userId && procurementAccess.organizationId===context.organizationId;
+  if (scope === 'motil') {
+    if (payables?.length!==payableCount || payments?.length!==paymentCount)
+      return NextResponse.json({error:'La consulta de Tesorería supera su cobertura. No se muestran totales parciales.'},{status:503});
+    const org=context.organizationId;
+    const ids=[...new Set(visiblePayables.map(row=>row.invoice_id).filter(Boolean))] as string[];
+    const batches=Array.from({length:Math.ceil(ids.length/60)},(_,i)=>ids.slice(i*60,(i+1)*60));
+    const sourceResults=await Promise.all(batches.map(batch=>context.supabase.from('procurement_supplier_invoices')
+      .select('id,order:procurement_operational_orders!inner(organization_id,intake:procurement_intake_requests!inner(organization_id,evidence_scope))',{count:'exact'})
+      .eq('organization_id',org).in('id',batch).eq('order.organization_id',org)
+      .eq('order.intake.organization_id',org).eq('order.intake.evidence_scope','operational')));
+    if(sourceResults.some(result=>result.error||result.data?.length!==result.count))
+      return NextResponse.json({error:'No se pudo verificar el origen de las obligaciones MOTIL.'},{status:503});
+    const operationalIds=new Set(sourceResults.flatMap(result=>(result.data??[]).map(row=>row.id)));
+    const nativePayables=visiblePayables.filter(row=>operationalIds.has(row.invoice_id));
+    const nativePayableIds=new Set(nativePayables.map(row=>row.id));
+    return NextResponse.json({
+      payables:nativePayables,payments:visiblePayments.filter(row=>nativePayableIds.has(row.payable_id)),
+      canEdit: access.canWrite, canOpenProcurement,
+    }, { headers: { 'Cache-Control':'private, no-store' } });
+  }
 
   const anomalyCandidates: Array<Record<string, any>> = [];
   let anomalyError: unknown = null;
@@ -73,23 +109,12 @@ export async function GET(request: NextRequest) {
     observedLaudus.push(...page);
     if (page.length < observedPageSize) break;
   }
-  if (payablesError || paymentsError) {
-    console.error('[finance/payables]', payablesError || paymentsError);
-    return NextResponse.json({ payables: [], payments: [], observedPayables: null, paymentReview: null, canEdit: access.canWrite, error: 'No se pudo cargar cuentas por pagar' }, { status: 500 });
-  }
   if (anomalyError) {
     console.error('[finance/payables:laudus-payment-review]', anomalyError);
   }
   if (observedLaudusError) {
     console.error('[finance/payables:laudus-observed]', observedLaudusError);
   }
-  const isUatValue = (value: unknown) => typeof value === 'string' && /^UAT-/i.test(value.trim());
-  const visiblePayables = (payables || []).filter((row) =>
-    !isUatValue(row.invoice_number) && !isUatValue(row.supplier_name),
-  );
-  const visiblePayments = (payments || []).filter((row) =>
-    !isUatValue(row.payment_reference) && !isUatValue(row.reconciliation_reference),
-  );
 
   const paymentReviewRows = anomalyError ? [] : anomalyCandidates
     .filter((row) => Number(row.paid_amount || 0) > Number(row.total_amount || 0))
@@ -158,7 +183,7 @@ export async function GET(request: NextRequest) {
       paymentReview: anomalyError ? 'unavailable' : anomalyCandidates.length >= anomalyMaxRows ? 'incomplete' : 'available',
     },
     canEdit: access.canWrite,
-    canOpenProcurement: procurementAccess?.authorized===true && procurementAccess.user.id===context.userId && procurementAccess.organizationId===context.organizationId,
+    canOpenProcurement,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 

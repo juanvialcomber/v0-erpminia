@@ -16,7 +16,8 @@ test('dense operational screens use progressive disclosure without removing prim
   ]);
 
   assert.match(payments, /Siguiente acción/);
-  assert.match(payments, /Detalle financiero y conciliación/);
+  assert.match(payments, /Detalle de Tesorería MOTIL/);
+  assert.match(payments, /Consultar historial y excepciones de Laudus/);
 
   assert.match(preventive, /Pautas horarias/);
   assert.match(preventive, /Historial y validación de pautas/);
