@@ -33,7 +33,7 @@ test('Laudus payment status stays source-wide and separate from deterministic MO
 
 test('purchases workflow preserves the current work priorities and exposes evidence next', () => {
   assert.match(page, /ProcurementEvidenceChain/);
-  assert.match(page, /<OpenSupplyNeeds \/><ProgressiveProcurementWorkflow \/><ProcurementEvidenceChain \/><AwardEvidencePanel \/><AwardOutcomeLearning \/>/);
+  assert.match(page, /<OpenSupplyNeeds \/><ProgressiveProcurementWorkflow \/><ProcurementEvidenceChain \/><Com02ReceiptReview \/><AwardEvidencePanel \/><AwardOutcomeLearning \/>/);
   assert.match(component, /OC → recepción → factura → pago/);
 });
 
