@@ -28,6 +28,7 @@ const primaryItems: FinanceItem[] = [
 ];
 
 const secondaryItems: FinanceItem[] = [
+  { href: '/dashboard/finanzas/presupuestos', label: 'Presupuestos' },
   { href: '/dashboard/finanzas/activos', label: 'Activos' },
   { href: '/dashboard/finanzas/trazabilidad', label: 'Trazabilidad' },
   { href: '/dashboard/finanzas/centros', label: 'Centros de costos', moduleKey: 'core_centros_costos' },

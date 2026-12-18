@@ -14,6 +14,7 @@ const primarySections = [
 ] as const;
 
 const secondarySections = [
+  ['/dashboard/finanzas/presupuestos', 'Presupuestos'],
   ['/dashboard/finanzas/proveedores', 'Proveedores'],
   ['/dashboard/finanzas/activos', 'Activos'],
   ['/dashboard/finanzas/centros', 'Centros de costos'],

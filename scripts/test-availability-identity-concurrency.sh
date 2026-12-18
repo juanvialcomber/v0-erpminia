@@ -22,3 +22,5 @@ export MOTIL_AVAILABILITY_TEST_MODE=ephemeral-local
 node --test scripts/test-availability-identity-concurrency.mjs
 node --test scripts/test-procurement-supply-concurrency.mjs
 node --test scripts/test-recovery-commitment-ledger.mjs
+
+node --test scripts/test-project-budget-workspace.mjs
