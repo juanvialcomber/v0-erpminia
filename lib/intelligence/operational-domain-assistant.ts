@@ -6,6 +6,8 @@ import { routeOperationalQuery, type QueryCapability } from '@/lib/intelligence/
 import { buildSkillPlan } from '@/lib/motil-ai/skills/orchestrator';
 import { resolveMotilSkillAvailability } from '@/lib/motil-ai/skills/runtime-availability';
 import { deterministicOperationalAnswer } from '@/lib/intelligence/deterministic-operational-answer';
+import {isFinanceRadarQuestion} from '@/lib/intelligence/finance-review-radar.mjs';
+import {readFinanceReviewRadar} from '@/lib/intelligence/read-finance-review-radar';
 import {assistantPilotIntent} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import {readAssistantPilot} from '@/lib/intelligence/read-assistant-pilot';
 import { readMotilMovementBook, formatMotilMovementBook, isMovementBookOverviewQuestion, requestsLaudusReference } from '@/lib/intelligence/motil-movement-book-evidence.mjs';
@@ -495,6 +497,12 @@ export async function handleOperationalDomainAssistant(args: { request: NextRequ
     return NextResponse.json({ answer: actionRefusal(domain), model: null, sources: [], toolsUsed: [], conversationId: null, route, policy: 'READ_ONLY: ninguna mutación se ejecuta desde este runtime conversacional.' });
   }
   try {
+    if(domain==='finance' && args.allowedDomains.includes('finance') && isFinanceRadarQuestion(args.exactPilotQuestion)) {
+      return NextResponse.json({
+        ...await readFinanceReviewRadar(context),route,conversationId:null,persistence:'stateless_v1',
+        policy:'READ_ONLY: vencimientos observados, sin ordenar pagos ni cambiar registros.',
+      });
+    }
     const pilot=args.exactPilotQuestion&&args.allowedDomains.includes(domain)
       ?assistantPilotIntent(domain,args.exactPilotQuestion):null;
     if(pilot) return NextResponse.json({

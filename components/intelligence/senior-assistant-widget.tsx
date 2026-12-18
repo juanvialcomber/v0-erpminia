@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { ArrowUpRight, X } from 'lucide-react';
+import {FINANCE_RADAR_PROMPT} from '@/lib/intelligence/finance-review-radar.mjs';
 import {ASSISTANT_PILOT_PROMPTS} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import { resolveAssistantContext } from '@/lib/intelligence/assistant-context';
 import { SpecialistAssistantBody } from '@/components/intelligence/specialist-assistant-body';
@@ -63,6 +64,7 @@ const productionToolCopy: Record<string, string> = {
 
 const financeToolCopy: Record<string, string> = {
   read_rpr_origin: 'Vínculo en Laudus',
+  read_finance_review_radar: 'Radar Laudus con fecha y moneda',
   read_pilot_handoff: 'Constancia del traspaso',
   read_finance_overview: 'Resumen financiero',
   read_finance_cost_centers: 'Centros de costo',
@@ -308,7 +310,8 @@ export function SeniorAssistantWidget() {
   const pilotPrompt=!mineAssistant&&!engineeringAssistant
     &&['inventory','procurement','finance'].includes(effectiveDomain)
     ?ASSISTANT_PILOT_PROMPTS[effectiveDomain as keyof typeof ASSISTANT_PILOT_PROMPTS]:null;
-  const starters=pilotPrompt?[pilotPrompt,...contextualStarters.filter(prompt=>prompt!==pilotPrompt)]:contextualStarters;
+  const quickPrompt=pilotPrompt&&effectiveDomain==='finance'?FINANCE_RADAR_PROMPT:pilotPrompt;
+  const starters=Array.from(new Set([quickPrompt,pilotPrompt,...contextualStarters].filter((prompt):prompt is string=>Boolean(prompt))));
 
   useEffect(() => {
     if (!open) return;
@@ -347,7 +350,7 @@ export function SeniorAssistantWidget() {
               key={`${specialist.endpoint}:${user?.id || ''}:${normalizedRole}`}
               endpoint={specialist.endpoint}
               starters={starters}
-              quickPrompt={pilotPrompt??undefined}
+              quickPrompt={quickPrompt??undefined}
               emptyCopy={specialist.emptyCopy}
               loadingCopy={specialist.loadingCopy}
               placeholder={specialist.placeholder}

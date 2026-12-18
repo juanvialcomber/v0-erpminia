@@ -10,3 +10,9 @@
 Las consultas guiadas conservan el historial de chat de MOTIL, pero no necesitan un modelo de lenguaje para contestar. Usan la organización y el cargo verificados en cada solicitud, prueban el vínculo exacto y devuelven un enlace interno permitido. Una consulta fallida no se interpreta como un cero o evidencia inexistente. Los atajos rellenan el campo de pregunta; no envían nada hasta que la persona pulse enviar.
 
 La ampliación a otro módulo debe definir la pregunta, su fuente autorizada, cómo manejar evidencia incompleta y qué decisión corresponde a una persona. Validar un caso real por módulo antes de ampliar el alcance.
+
+## Finanzas: radar de vencimientos
+
+La pregunta «¿Qué vencimientos de Laudus debe revisar Finanzas hoy?» consulta saldos abiertos observados, con jornada Chile y última sincronización informada separadas. La cobertura debe ser completa dentro del límite operativo; una página incompleta, duplicada o inconsistente no produce totales.
+
+Presenta monedas por separado, con montos decimales exactos. Clasifica fechas vencidas, de hoy, próximos siete días desde mañana, días 8–30, posteriores y no verificables, sin superponer tramos. Los registros de prueba rotulados se excluyen. Una factura sin moneda verificable se informa en un conteo aparte y no se asume como CLP. Hasta tres facturas CLP ilustran señales distintas de revisión y enlazan por ID Laudus. No es una orden de pago, un saldo bancario ni una predicción estadística.

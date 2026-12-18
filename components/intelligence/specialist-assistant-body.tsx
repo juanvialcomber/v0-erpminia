@@ -3,6 +3,7 @@
 import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Database, FileDown, GitBranch, RotateCcw, Send, ClipboardList } from 'lucide-react';
 import Link from 'next/link';
+import {verifyFinanceRadarLink} from '@/lib/intelligence/finance-review-radar.mjs';
 import {verifiedAssistantPilotLink} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import { isDanielMasterEvidenceHref } from '@/lib/finance/daniel-master';
 import { Button } from '@/components/ui/button';
@@ -184,7 +185,7 @@ export function SpecialistAssistantBody({
         setMessages((current) => [...current, payload.message]);
       } else if (payload?.answer) {
         const sourceRefs: SourceRef[] = [
-          ...(Array.isArray(payload?.evidenceRefs) ? payload.evidenceRefs.map(verifiedAssistantPilotLink).filter(Boolean) : []),
+          ...(Array.isArray(payload?.evidenceRefs) ? payload.evidenceRefs.map((ref:SourceRef)=>verifiedAssistantPilotLink(ref)??verifyFinanceRadarLink(ref)).filter(Boolean) : []),
           ...(Array.isArray(payload?.sources) ? payload.sources.map((source: string) => ({ source })) : []),
           ...(Array.isArray(payload?.toolsUsed)
             ? payload.toolsUsed.map((tool: { name?: string; mode?: string }) => ({ tool: tool?.name, mode: tool?.mode }))
@@ -391,7 +392,7 @@ export function SpecialistAssistantBody({
             const canCreateExecutiveHandoff = item.role === 'assistant'
               && Boolean(item.id)
               && evidenceRefs.length > 0
-              && !evidenceRefs.some(ref=>verifiedAssistantPilotLink(ref))
+              && !evidenceRefs.some(ref=>verifiedAssistantPilotLink(ref)||verifyFinanceRadarLink(ref))
               && DIRECT_EXECUTIVE_HANDOFF_ENDPOINTS.has(endpoint);
             return (
               <article key={item.id || `${item.role}-${index}`} className={item.role === 'user' ? 'ml-8 rounded-lg bg-primary px-3 py-2.5 text-sm text-primary-foreground' : 'mr-4 rounded-lg border border-border bg-card px-3 py-3 text-sm text-foreground'}>
@@ -400,7 +401,7 @@ export function SpecialistAssistantBody({
                   <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border pt-2 text-[10px] text-muted-foreground">
                     {evidenceRefs.slice(0, 8).map((ref) => {
                       const label = ref.label || (ref.tool ? (toolCopy[ref.tool] || ref.tool) : ref.source);
-                      const pilotLink=verifiedAssistantPilotLink(ref);
+                      const pilotLink=verifiedAssistantPilotLink(ref)??verifyFinanceRadarLink(ref);
                       if(pilotLink) return <Link key={pilotLink.href} href={pilotLink.href} onNavigate={onOpenEvidence} className="rounded-full border border-border px-2 py-1 text-primary underline-offset-2 hover:underline">{pilotLink.label}</Link>;
                       if (ref.href && isDanielMasterEvidenceHref(ref.href)) {
                         return <Link key={ref.href} href={ref.href} onNavigate={onOpenEvidence} className="rounded-full border border-border px-2 py-1 text-primary underline-offset-2 hover:underline">{label}</Link>;
