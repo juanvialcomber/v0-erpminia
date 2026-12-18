@@ -1,6 +1,8 @@
 'use client';
 import Link from 'next/link';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {ArrowRight,CheckCircle2,AlertCircle,LockKeyhole,RefreshCw} from 'lucide-react';
+import {Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle} from '@/components/ui/sheet';
 import {Button} from '@/components/ui/button';
 
 const sources=[['accounting','Asientos contables'],['invoice','Facturas'],['order','Órdenes de compra'],['asset_cost','Costos de activos']] as const;
@@ -14,15 +16,28 @@ const status:Record<string,string>={
   identity_missing:'Identidad documental incompleta',duplicate_identity:'Identidad duplicada o ambigua',missing_lines:'Sin partidas de origen',line_conflict:'Partidas inconsistentes',metadata_missing:'Moneda o monto no verificable',amount_difference:'Diferencia entre cabecera y partidas',canonical_ambiguous:'OC canónica ausente o ambigua',canonical_conflict:'Diferencia con OC canónica',center_ambiguous:'Centro de costos no resuelto',document_consistent:'Coincidencia documental',trace_missing:'Sin traza nativa',trace_incomplete:'Traza parcial o inconsistente',trace_split:'Traza a varias OC',trace_over_quantity:'Ítem con facturación potencialmente excedida',exact_item_chain:'Vínculo nativo por ítem',order_gap:'OC vinculada con excepciones',journal_detail_missing:'Sin detalle contable nativo',journal_not_approved:'Asiento no aprobado',journal_conflict:'Asiento descuadrado o inconsistente',journal_line_consistent:'Línea contable consistente',asset_evidence_only:'Activo: evidencia complementaria',
 };
 const reviewLabel:Record<string,string>={pending:'Pendiente',observed:'Observación registrada',returned:'Excepción por resolver',stale:'Fuente o respaldo modificado'};
-const field='mt-1 block w-full min-h-10 rounded-md border bg-background px-3 py-2 text-sm';
-const panel='rounded-xl bg-muted/40 p-4 sm:p-5';
+const field='mt-1.5 block w-full min-h-10 rounded-md bg-muted/70 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
+const panel='rounded-lg bg-muted/45 p-4 sm:p-5';
 const fmt=(v?:string|null,currency?:string|null)=>{
   if(v==null||! /^-?\d+(\.\d+)?$/.test(v))return 'No disponible';
   const [whole,fraction]=v.split('.');
   return (currency==='CLP'?'$ ':currency?currency+' ':'')+(whole==='-0'?'-0':BigInt(whole).toLocaleString('es-CL'))+(fraction&&/[^0]/.test(fraction)?','+fraction.replace(/0+$/,''):'');
 };
 const label=(v:string)=>status[v]??v;
-const documentGetDetail=()=>globalThis.document.getElementById('recon-detail');
+const count=(n:number)=>n.toLocaleString('es-CL');
+function SourceStatus({row}:{row:Evidence}){
+  const Icon=row.eligible?CheckCircle2:AlertCircle;
+  return <div className="flex items-start gap-2">
+    <Icon aria-hidden="true" className={`mt-0.5 size-3.5 shrink-0 ${row.eligible?'text-secondary':'text-primary'}`}/>
+    <div className="min-w-0"><p className="text-sm font-medium leading-snug">{label(row.status)}</p><p className="mt-1 text-xs text-muted-foreground">{reviewLabel[row.review_state]??row.review_state}</p></div>
+  </div>;
+}
+function Proposal({row}:{row:Evidence}){
+  const candidates=row.eligible?row.candidate.projects:[];
+  return <div className="min-w-0">
+    {candidates.length===0?<p className="text-sm text-muted-foreground">Sin propuesta verificable</p>:<><p className="break-words text-sm font-medium">{candidates.map(p=>p.name).join(' / ')}</p><p className="mt-1 text-xs text-muted-foreground">{candidates.length>1?'Centro compartido · requiere revisión':'Propuesta, no imputación'}{row.candidate.budget_version!=null?' · V'+row.candidate.budget_version:''}</p></>}
+  </div>;
+}
 function Details({row,kind}:{row:Evidence;kind:Kind}){
   const items:[string,string|undefined|null][]=[
     ['Registro nativo',row.external_id],['Identificador de fuente',row.source_id],['Registro MOTIL',row.record_key],['Partida',row.line_key||null],
@@ -45,6 +60,7 @@ function Details({row,kind}:{row:Evidence;kind:Kind}){
 export default function Reconciliation(){
   const [ready,setReady]=useState(false),[month,setMonth]=useState(''),[kind,setKind]=useState<Kind>('accounting'),[project,setProject]=useState(''),[filter,setFilter]=useState('all'),[offset,setOffset]=useState(0),[reload,setReload]=useState(0);
   const [data,setData]=useState<Workspace|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
+  const lastTrigger=useRef<HTMLButtonElement|null>(null);
   const [selected,setSelected]=useState<Evidence|null>(null),[decision,setDecision]=useState('returned'),[reference,setReference]=useState(''),[document,setDocument]=useState(''),[busy,setBusy]=useState(false);
   useEffect(()=>{
     const q=new URLSearchParams(window.location.search),m=q.get('period'),p=q.get('project');
@@ -64,8 +80,7 @@ export default function Reconciliation(){
       .finally(()=>{if(active)setLoading(false)});
     return()=>{active=false;controller.abort()};
   },[ready,month,kind,project,filter,offset,reload]);
-  function open(row:Evidence){setSelected(row);setDecision(row.eligible?'observed':'returned');setReference('');setDocument('');setMessage('');}
-  useEffect(()=>{if(selected)documentGetDetail()?.scrollIntoView({block:'start',behavior:'smooth'})},[selected]);
+  function open(row:Evidence,trigger:HTMLButtonElement){lastTrigger.current=trigger;setSelected(row);setDecision(row.eligible?'observed':'returned');setReference('');setDocument('');setMessage('');}
   async function save(){
     if(!selected||!data?.can_edit||loading||busy||!reference.trim())return;
     setBusy(true);setError('');setMessage('');
@@ -75,26 +90,95 @@ export default function Reconciliation(){
       setMessage('Revisión registrada. La imputación y el cierre oficial permanecen bloqueados.');setSelected(null);setReload(v=>v+1);
     }catch(e){setError(e instanceof Error?e.message:'No se pudo guardar.')}finally{setBusy(false)}
   }
-  return <main className="mx-auto max-w-[1600px] space-y-5 pb-10">
-    <header><div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold tracking-tight">Conciliación por proyecto</h1><Link href="/dashboard/finanzas/cierre-mensual" className="text-sm font-medium underline underline-offset-4">Cierre mensual</Link></div><p className="mt-1 text-sm text-muted-foreground">Diagnóstico automático de Laudus y fuentes canónicas. Propuestas y excepciones, sin imputación definitiva.</p></header>
-    <section className={panel+' space-y-4'}><div className="grid gap-3 sm:grid-cols-3">
-      <label className="text-sm">Período<input type="month" min="2019-01" max="2100-12" value={month} disabled={busy} className={field} onChange={e=>{if(e.target.value){setMonth(e.target.value);setOffset(0)}}}/></label>
-      <label className="text-sm">Proyecto propuesto<select className={field} value={project} disabled={busy} onChange={e=>{setProject(e.target.value);setOffset(0)}}><option value="">Todos los registros</option>{project&&!data?.projects.some(p=>p.id===project)&&<option value={project}>Proyecto seleccionado</option>}{data?.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-      <label className="text-sm">Estado<select className={field} value={filter} disabled={busy} onChange={e=>{setFilter(e.target.value);setOffset(0)}}><option value="all">Todos</option><option value="pending">Pendientes y excepciones</option><option value="eligible">Coincidencias consistentes por revisar</option><option value="stale">Fuente modificada</option><option value="reviewed">Con observación registrada</option></select></label>
-    </div><nav className="flex flex-wrap gap-2" aria-label="Fuentes de conciliación">{sources.map(([key,name])=><Button key={key} type="button" variant={kind===key?'default':'secondary'} disabled={busy} aria-pressed={kind===key} onClick={()=>{setKind(key);setOffset(0)}}>{name}</Button>)}</nav></section>
-    <div role="status" aria-live="polite">{loading&&<p className="text-sm text-muted-foreground">Evaluando registros del período…</p>}{message&&<p className="rounded-md bg-muted p-3 text-sm">{message}</p>}{error&&<div className="rounded-md bg-destructive/10 p-3 text-sm">{error} <Button variant="outline" size="sm" onClick={()=>setReload(n=>n+1)} disabled={busy}>Actualizar</Button></div>}</div>
+  const consistent=(data?.status_counts.document_consistent??0)+(data?.status_counts.journal_line_consistent??0);
+  const pending=(data?.review_counts.pending??0)+(data?.review_counts.returned??0)+(data?.review_counts.stale??0);
+  return <main className="mx-auto w-full max-w-[1600px] space-y-6 pb-12">
+    <header className="space-y-2">
+      <Link href="/dashboard/finanzas" className="text-sm text-muted-foreground hover:text-foreground">Finanzas</Link>
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0"><h1 className="font-heading text-2xl font-normal tracking-tight sm:text-3xl">Conciliación por proyecto</h1><p className="mt-1 text-sm text-muted-foreground">Compara costos, facturas y órdenes de compra antes del cierre.</p></div>
+        <Link href="/dashboard/finanzas/cierre-mensual" className="inline-flex min-h-10 items-center gap-2 text-sm font-medium hover:text-primary focus-visible:ring-2 focus-visible:ring-primary">Cierre mensual <ArrowRight aria-hidden="true" className="size-4"/></Link>
+      </div>
+      <div className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2.5 text-sm"><LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary"/><p><span className="font-medium">Solo propuestas.</span> <span className="text-muted-foreground">Sin imputación definitiva. No se suman documentos ni se modifica el cierre oficial.</span></p></div>
+    </header>
+
+    <section aria-label="Filtros" className="space-y-3">
+      <div className="grid items-end gap-3 sm:grid-cols-[minmax(9rem,.7fr)_minmax(0,1.3fr)_minmax(0,1fr)_auto]">
+        <label className="text-sm font-medium min-w-0">Período<input type="month" min="2019-01" max="2100-12" value={month} disabled={busy} className={field} onChange={e=>{if(e.target.value){setMonth(e.target.value);setOffset(0)}}}/></label>
+        <label className="text-sm font-medium min-w-0">Proyecto sugerido<select className={field} value={project} disabled={busy} onChange={e=>{setProject(e.target.value);setOffset(0)}}><option value="">Todos los registros</option>{project&&!data?.projects.some(p=>p.id===project)&&<option value={project}>Proyecto seleccionado</option>}{data?.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="text-sm font-medium min-w-0">Estado de revisión<select className={field} value={filter} disabled={busy} onChange={e=>{setFilter(e.target.value);setOffset(0)}}><option value="all">Todos</option><option value="pending">Pendientes y excepciones</option><option value="eligible">Coincidencias por revisar</option><option value="stale">Fuente modificada</option><option value="reviewed">Con observación</option></select></label>
+        <Button type="button" variant="ghost" disabled={loading||busy} onClick={()=>setReload(n=>n+1)} className="justify-self-start gap-2"><RefreshCw aria-hidden="true" className="size-4"/>Actualizar</Button>
+      </div>
+      <nav className="grid grid-cols-2 gap-1 rounded-lg bg-muted/50 p-1 sm:grid-cols-4" aria-label="Fuentes de conciliación">
+        {sources.map(([key,name])=><button key={key} type="button" disabled={busy} aria-pressed={kind===key} onClick={()=>{setKind(key);setOffset(0)}} className={`min-h-11 rounded-md px-2 py-2 text-sm leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${kind===key?'bg-background text-foreground font-semibold shadow-sm':'text-muted-foreground hover:bg-background/60 hover:text-foreground'}`}>{name}</button>)}
+      </nav>
+    </section>
+
+    <div aria-live="polite" className="space-y-2">
+      {loading&&<p role="status" className="rounded-lg bg-muted/40 px-4 py-5 text-sm text-muted-foreground">Evaluando registros del período…</p>}
+      {message&&<p role="status" className="rounded-md bg-secondary/10 p-3 text-sm">{message}</p>}
+      {error&&!selected&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 p-3 text-sm">{error}<Button variant="ghost" size="sm" onClick={()=>setReload(n=>n+1)} disabled={busy}>Reintentar</Button></div>}
+    </div>
+
     {!loading&&data&&<>
-      <div className="grid gap-3 sm:grid-cols-3">{[['Registros en alcance',data.scope_total],['Sin revisión o por resolver',(data.review_counts.pending??0)+(data.review_counts.returned??0)+(data.review_counts.stale??0)],['Observaciones registradas',data.review_counts.observed??0]].map(([name,n])=><div key={name} className={panel}><p className="text-sm text-muted-foreground">{name}</p><p className="mt-1 text-2xl tabular-nums font-medium">{Number(n).toLocaleString('es-CL')}</p></div>)}</div>
-      <section className={panel}><h2 className="font-medium">Resultados del diagnóstico</h2><p className="mt-1 text-xs text-muted-foreground">Solo registros observados al corte del período. Sin sumas de costos, facturas u órdenes. {project?data.unscoped_total-data.scope_total+' registros quedan fuera del filtro de propuesta; revisa todos para ver los casos sin proyecto.':''}</p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(data.status_counts).map(([key,n])=><div key={key} className="flex justify-between gap-2 rounded-md bg-background px-3 py-2 text-sm"><span>{label(key)}</span><span className="tabular-nums">{n.toLocaleString('es-CL')}</span></div>)}</div>
+      <section aria-label="Resumen del diagnóstico" className="grid grid-cols-1 gap-1 rounded-lg bg-muted/45 p-1 sm:grid-cols-3">
+        {[['Registros evaluados',data.scope_total,'En el alcance seleccionado'],['Coincidencias de origen',consistent,'No implican una imputación'],['Pendientes de revisión',pending,'Incluye excepciones y cambios']].map(([name,n,hint],i)=><div key={name} className="min-w-0 rounded-md bg-background/70 p-4 sm:p-5"><p className="text-sm font-medium">{name}</p><p className={`mt-1 text-3xl font-normal tracking-tight tabular-nums ${i===2&&Number(n)>0?'text-primary':'text-foreground'}`}>{count(Number(n))}</p><p className="mt-1 text-xs text-muted-foreground">{hint}</p></div>)}
       </section>
-      <section className="space-y-2"><div className="flex items-center justify-between gap-2"><h2 className="font-medium">Registros de origen</h2><span className="text-xs text-muted-foreground">{data.total?offset+1:0}–{Math.min(offset+data.rows.length,data.total)} de {data.total.toLocaleString('es-CL')}</span></div>
-        {data.rows.length===0?<p className={panel+' text-sm'}>No hay registros para este filtro. No equivale a costo cero.</p>:data.rows.map(row=><article key={row.record_key+':'+row.line_key} className={panel+' grid gap-3 lg:grid-cols-[1.2fr_1fr_1fr_auto] lg:items-center'}><div className="min-w-0"><p className="font-medium break-words">{row.folio||row.external_id}{row.line_key?' · '+row.line_key:''}</p><p className="text-xs text-muted-foreground">{row.source_date} · {row.supplier||row.account_name||row.asset_code||'Origen'}</p><p className="mt-1 text-sm tabular-nums">{fmt(row.source_total,row.currency)}</p></div><div><p className="text-sm font-medium">{label(row.status)}</p><p className="text-xs text-muted-foreground">{reviewLabel[row.review_state]??row.review_state}</p></div><div><p className="text-xs text-muted-foreground">Proyecto sugerido · no imputado</p><p className="text-sm">{row.eligible&&row.candidate.projects.length?row.candidate.projects.map(p=>p.name).join(' / '):'Sin propuesta verificable'}</p>{row.candidate.budget_version!=null&&<p className="text-xs text-muted-foreground">Presupuesto V{row.candidate.budget_version}</p>}</div><Button variant="outline" disabled={busy} onClick={()=>open(row)}>{data.can_edit?'Revisar':'Ver detalle'}</Button></article>)}
-        <div className="flex justify-end gap-2"><Button variant="outline" disabled={offset===0||busy} onClick={()=>setOffset(n=>Math.max(0,n-50))}>Anterior</Button><Button variant="outline" disabled={offset+50>=data.total||busy} onClick={()=>setOffset(n=>n+50)}>Siguiente</Button></div>
+
+      <section className="space-y-3" aria-label="Bandeja de conciliación">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="font-heading text-lg font-medium tracking-tight">Registros de origen</h2><p className="mt-1 text-xs text-muted-foreground">{project?count(data.unscoped_total-data.scope_total)+' registros fuera de este filtro de propuestas. Selecciona todos para revisar las excepciones sin proyecto.':'Montos de origen, no costos confirmados.'}</p></div>
+          <p className="text-sm tabular-nums text-muted-foreground">{data.total?offset+1:0}–{Math.min(offset+data.rows.length,data.total)} de {count(data.total)}</p>
+        </div>
+        <details className="rounded-md bg-muted/45 px-3 py-2.5">
+          <summary className="cursor-pointer text-sm font-medium focus-visible:ring-2 focus-visible:ring-primary">Desglose del diagnóstico · {Object.keys(data.status_counts).length} estados</summary>
+          <dl className="mt-3 grid gap-1 sm:grid-cols-2 xl:grid-cols-3">{Object.entries(data.status_counts).sort((a,b)=>b[1]-a[1]).map(([key,n])=><div key={key} className="flex items-start justify-between gap-3 rounded-md bg-background/70 px-3 py-2 text-sm"><dt>{label(key)}</dt><dd className="tabular-nums">{count(n)}</dd></div>)}</dl>
+        </details>
+        {!data.rows.length?<div className={panel+' py-8'}><p className="text-sm font-medium">No hay registros para esta selección.</p><p className="mt-1 text-sm text-muted-foreground">El resultado no equivale a costo cero. Prueba otro período, fuente o proyecto.</p>{(project||filter!=='all')&&<Button size="sm" variant="ghost" className="mt-3" onClick={()=>{setProject('');setFilter('all');setOffset(0)}}>Limpiar filtros</Button>}</div>:
+          <div className="rounded-lg bg-muted/45 p-1">
+            <table className="w-full table-fixed text-left">
+              <thead className="sr-only md:not-sr-only"><tr className="text-xs font-medium text-muted-foreground"><th scope="col" className="w-[28%] px-3 py-3">Documento / asiento</th><th scope="col" className="w-[18%] px-2 py-3">Monto de origen</th><th scope="col" className="w-[26%] px-2 py-3">Diagnóstico</th><th scope="col" className="w-[22%] px-2 py-3">Proyecto sugerido</th><th scope="col" className="w-[6%] py-3"><span className="sr-only">Acción</span></th></tr></thead>
+              <tbody className="block space-y-1 md:table-row-group md:space-y-0">
+                {data.rows.map((row,i)=><tr key={row.record_key+':'+row.line_key} className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 rounded-md p-3 md:table-row md:p-0 ${i%2===0?'bg-background/80':'bg-background/40'} hover:bg-background`}>
+                  <td className="block min-w-0 align-top md:table-cell md:px-3 md:py-3.5"><p className="break-words text-sm font-medium">{row.folio||row.external_id}{row.line_key?' · '+row.line_key:''}</p><p className="mt-1 break-words text-xs leading-snug text-muted-foreground">{row.source_date} · {row.supplier||row.account_name||row.asset_code||'Origen'}</p></td>
+                  <td className="block min-w-0 text-right align-top md:table-cell md:px-2 md:py-3.5 md:text-left"><span className="block text-[11px] text-muted-foreground md:hidden">Monto de origen</span><p className="break-all text-sm font-medium tabular-nums">{fmt(row.source_total,row.currency)}</p></td>
+                  <td className="col-span-2 block min-w-0 align-top md:table-cell md:px-2 md:py-3.5"><SourceStatus row={row}/></td>
+                  <td className="block min-w-0 align-top md:table-cell md:px-2 md:py-3.5"><span className="mb-1 block text-[11px] text-muted-foreground md:hidden">Proyecto sugerido</span><Proposal row={row}/></td>
+                  <td className="block self-end text-right align-top md:table-cell md:px-1 md:py-2.5"><Button variant="ghost" size="icon" disabled={busy} aria-label={(data.can_edit?'Revisar ':'Ver detalle de ')+(row.folio||row.external_id)+(row.line_key?' partida '+row.line_key:'')} onClick={e=>open(row,e.currentTarget)} className="size-10 md:size-9"><ArrowRight aria-hidden="true" className="size-4"/></Button></td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>}
+        <div className="flex items-center justify-end gap-2"><Button variant="ghost" disabled={offset===0||busy} onClick={()=>setOffset(n=>Math.max(0,n-50))}>Anterior</Button><Button variant="ghost" disabled={offset+50>=data.total||busy} onClick={()=>setOffset(n=>n+50)}>Siguiente <ArrowRight aria-hidden="true" className="size-4"/></Button></div>
       </section>
-      {selected&&<section className={panel+' space-y-4'} id="recon-detail" aria-label="Detalle de conciliación"><div className="flex justify-between gap-3"><h2 className="font-medium">Detalle · {selected.folio||selected.external_id}</h2><Button size="sm" variant="ghost" disabled={busy} onClick={()=>setSelected(null)}>Cerrar</Button></div><Details row={selected} kind={kind}/>
-        {data.can_edit&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();void save()}}><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Acción<select className={field} value={decision} disabled={busy} onChange={e=>setDecision(e.target.value)}><option value="observed">Registrar observación</option><option value="returned">Marcar excepción por resolver</option></select></label><label className="text-sm">Respaldo (opcional)<select className={field} value={document} disabled={busy} onChange={e=>setDocument(e.target.value)}><option value="">Sin documento</option>{data.documents.map(d=><option key={d.id} value={d.id}>{d.original_name}</option>)}</select></label></div><label className="text-sm">Observación o corrección requerida<textarea className={field} maxLength={500} required value={reference} disabled={busy} onChange={e=>setReference(e.target.value)} rows={3}/></label><Button type="submit" disabled={busy||!reference.trim()}>{busy?'Guardando…':'Registrar revisión'}</Button></form>}
-      </section>}
+
+      <Sheet open={selected!==null} onOpenChange={open=>{if(!open&&!busy)setSelected(null)}}>
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl border-0 motion-reduce:animate-none" onCloseAutoFocus={e=>{e.preventDefault();lastTrigger.current?.focus()}} onEscapeKeyDown={e=>{if(busy)e.preventDefault()}} onInteractOutside={e=>{if(busy)e.preventDefault()}}>
+          {selected&&<>
+            <SheetHeader className="px-5 pb-0 pt-6 pr-12 sm:px-6">
+              <SheetTitle className="font-heading text-xl font-medium leading-snug">Revisión de origen</SheetTitle>
+              <SheetDescription>{selected.source_date} · {selected.folio||selected.external_id}{selected.line_key?' · partida '+selected.line_key:''}</SheetDescription>
+            </SheetHeader>
+            <div className="min-w-0 space-y-5 px-5 pb-8 sm:px-6">
+              <div className={panel+' space-y-3'}>
+                <SourceStatus row={selected}/>
+                <div><p className="text-xs text-muted-foreground">Monto de origen</p><p className="mt-1 text-2xl font-medium tabular-nums break-all">{fmt(selected.source_total,selected.currency)}</p></div>
+                <div><p className="mb-1 text-xs text-muted-foreground">Proyecto sugerido</p><Proposal row={selected}/></div>
+              </div>
+              {data.can_edit? <form className="space-y-3" onSubmit={e=>{e.preventDefault();void save()}}>
+                <h3 className="font-heading text-base font-medium">Observación de Finanzas</h3>
+                <label className="block text-sm font-medium">Acción<select className={field} value={decision} disabled={busy} onChange={e=>setDecision(e.target.value)}><option value="observed">Registrar observación</option><option value="returned">Marcar excepción por resolver</option></select></label>
+                <label className="block text-sm font-medium">Observación o corrección requerida<textarea className={field+' resize-y'} maxLength={500} required value={reference} disabled={busy} onChange={e=>setReference(e.target.value)} rows={3}/></label>
+                <label className="block text-sm font-medium">Respaldo <span className="text-muted-foreground font-normal">(opcional)</span><select className={field} value={document} disabled={busy} onChange={e=>setDocument(e.target.value)}><option value="">Sin documento</option>{data.documents.map(d=><option key={d.id} value={d.id}>{d.original_name}</option>)}</select></label>
+                {error&&<p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm">{error}</p>}
+                <Button type="submit" disabled={busy||!reference.trim()} className="w-full">{busy?'Guardando…':'Registrar revisión'}</Button>
+                <p className="text-xs text-muted-foreground">Registra evidencia, sin autorizar imputaciones ni modificar las fuentes.</p>
+              </form>:<p className="rounded-md bg-muted/50 p-3 text-sm text-muted-foreground">Solo lectura · no tienes permiso de registrar revisiones.</p>}
+              <details className="space-y-3 rounded-md bg-muted/45 p-4" open><summary className="cursor-pointer text-sm font-medium">Trazabilidad y respaldo</summary><div className="mt-3"><Details row={selected} kind={kind}/></div></details>
+            </div>
+          </>}
+        </SheetContent>
+      </Sheet>
     </>}
   </main>
 }

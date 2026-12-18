@@ -22,5 +22,6 @@ test('scope, permissions and revisions are enforced at database and API',()=>{
   assert.match(sql,/old\.id is distinct from/);
   assert.match(sql,/md5\(fact::text\) is distinct from/);
   assert.match(sql,/revoke all on public.project_control_reconciliation_reviews from public,anon,authenticated,service_role/);
+  assert.match(read('proxy.ts'),/path === '\/api\/project-control\/reconciliation'\) return readOnly \|\| method === 'POST'/);
   assert.match(api,/createHash\('sha256'\)/);
 });
