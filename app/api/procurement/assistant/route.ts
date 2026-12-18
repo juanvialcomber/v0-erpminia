@@ -12,12 +12,15 @@ async function handle(request: NextRequest) {
   const inventoryAccess = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO);
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if (procurementAccess.user.id!==context.userId || procurementAccess.organizationId!==context.organizationId) {
+    return Response.json({error:'No se pudo verificar tu organización.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
+  }
 
   return handlePersistentOperationalDomainAssistant({
     request,
     context,
     domain: 'procurement',
-    allowedDomains: inventoryAccess.authorized ? ['procurement', 'inventory'] : ['procurement'],
+    allowedDomains: inventoryAccess.authorized && inventoryAccess.user.id===context.userId && inventoryAccess.organizationId===context.organizationId ? ['procurement', 'inventory'] : ['procurement'],
   });
 }
 

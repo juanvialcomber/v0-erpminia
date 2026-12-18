@@ -6,6 +6,8 @@ import { routeOperationalQuery, type QueryCapability } from '@/lib/intelligence/
 import { buildSkillPlan } from '@/lib/motil-ai/skills/orchestrator';
 import { resolveMotilSkillAvailability } from '@/lib/motil-ai/skills/runtime-availability';
 import { deterministicOperationalAnswer } from '@/lib/intelligence/deterministic-operational-answer';
+import {assistantPilotIntent} from '@/lib/intelligence/assistant-pilot-contract.mjs';
+import {readAssistantPilot} from '@/lib/intelligence/read-assistant-pilot';
 import { readMotilMovementBook, formatMotilMovementBook, isMovementBookOverviewQuestion, requestsLaudusReference } from '@/lib/intelligence/motil-movement-book-evidence.mjs';
 
 export type OperationalAssistantDomain = 'inventory' | 'procurement' | 'production' | 'finance';
@@ -477,7 +479,7 @@ function actionRefusal(domain: OperationalAssistantDomain) {
   return `Puedo preparar y explicar la decisión en ${domainLabel(domain)}, pero este asistente no ejecuta mutaciones operacionales. La acción debe realizarse en el flujo autorizado del módulo y con confirmación humana.`;
 }
 
-export async function handleOperationalDomainAssistant(args: { request: NextRequest; context: OrganizationSuccessContext; domain: OperationalAssistantDomain; allowedDomains: OperationalAssistantDomain[]; standaloneQuestion?: string; }) {
+export async function handleOperationalDomainAssistant(args: { request: NextRequest; context: OrganizationSuccessContext; domain: OperationalAssistantDomain; allowedDomains: OperationalAssistantDomain[]; standaloneQuestion?: string; exactPilotQuestion?: string; }) {
   const { request, context, domain } = args;
   if (request.method === 'GET') {
     return NextResponse.json({ conversation: null, messages: [], hasMore: false, oldestMessageAt: null, sessionIdleHours: null, memoryCount: 0, cargo: null, persistence: 'stateless_v1' });
@@ -493,6 +495,12 @@ export async function handleOperationalDomainAssistant(args: { request: NextRequ
     return NextResponse.json({ answer: actionRefusal(domain), model: null, sources: [], toolsUsed: [], conversationId: null, route, policy: 'READ_ONLY: ninguna mutación se ejecuta desde este runtime conversacional.' });
   }
   try {
+    const pilot=args.exactPilotQuestion&&args.allowedDomains.includes(domain)
+      ?assistantPilotIntent(domain,args.exactPilotQuestion):null;
+    if(pilot) return NextResponse.json({
+      ...await readAssistantPilot(context,request,pilot),route,conversationId:null,persistence:'stateless_v1',
+      policy:'READ_ONLY: consulta guiada sobre evidencia autorizada; no cambia la operación.',
+    });
     const book = domain === 'inventory' && args.allowedDomains.includes('inventory')
       ? await readMotilMovementBook(context) : null;
     if (book && isMovementBookOverviewQuestion(message)) {
