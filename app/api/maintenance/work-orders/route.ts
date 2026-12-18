@@ -1,6 +1,8 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { getUserModuleAccess, isAdminRole, MODULE_KEYS } from '@/lib/api/module-access';
+import { countDashboardStates, hasExplicitDashboardTestTag, MODULE_DASHBOARD_LIMIT, WORK_ORDER_DASHBOARD_STAGES } from '@/lib/dashboard/module-dashboard-counts.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getMaintenanceWorkOrderCreationCapability } from '@/lib/maintenance/work-order-create-access';
 import { resolveMaintenanceViewerMode } from '@/lib/maintenance/viewer-mode';
@@ -81,7 +83,7 @@ type WorkOrderPayload = {
   detected_at?: string | null;
 };
 
-function isExplicitDemoRecord(row: WorkOrderRow) {
+function isExplicitDemoRecord(row: Pick<WorkOrderRow,'title'|'description'>) {
   const value = `${row.title || ''} ${row.description || ''}`
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -332,6 +334,29 @@ export async function GET(request: NextRequest) {
     const executionScope = await resolveExecutionPersonId(context);
     const workshopScope = await resolveWorkshopHeadScope(context);
     const executionWithoutPerson = executionScope.execution && !(workshopScope.isWorkshopHead ? workshopScope.personId : executionScope.personId);
+    if (request.nextUrl.searchParams.get('scope') === 'resumen-gerencia') {
+      const headers = {'Cache-Control':'private, no-store'};
+      if (!isAdminRole(context.role)) {
+        const module = await getUserModuleAccess(context.userId);
+        if (!module.hasCargo || ![MODULE_KEYS.MANT_OPERACIONES,MODULE_KEYS.MANT_GERENCIAL].some(key =>
+          ['LEC','ED'].includes(module.access[key]))) {
+          return NextResponse.json({error:'Sin acceso a Mantenimiento.'},{status:403,headers});
+        }
+      }
+      if (executionWithoutPerson) return NextResponse.json({error:'Asignación no verificable.'},{status:403,headers});
+      let dashboard = context.supabase.from('maintenance_work_orders').select('id,status,work_order_number,title,description',{count:'exact'})
+        .eq('organization_id',context.organizationId).not('created_by','is',null).in('status',WORK_ORDER_DASHBOARD_STAGES);
+      if (workshopScope.isWorkshopHead) dashboard = dashboard.or(workshopHeadOrderFilter(workshopScope));
+      else if (executionScope.execution && executionScope.personId) dashboard = dashboard.eq('assigned_person_id',executionScope.personId);
+      const result = await dashboard.order('id').limit(MODULE_DASHBOARD_LIMIT+1);
+      const stages = countDashboardStates(result,WORK_ORDER_DASHBOARD_STAGES,row=>row.status,
+        row=>isExplicitDemoRecord(row)||hasExplicitDashboardTestTag(row.work_order_number,row.title));
+      if (!stages) return NextResponse.json({error:'No se verificó el corte de órdenes de trabajo.'},{status:503,headers});
+      const visibility=workshopScope.isWorkshopHead?'workshop':executionScope.execution?'assigned':'organization';
+      return NextResponse.json({source:'motil_work_orders',visibility,total:stages.total,
+        stages:stages.counts,generatedAt:new Date().toISOString()},{headers});
+    }
+
     if (executionWithoutPerson) {
       return NextResponse.json({ workOrders: [], canonical: true, assignedOnly: true });
     }

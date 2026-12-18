@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { countDashboardStates, hasExplicitDashboardTestTag, MODULE_DASHBOARD_LIMIT, STOCK_COUNT_DASHBOARD_STAGES } from '@/lib/dashboard/module-dashboard-counts.mjs';
 import { stockSearchPattern } from '@/lib/bodega/stock-search-pattern.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -52,6 +53,20 @@ export async function GET(request: NextRequest) {
   try {
     const warehouse = await centralWarehouse(context);
     if (!warehouse) return NextResponse.json({ error: 'Bodega Central (002) no está configurada.' }, { status: 503 });
+    if (request.nextUrl.searchParams.get('scope') === 'resumen-gerencia') {
+      const headers = {'Cache-Control':'private, no-store'};
+      const now = Date.now();
+      const result = await context.supabase.from('bodega_motil_stock_count_queue_v1')
+        .select('id,decision,product_code,product_name,evidence_reference',{count:'exact'})
+        .eq('organization_id',context.organizationId).eq('warehouse_id',warehouse.id)
+        .gte('counted_at',new Date(now-30*86_400_000).toISOString())
+        .lte('counted_at',new Date(now).toISOString()).order('id').limit(MODULE_DASHBOARD_LIMIT+1);
+      const stages = countDashboardStates(result, STOCK_COUNT_DASHBOARD_STAGES, row=>row.decision ?? 'pending',
+        row=>hasExplicitDashboardTestTag(row.product_code,row.product_name,row.evidence_reference));
+      if (!stages) return NextResponse.json({error:'No se verificó el corte de conteos físicos.'},{status:503,headers});
+      return NextResponse.json({source:'motil_central_physical_counts',warehouse:'002',windowDays:30,
+        total:stages.total,stages:stages.counts,generatedAt:new Date(now).toISOString()},{headers});
+    }
     const search = String(request.nextUrl.searchParams.get('search') || '').trim().slice(0, 80);
     const productId = request.nextUrl.searchParams.get('productId')?.trim() || '';
     if (productId && !UUID.test(productId)) return NextResponse.json({ error: 'Producto inválido.' }, { status: 400 });
