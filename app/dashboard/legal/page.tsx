@@ -156,7 +156,7 @@ export default function LegalPage() {
 
       <section aria-labelledby="legal-evidence" className="space-y-2">
         <h2 id="legal-evidence" className="text-sm font-semibold">Proyectos y antecedentes</h2>
-        <CanonicalWorkbookReview />
+        <CanonicalWorkbookReview legalPilotOnError />
         <SharedProjectPortfolio legalReview />
       </section>
 

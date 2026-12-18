@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { rprLaudusTrace, rprWorkbookExcerpt, rprConformityDraft, rprInternalRequests } from '../lib/legal/rpr-contract-dossier.mjs';
 
-const source = { data: { external_id: 49312, doc_number: 55, total_amount: 123 } };
+const source = { data: { external_id: 49312, doc_number: 55, supplier_external_id: 2006, total_amount: 123 } };
 test('RPR trace exposes only exact identifiers and count, never amount or closure', () => {
   assert.deepEqual(rprLaudusTrace(source, { count: 9 }), {
     state: 'linked', invoiceId: '49312', folio: '55', orderId: '29503', originCount: 9,
@@ -17,8 +17,8 @@ test('RPR trace exposes only exact identifiers and count, never amount or closur
 test('selected dossier is Legal-only and only projects the numerical indication and never writes', () => {
   const route = readFileSync('app/api/project-control/canonical-workbook-review/route.ts', 'utf8');
   const page = readFileSync('app/dashboard/legal/casos/rpr-f55/page.tsx', 'utf8');
-  assert.match(route, /selected\.length && area!=='legal'/);
-  assert.match(route, /\.select\('external_id,doc_number'\)/);
+  assert.match(route, /selected\.length && \(area!=='legal'\|\|org!==rprDossierOrganization\)/);
+  assert.match(route, /\.select\('external_id,doc_number,supplier_external_id'\)/);
   assert.match(route, /\.eq\('resolution_status','exact_purchase_order'\)/);
   assert.match(route, /retentionIndication:rprRetentionIndication\(trace,safeExcerpt,workbookAmount,balance\)/);
   assert.doesNotMatch(route, /total_amount|paid_amount|\.insert\(|\.update\(|\.delete\(/);
@@ -41,7 +41,7 @@ test('workbook excerpt presents only the exact cells and rounded percentages, no
 });
 
 test('copy-only draft is omitted unless invoice and order trace are both verified', () => {
-  const trace = rprLaudusTrace({data:{external_id:49312,doc_number:55}}, {count:9});
+  const trace = rprLaudusTrace({data:{external_id:49312,doc_number:55,supplier_external_id:2006}}, {count:9});
   const draft = rprConformityDraft(trace);
   assert.match(draft,/factura 55.*OC interna 29503/);
   assert.match(draft,/acta de conformidad/);
@@ -51,8 +51,8 @@ test('copy-only draft is omitted unless invoice and order trace are both verifie
 });
 
 test('signature clause and service acta stay separate and neither draft is offered without the exact source', () => {
-  const trace = rprLaudusTrace({data:{external_id:49312,doc_number:55}}, {count:9});
-  const [clause,acta] = rprInternalRequests(trace);
+  const trace = rprLaudusTrace({data:{external_id:49312,doc_number:55,supplier_external_id:2006}}, {count:9});
+  const [clause,acta] = rprInternalRequests(trace,true);
   assert.equal(clause.id,'clause');
   assert.match(clause.text,/contrato o anexo firmado/);
   assert.match(clause.evidence,/cláusula/);
@@ -60,6 +60,8 @@ test('signature clause and service acta stay separate and neither draft is offer
   assert.equal(acta.id,'conformity');
   assert.match(acta.text,/acta de conformidad/);
   assert.doesNotMatch(acta.text,/cláusula|@|CLP/);
-  assert.deepEqual(rprInternalRequests({state:'unverified'}),[]);
-  assert.deepEqual(rprInternalRequests({...trace,invoiceId:'another'}),[]);
+  assert.deepEqual(rprInternalRequests({state:'unverified'},true),[]);
+  assert.deepEqual(rprInternalRequests({...trace,invoiceId:'another'},true),[]);
+  assert.deepEqual(rprInternalRequests(trace,false).map(item=>item.id),['conformity']);
+  assert.deepEqual(rprLaudusTrace({data:{external_id:49312,doc_number:55,supplier_external_id:1}}, {count:9}),{state:'unverified'});
 });

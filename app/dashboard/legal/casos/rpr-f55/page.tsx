@@ -12,8 +12,9 @@ import type { WorkbookCase } from '@/lib/project-control/canonical-workbook-revi
 type Dossier = {
   readOnly: true;
   area: 'legal';
-  source: { name: string; cutoff: string | null };
-  dossier: WorkbookCase;
+  caseCode: typeof RPR_CASE_CODE;
+  source: { name: string; cutoff: string | null } | null;
+  dossier: WorkbookCase | null;
   trace: RprLaudusTrace;
   excerpt: RprWorkbookExcerpt | null;
   retentionIndication?: RprRetentionIndication;
@@ -22,7 +23,7 @@ type Dossier = {
 async function loadDossier(url: string): Promise<Dossier> {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok || payload?.area !== 'legal' || payload?.readOnly !== true || payload?.dossier?.code !== RPR_CASE_CODE) {
+  if (!response.ok || payload?.area !== 'legal' || payload?.readOnly !== true || payload?.caseCode !== RPR_CASE_CODE) {
     throw new Error(payload?.error || 'No se pudo verificar el expediente.');
   }
   return payload as Dossier;
@@ -35,14 +36,14 @@ const handoffs = [
 ] as const;
 
 function InternalDrafts({ requests }: { requests: RprInternalRequest[] }) {
-  const [id,setId]=useState<RprInternalRequest['id']>('clause');
-  const draft=requests.find((request)=>request.id===id);
+  const [id,setId]=useState<RprInternalRequest['id'] | null>(null);
+  const draft=requests.find((request)=>request.id===id) ?? requests[0];
   if (!draft) return null;
   return <details className="mt-3 rounded-md bg-background/45 p-3">
     <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Preparar solicitudes internas</summary>
     <label className="mt-2 block space-y-1 text-sm font-medium">
       <span>Qué respaldo solicitar</span>
-      <select value={id} onChange={event=>{
+      <select value={draft.id} onChange={event=>{
         const selected=requests.find(request=>request.id===event.target.value);
         if(selected)setId(selected.id);
       }} className="block min-h-10 w-full rounded-md border bg-background px-2 text-sm sm:max-w-sm">
@@ -89,7 +90,7 @@ export default function RprLegalDossier() {
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
 
-  const requests = rprInternalRequests(data?.trace);
+  const requests = rprInternalRequests(data?.trace, Boolean(data?.excerpt));
 
   return (
     <div className="space-y-5">
@@ -108,11 +109,11 @@ export default function RprLegalDossier() {
           <header className="rounded-xl bg-muted/40 p-5 sm:p-6">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Legal · Expediente de consulta</p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight">RPR · Factura 55</h1>
-            <p className="mt-1 break-words text-sm text-muted-foreground">{data.dossier.label}</p>
+            <p className="mt-1 break-words text-sm text-muted-foreground">{data.dossier?.label ?? 'RPR · Trazabilidad de Laudus'}</p>
           </header>
           <section aria-labelledby="rpr-next" className="rounded-lg bg-amber-500/10 p-4">
             <h2 id="rpr-next" className="text-sm font-semibold">Siguiente acción de Legal</h2>
-            <p className="mt-1 text-sm leading-relaxed">Localizar la cláusula de anticipo y retención. Esta ficha no presenta un acta de conformidad ni vincula un contrato o proyecto aprobado. La referencia de Excel no los reemplaza.</p>
+            <p className="mt-1 text-sm leading-relaxed">{data.excerpt ? 'Localizar la cláusula de anticipo y retención.' : 'Verificar primero la fuente contractual antes de solicitar la cláusula.'} Esta ficha no presenta un acta de conformidad ni vincula un contrato o proyecto aprobado. La referencia de Excel no los reemplaza.</p>
             {requests.length ? <InternalDrafts requests={requests} /> : null}
           </section>
           <section aria-labelledby="rpr-sources" className="space-y-2">
@@ -120,6 +121,7 @@ export default function RprLegalDossier() {
             <div className="grid gap-2 md:grid-cols-2">
               <article className="min-w-0 space-y-2 rounded-lg bg-muted/40 p-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold"><FileSpreadsheet className="size-4" aria-hidden="true" /> Excel contractual</h3>
+                {data.source && data.dossier ? <>
                 <p className="break-words text-xs text-muted-foreground">{data.source.name}</p>
                 <p className="break-words text-xs text-muted-foreground">{data.dossier.sheet} · {data.dossier.reference}</p>
                 <p className="text-sm leading-relaxed">{data.dossier.finding}</p>
@@ -136,6 +138,10 @@ export default function RprLegalDossier() {
                     <p className="mt-2 text-xs text-muted-foreground">Lectura del Excel sin recalcular. Los porcentajes no sustituyen la cláusula firmada ni el respaldo del pago.</p>
                   </> : <p className="mt-2 text-xs text-muted-foreground">No se pudieron verificar las celdas exactas de esta ficha.</p>}
                 </details>
+                </> : <div role="status">
+                  <p className="text-sm">No se pudo verificar la integridad del Excel. No se muestran celdas, porcentajes ni conclusiones de esa fuente.</p>
+                  <Button size="sm" variant="outline" type="button" className="mt-2" onClick={() => void mutate()}>Reintentar fuente</Button>
+                </div>}
               </article>
               <article className="min-w-0 space-y-2 rounded-lg bg-muted/40 p-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold"><Link2 className="size-4" aria-hidden="true" /> Trazabilidad en Laudus</h3>

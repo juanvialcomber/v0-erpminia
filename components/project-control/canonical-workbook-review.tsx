@@ -5,6 +5,7 @@ import Link from 'next/link';
 import useSWR from 'swr';
 import { ArrowRight, FileSpreadsheet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { RPR_DOSSIER_LINK } from '@/lib/legal/rpr-contract-dossier.mjs';
 import type { WorkbookCase } from '@/lib/project-control/canonical-workbook-review.mjs';
 
 type Review={readOnly:true;area:string;source:{name:string;sheets:number;rows:number;formulas:number;cutoff:string|null};cases:WorkbookCase[]};
@@ -14,7 +15,7 @@ async function read(url:string):Promise<Review>{
   if(!response.ok||body?.readOnly!==true||!Array.isArray(body.cases))throw new Error(body?.error||'No se pudo consultar la fuente.');
   return body;
 }
-export function CanonicalWorkbookReview(){
+export function CanonicalWorkbookReview({ legalPilotOnError = false }: { legalPilotOnError?: boolean } = {}){
   const [open,setOpen]=useState(false);
   const details=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{
@@ -28,7 +29,7 @@ export function CanonicalWorkbookReview(){
         <FileSpreadsheet className="mr-2 inline size-4" aria-hidden="true"/>Revisar casos del Excel de contratos
       </summary>
       {isLoading?<p role="status" className="mt-3 text-sm text-muted-foreground">Verificando cobertura de la fuente…</p>:null}
-      {error?<div role="alert" className="mt-3 space-y-2 text-sm"><p>{error.message}</p><Button type="button" variant="ghost" onClick={()=>void mutate()}>Reintentar</Button></div>:null}
+      {error?<div role="alert" className="mt-3 space-y-2 text-sm"><p>{error.message}</p><Button type="button" variant="ghost" onClick={()=>void mutate()}>Reintentar</Button>{legalPilotOnError&&<Link href={RPR_DOSSIER_LINK} className="inline-flex min-h-10 items-center rounded-md bg-card px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary">Abrir expediente piloto</Link>}</div>:null}
       {!error&&data?<div className="mt-3 space-y-3">
         <header className="rounded-md bg-muted/45 p-3">
           <p className="break-words text-sm font-medium">{data.source.name}</p>

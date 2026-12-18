@@ -5,7 +5,7 @@ export type RprLaudusTrace =
   | { state: 'unavailable' | 'unverified' }
   | { state: 'linked'; invoiceId: '49312'; folio: '55'; orderId: '29503'; originCount: number };
 export function rprLaudusTrace(
-  invoice: { error?: unknown; data?: { external_id?: unknown; doc_number?: unknown } | null },
+  invoice: { error?: unknown; data?: { external_id?: unknown; doc_number?: unknown; supplier_external_id?: unknown } | null },
   origins: { error?: unknown; count?: number | null },
 ): RprLaudusTrace;
 export type RprWorkbookExcerpt = { scope: string; invoice: string; advancePercent: number; retentionPercent: number };
@@ -16,4 +16,4 @@ export function rprWorkbookExcerpt(result: {
 }): RprWorkbookExcerpt | null;
 export function rprConformityDraft(trace?: RprLaudusTrace | null): string | null;
 export type RprInternalRequest = { id: 'clause' | 'conformity'; label: string; evidence: string; text: string };
-export function rprInternalRequests(trace?: RprLaudusTrace | null): RprInternalRequest[];
+export function rprInternalRequests(trace: RprLaudusTrace | null | undefined, workbookVerified: boolean): RprInternalRequest[];
