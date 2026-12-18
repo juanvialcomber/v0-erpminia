@@ -5,7 +5,7 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { ArrowLeft, FileSpreadsheet, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { RPR_CASE_CODE, rprConformityDraft, type RprLaudusTrace, type RprWorkbookExcerpt } from '@/lib/legal/rpr-contract-dossier.mjs';
+import { RPR_CASE_CODE, rprInternalRequests, type RprInternalRequest, type RprLaudusTrace, type RprWorkbookExcerpt } from '@/lib/legal/rpr-contract-dossier.mjs';
 import type { WorkbookCase } from '@/lib/project-control/canonical-workbook-review.mjs';
 
 type Dossier = {
@@ -32,7 +32,27 @@ const handoffs = [
   { area: 'Compras y Finanzas', action: 'Compras verifica la OC y el respaldo del servicio. Finanzas coteja el saldo, la eventual retención y la evidencia bancaria en Conciliación.' },
 ] as const;
 
-function ConformityDraft({ text }: { text: string }) {
+function InternalDrafts({ requests }: { requests: RprInternalRequest[] }) {
+  const [id,setId]=useState<RprInternalRequest['id']>('clause');
+  const draft=requests.find((request)=>request.id===id);
+  if (!draft) return null;
+  return <details className="mt-3 rounded-md bg-background/45 p-3">
+    <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Preparar solicitudes internas</summary>
+    <label className="mt-2 block space-y-1 text-sm font-medium">
+      <span>Qué respaldo solicitar</span>
+      <select value={id} onChange={event=>{
+        const selected=requests.find(request=>request.id===event.target.value);
+        if(selected)setId(selected.id);
+      }} className="block min-h-10 w-full rounded-md border bg-background px-2 text-sm sm:max-w-sm">
+        {requests.map(request=><option key={request.id} value={request.id}>{request.label}</option>)}
+      </select>
+    </label>
+    <p className="mt-2 text-xs text-muted-foreground"><span className="font-medium text-foreground">Respaldo esperado:</span> {draft.evidence}</p>
+    <CopyableDraft key={draft.id} text={draft.text}/>
+  </details>;
+}
+
+function CopyableDraft({ text }: { text: string }) {
   const [status,setStatus]=useState<'idle'|'copied'|'manual'>('idle');
   async function copy() {
     try {
@@ -42,16 +62,15 @@ function ConformityDraft({ text }: { text: string }) {
       setStatus('manual');
     }
   }
-  return <details className="mt-3 rounded-md bg-background/45 p-3">
-    <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Preparar solicitud de acta</summary>
+  return <>
     <p className="mt-2 text-xs text-muted-foreground">Borrador interno para revisar y copiar. MOTIL no envía el mensaje.</p>
-    <textarea readOnly value={text} aria-label="Borrador de solicitud de conformidad" rows={7}
+    <textarea readOnly value={text} aria-label="Borrador de solicitud interna" rows={7}
       className="mt-2 w-full resize-y rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button type="button" size="sm" variant="outline" onClick={() => void copy()}>Copiar borrador</Button>
       <p role="status" className="text-xs text-muted-foreground">{status==='copied'?'Borrador copiado.':status==='manual'?'Selecciona el texto del borrador y cópialo manualmente.':''}</p>
     </div>
-  </details>;
+  </>;
 }
 
 const percentText=(value:number)=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:2}).format(value)+'%';
@@ -62,7 +81,7 @@ export default function RprLegalDossier() {
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
 
-  const draft = rprConformityDraft(data?.trace);
+  const requests = rprInternalRequests(data?.trace);
 
   return (
     <div className="space-y-5">
@@ -86,7 +105,7 @@ export default function RprLegalDossier() {
           <section aria-labelledby="rpr-next" className="rounded-lg bg-amber-500/10 p-4">
             <h2 id="rpr-next" className="text-sm font-semibold">Siguiente acción de Legal</h2>
             <p className="mt-1 text-sm leading-relaxed">Localizar la cláusula de anticipo y retención. Esta ficha no presenta un acta de conformidad ni vincula un contrato o proyecto aprobado. La referencia de Excel no los reemplaza.</p>
-            {draft ? <ConformityDraft text={draft} /> : null}
+            {requests.length ? <InternalDrafts requests={requests} /> : null}
           </section>
           <section aria-labelledby="rpr-sources" className="space-y-2">
             <h2 id="rpr-sources" className="text-sm font-semibold">Qué respalda cada fuente</h2>

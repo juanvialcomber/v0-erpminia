@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rprLaudusTrace, rprWorkbookExcerpt, rprConformityDraft } from '../lib/legal/rpr-contract-dossier.mjs';
+import { rprLaudusTrace, rprWorkbookExcerpt, rprConformityDraft, rprInternalRequests } from '../lib/legal/rpr-contract-dossier.mjs';
 
 const source = { data: { external_id: 49312, doc_number: 55, total_amount: 123 } };
 test('RPR trace exposes only exact identifiers and count, never amount or closure', () => {
@@ -47,4 +47,18 @@ test('copy-only draft is omitted unless invoice and order trace are both verifie
   assert.doesNotMatch(draft,/pagado|aprobado|@|CLP/);
   assert.equal(rprConformityDraft({state:'unavailable'}),null);
   assert.equal(rprConformityDraft({...trace,orderId:'123'}),null);
+});
+
+test('signature clause and service acta stay separate and neither draft is offered without the exact source', () => {
+  const trace = rprLaudusTrace({data:{external_id:49312,doc_number:55}}, {count:9});
+  const [clause,acta] = rprInternalRequests(trace);
+  assert.equal(clause.id,'clause');
+  assert.match(clause.text,/contrato o anexo firmado/);
+  assert.match(clause.evidence,/cláusula/);
+  assert.doesNotMatch(clause.text,/acta|@|CLP/);
+  assert.equal(acta.id,'conformity');
+  assert.match(acta.text,/acta de conformidad/);
+  assert.doesNotMatch(acta.text,/cláusula|@|CLP/);
+  assert.deepEqual(rprInternalRequests({state:'unverified'}),[]);
+  assert.deepEqual(rprInternalRequests({...trace,invoiceId:'another'}),[]);
 });

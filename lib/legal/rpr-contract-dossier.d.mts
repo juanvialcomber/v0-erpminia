@@ -15,3 +15,5 @@ export function rprWorkbookExcerpt(result: {
   data?: {source_row: number; scope_text?: unknown; advance_fraction?: unknown; invoice_text?: unknown; retention_formula?: unknown}[] | null;
 }): RprWorkbookExcerpt | null;
 export function rprConformityDraft(trace?: RprLaudusTrace | null): string | null;
+export type RprInternalRequest = { id: 'clause' | 'conformity'; label: string; evidence: string; text: string };
+export function rprInternalRequests(trace?: RprLaudusTrace | null): RprInternalRequest[];
