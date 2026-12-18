@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Clock, Pause, Play, StopCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { StaleTimerRecovery } from '@/components/maintenance/stale-timer-recovery';
+import { isStaleWorkOrderTimer } from '@/lib/maintenance/work-order-terrain-input.mjs';
 
 interface WorkOrderTimerProps {
   workOrderId: string;
@@ -32,7 +34,8 @@ const PAUSE_REASONS = [
 export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimerProps) {
   const [timerStatus, setTimerStatus] = useState<'idle' | 'running' | 'paused'>('idle');
   const [totalSeconds, setTotalSeconds] = useState(0);
-  const [startTime, setStartTime] = useState<Date | null>(null);
+  const [startTime, setStartTime] = useState<string | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
@@ -41,15 +44,15 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
   const [lastPauseReason, setLastPauseReason] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchTimer = async () => {
+  const fetchTimer = useCallback(async () => {
       try {
         const res = await fetch(`/api/maintenance/work-orders/${workOrderId}/timer`, { credentials: 'include' });
         if (!res.ok) return;
         const data = await res.json();
         setTimerStatus(data.current.timer_status);
+        setCanEdit(data.canEdit === true);
         setTotalSeconds(Number(data.current.total_seconds ?? Number(data.current.total_minutes || 0) * 60));
-        setStartTime(data.current.timer_start_time ? new Date(data.current.timer_start_time) : null);
+        setStartTime(data.current.timer_start_time || null);
         setLastPauseReason(
           data.current.timer_status === 'paused'
             ? data.timeline?.find((event: { event_type?: string; payload?: { notes?: string | null } }) => event.event_type === 'timer_pause')?.payload?.notes || null
@@ -59,9 +62,8 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
       } catch (err) {
         console.error('[maintenance] Failed to fetch timer:', err);
       }
-    };
-    void fetchTimer();
   }, [workOrderId]);
+  useEffect(() => { void fetchTimer(); }, [fetchTimer]);
 
   useEffect(() => {
     if (timerStatus !== 'running' || !startTime) return;
@@ -90,7 +92,7 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
       }
       setTimerStatus(payload.timer_status);
       setTotalSeconds(Number(payload.total_seconds ?? Number(payload.total_minutes || 0) * 60));
-      setStartTime(payload.timer_start_time ? new Date(payload.timer_start_time) : null);
+      setStartTime(payload.timer_start_time || null);
       setNowMs(Date.now());
       if (action === 'pause') {
         setLastPauseReason(notes || null);
@@ -123,9 +125,10 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
   }, [handleAction, pauseDetail, pauseReason]);
 
   const liveSeconds = timerStatus === 'running' && startTime
-    ? Math.max(0, Math.floor((nowMs - startTime.getTime()) / 1000))
+    ? Math.max(0, Math.floor((nowMs - Date.parse(startTime)) / 1000))
     : 0;
   const displaySeconds = totalSeconds + liveSeconds;
+  const stale = timerStatus === 'running' && isStaleWorkOrderTimer(startTime, nowMs);
 
   return (
     <Card className="space-y-4 border-border bg-card p-4 shadow-none">
@@ -141,7 +144,10 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
         </p>
       </div>
 
-      {timerStatus === 'running' && pauseOpen ? (
+      {stale && startTime ? (
+        canEdit ? <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={startTime} onRecovered={fetchTimer} />
+          : <p className="text-sm text-muted-foreground">Este cronómetro requiere confirmar la pausa real por una persona autorizada.</p>
+      ) : timerStatus === 'running' && pauseOpen ? (
         <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
           <div>
             <label htmlFor={`pause-reason-${workOrderId}`} className="text-xs font-medium">Motivo de la pausa</label>
