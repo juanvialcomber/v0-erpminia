@@ -7,6 +7,7 @@ import { buildSkillPlan } from '@/lib/motil-ai/skills/orchestrator';
 import { resolveMotilSkillAvailability } from '@/lib/motil-ai/skills/runtime-availability';
 import { deterministicOperationalAnswer } from '@/lib/intelligence/deterministic-operational-answer';
 import {isFinanceRadarQuestion} from '@/lib/intelligence/finance-review-radar.mjs';
+import {FINANCE_NATIVE_ACTIONS_HREF,financeNativeActionsAnswer,isFinanceNativeActionsQuestion} from '@/lib/intelligence/finance-native-actions.mjs';
 import {readFinanceReviewRadar} from '@/lib/intelligence/read-finance-review-radar';
 import {assistantPilotIntent} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import {readAssistantPilot} from '@/lib/intelligence/read-assistant-pilot';
@@ -497,6 +498,13 @@ export async function handleOperationalDomainAssistant(args: { request: NextRequ
     return NextResponse.json({ answer: actionRefusal(domain), model: null, sources: [], toolsUsed: [], conversationId: null, route, policy: 'READ_ONLY: ninguna mutación se ejecuta desde este runtime conversacional.' });
   }
   try {
+    if(domain==='finance' && args.allowedDomains.includes('finance') && isFinanceNativeActionsQuestion(args.exactPilotQuestion)) {
+      return NextResponse.json({answer:financeNativeActionsAnswer(),model:null,sources:[],toolsUsed:[],
+        evidenceRefs:[{source:'motil_finance_native_actions',href:FINANCE_NATIVE_ACTIONS_HREF}],
+        route,conversationId:null,persistence:'stateless_v1',
+        policy:'READ_ONLY: el usuario abre el flujo autorizado y confirma allí; el chat no ejecuta.',
+      });
+    }
     if(domain==='finance' && args.allowedDomains.includes('finance') && isFinanceRadarQuestion(args.exactPilotQuestion)) {
       return NextResponse.json({
         ...await readFinanceReviewRadar(context),route,conversationId:null,persistence:'stateless_v1',

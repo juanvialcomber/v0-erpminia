@@ -30,3 +30,7 @@ La bandeja de Conciliación lista los saldos abiertos cuyo origen no informa una
 Si Laudus no informa el nombre del proveedor, Finanzas debe consignar el RUT que leyó en el original. Si Laudus tiene un RUT válido, debe coincidir. Esa constancia no crea ni modifica un proveedor.
 
 Cada alerta de moneda abre la factura exacta en la bandeja de Conciliación, sin buscar por folio ni recorrer páginas. La misma bandeja tiene búsqueda por ID interno. Si una actualización de Laudus ya trae una moneda válida, la consulta muestra esa moneda y no permite reemplazarla desde este flujo.
+
+### Empezar la operación nueva en MOTIL
+
+El atajo de Finanzas abre acciones de Tesorería. Si no hay obligación operativa, deriva al flujo de Compras o al traspaso con el área según permisos. Si ya existe una obligación nativa, muestra el siguiente paso: conciliar el pago registrado, definir vencimiento desde el respaldo o documentar un pago ya efectuado. El formulario no sugiere monto o fecha como si se hubiera pagado; requiere referencia y confirmación humana antes de guardar. Laudus sigue consultable para historial, diferencias y respaldos. El chat no aprueba, paga, traslada ni escribe.

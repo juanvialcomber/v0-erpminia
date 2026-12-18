@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { ArrowUpRight, X } from 'lucide-react';
+import {FINANCE_NATIVE_ACTION_PROMPT} from '@/lib/intelligence/finance-native-actions.mjs';
 import {FINANCE_RADAR_PROMPT} from '@/lib/intelligence/finance-review-radar.mjs';
 import {ASSISTANT_PILOT_PROMPTS} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import { resolveAssistantContext } from '@/lib/intelligence/assistant-context';
@@ -310,8 +311,8 @@ export function SeniorAssistantWidget() {
   const pilotPrompt=!mineAssistant&&!engineeringAssistant
     &&['inventory','procurement','finance'].includes(effectiveDomain)
     ?ASSISTANT_PILOT_PROMPTS[effectiveDomain as keyof typeof ASSISTANT_PILOT_PROMPTS]:null;
-  const quickPrompt=pilotPrompt&&effectiveDomain==='finance'?FINANCE_RADAR_PROMPT:pilotPrompt;
-  const starters=Array.from(new Set([quickPrompt,pilotPrompt,...contextualStarters].filter((prompt):prompt is string=>Boolean(prompt))));
+  const quickPrompt=pilotPrompt&&effectiveDomain==='finance'?FINANCE_NATIVE_ACTION_PROMPT:pilotPrompt;
+  const starters=Array.from(new Set([quickPrompt,effectiveDomain==='finance'?FINANCE_RADAR_PROMPT:null,pilotPrompt,...contextualStarters].filter((prompt):prompt is string=>Boolean(prompt))));
 
   useEffect(() => {
     if (!open) return;

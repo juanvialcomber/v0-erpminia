@@ -1,3 +1,4 @@
+import {financeNativeActionLink,isFinanceNativeActionsQuestion} from '@/lib/intelligence/finance-native-actions.mjs';
 import {isFinanceRadarQuestion,verifyFinanceRadarLink} from '@/lib/intelligence/finance-review-radar.mjs';
 import {assistantPilotIntent,verifiedAssistantPilotLink} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import { isDanielMasterEvidenceHref } from '@/lib/finance/daniel-master';
@@ -56,7 +57,7 @@ function refsFromPayload(payload: any): CoreSourceRef[] {
   const linked: CoreSourceRef[] = [];
   if (Array.isArray(payload?.evidenceRefs)) {
     for (const ref of payload.evidenceRefs.slice(0, 8)) {
-      const pilotLink=verifiedAssistantPilotLink(ref)??verifyFinanceRadarLink(ref);
+      const pilotLink=verifiedAssistantPilotLink(ref)??verifyFinanceRadarLink(ref)??financeNativeActionLink(ref);
       if(pilotLink) {linked.push(pilotLink);continue;}
       if (ref?.source === 'maestro_daniel' && typeof ref.href === 'string'
         && typeof ref.label === 'string' && isDanielMasterEvidenceHref(ref.href)) {
@@ -190,7 +191,7 @@ export async function handlePersistentOperationalDomainAssistant(args: HandlerAr
       conversationId: typeof body?.conversationId === 'string' ? body.conversationId : null,
       firstMessage: message,
     });
-    const exactPilotQuestion=assistantPilotIntent(domain,message)||(domain==='finance'&&isFinanceRadarQuestion(message))?message:undefined;
+    const exactPilotQuestion=assistantPilotIntent(domain,message)||(domain==='finance'&&(isFinanceRadarQuestion(message)||isFinanceNativeActionsQuestion(message)))?message:undefined;
     // Explicit pilot references never inherit a prior decision or need an LLM rewrite.
     const standaloneMessage=exactPilotQuestion??await rewriteFollowUp(message,
       await getCoreConversationHistory(context.supabase,scope,conversation.id));

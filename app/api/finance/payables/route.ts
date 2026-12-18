@@ -2,6 +2,9 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
+import { isCalendarDate } from '@/lib/production/stock-reconciliation.mjs';
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
 export async function GET(request: NextRequest) {
@@ -10,12 +13,18 @@ export async function GET(request: NextRequest) {
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
+  if(access.user.id!==context.userId||access.organizationId!==context.organizationId){
+    return NextResponse.json({error:'Organización no autorizada'},{status:403});
+  }
+
   const [
     { data: payables, error: payablesError },
     { data: payments, error: paymentsError },
+    procurementAccess,
   ] = await Promise.all([
     context.supabase.from('procurement_accounts_payable_v1').select('*').eq('organization_id', context.organizationId).order('due_date', { ascending: true, nullsFirst: true }),
     context.supabase.from('procurement_supplier_payments').select('id,organization_id,payable_id,amount,currency,payment_date,payment_reference,notes,recorded_at,reconciled_at,reconciliation_reference,reconciliation_notes').eq('organization_id', context.organizationId).order('payment_date', { ascending: false }),
+    requireModuleAccess(request, MODULE_KEYS.FIN_COMPRAS).catch(()=>null),
   ]);
 
   const anomalyCandidates: Array<Record<string, any>> = [];
@@ -149,6 +158,7 @@ export async function GET(request: NextRequest) {
       paymentReview: anomalyError ? 'unavailable' : anomalyCandidates.length >= anomalyMaxRows ? 'incomplete' : 'available',
     },
     canEdit: access.canWrite,
+    canOpenProcurement: procurementAccess?.authorized===true && procurementAccess.user.id===context.userId && procurementAccess.organizationId===context.organizationId,
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
@@ -157,6 +167,9 @@ export async function POST(request: NextRequest) {
   if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if(access.user.id!==context.userId||access.organizationId!==context.organizationId){
+    return NextResponse.json({error:'Organización no autorizada'},{status:403});
+  }
   try {
     const body = await request.json();
     const action = String(body.action || '');
@@ -166,12 +179,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
     if (action === 'record_payment') {
+      const reference=typeof body.reference==='string'?body.reference.trim():'';
+      if(body.proofChecked!==true||!reference||reference.length>240||/[\p{Cc}\p{Cf}]/u.test(reference)||
+        !isCalendarDate(body.paymentDate)||body.paymentDate>currentChileDate()){
+        return NextResponse.json({error:'Registra sólo un pago efectuado: confirma el comprobante e ingresa su referencia y fecha real.'},{status:400});
+      }
+      if(!body.payableId)return NextResponse.json({error:'Selecciona una obligación aprobada en MOTIL.'},{status:400});
+      const {data:payableForPayment,error:payableError}=await context.supabase.from('procurement_accounts_payable_v1')
+        .select('currency').eq('organization_id',context.organizationId).eq('id',body.payableId).maybeSingle();
+      if(payableError)throw payableError;
+      if(!payableForPayment)return NextResponse.json({error:'Obligación no encontrada en MOTIL.'},{status:404});
+      if(!isInvoiceCurrency(payableForPayment.currency))return NextResponse.json({error:'Verifica la moneda de la obligación antes de registrar el pago.'},{status:409});
       const { data, error } = await context.supabase.rpc('record_supplier_payment_v2', {
         p_organization_id: context.organizationId,
         p_payable_id: body.payableId,
         p_amount: body.amount,
         p_payment_date: body.paymentDate,
-        p_reference: body.reference ?? null,
+        p_reference: reference,
         p_notes: body.notes ?? null,
       });
       if (error) throw error;
@@ -195,7 +219,7 @@ export async function POST(request: NextRequest) {
 
         if (elias?.id) {
           const amount = Number(body.amount || 0);
-          const currency = String(payable?.currency || 'CLP');
+          const currency = payableForPayment.currency;
           const formattedAmount = currency === 'CLP'
             ? new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(amount)
             : `${currency} ${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(amount)}`;
@@ -217,7 +241,7 @@ export async function POST(request: NextRequest) {
               amount,
               currency,
               payment_date: body.paymentDate,
-              reference: body.reference ?? null,
+              reference,
             },
           });
           if (!notificationError) legalNotificationCreated = true;
