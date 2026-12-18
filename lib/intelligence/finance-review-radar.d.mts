@@ -13,4 +13,5 @@ export type FinanceRadar={state:'unavailable'}|{
 export function buildFinanceReviewRadar(cutoff:string,rows:unknown,expected:unknown,sync:unknown,confirmedClpCount?:number,confirmationsUnavailable?:boolean):FinanceRadar;
 export function renderFinanceReviewRadar(radar:FinanceRadar):string;
 export function financeRadarHref(id:unknown):string|null;
+export function financeCurrencyCaseHref(id:unknown):string|null;
 export function verifyFinanceRadarLink(ref:{source?:unknown;href?:unknown}|null|undefined):{source:string;href:string;label:string}|null;

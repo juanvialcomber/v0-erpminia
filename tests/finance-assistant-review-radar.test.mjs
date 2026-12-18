@@ -101,3 +101,12 @@ test('documented CLP stays distinguishable from ordinary source amounts and the 
  assert.equal(verifyFinanceRadarLink({source:src,href})?.href,href);
  assert.equal(verifyFinanceRadarLink({source:src,href:href+'-other'}),null);
 });
+
+test('severe currency cases open the specific correction queue, not a generic invoice or guessed folio',()=>{
+ const source='motil_finance_currency_case';
+ const href='/dashboard/finanzas/conciliacion?monedaFactura=123#moneda-laudus';
+ assert.equal(verifyFinanceRadarLink({source,href})?.label,'Revisar moneda · ID 123');
+ for(const invalid of [href.replace('123','0123'),href.replace('123','123&monedaFactura=124'),href.replace('monedaFactura','folio'),'https://example.com'+href]){
+   assert.equal(verifyFinanceRadarLink({source,href:invalid}),null);
+ }
+});
