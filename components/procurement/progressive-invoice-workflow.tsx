@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { AlertTriangle, ArrowRight, CheckCircle2, FileText, ReceiptText, ShieldCheck } from 'lucide-react';
+import { MotilInvoiceDecisionCard } from '@/components/dashboard/motil-invoice-decision-card';
+import { invoiceDossierHref,type InvoiceDecision } from '@/lib/finance/native-invoice-decision.mjs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -89,15 +91,17 @@ export function ProgressiveInvoiceWorkflow({invoiceFocus}:{invoiceFocus?:string}
   const [resolutionDecision, setResolutionDecision] = useState<'accepted' | 'corrected' | 'rejected'>('accepted');
   const [resolutionNotes, setResolutionNotes] = useState('');
 
-  const pipeline: PipelineRow[] = data?.pipeline || [];
-  const orderLines: OrderLine[] = data?.orderLines || [];
-  const summaries: MatchSummary[] = data?.invoiceMatchSummary || [];
-  const matchLines: MatchLine[] = data?.invoiceMatchLines || [];
-  const invoices: InvoiceState[] = data?.invoices || [];
-  const invoiceExceptions: MatchException[] = data?.invoiceExceptions || [];
+  const resolved = invoiceFocus ? (!error&&data?.caseDecision?.invoiceId===invoiceFocus ? data : null) : data;
+  const pipeline: PipelineRow[] = resolved?.pipeline || [];
+  const orderLines: OrderLine[] = resolved?.orderLines || [];
+  const summaries: MatchSummary[] = resolved?.invoiceMatchSummary || [];
+  const matchLines: MatchLine[] = resolved?.invoiceMatchLines || [];
+  const invoices: InvoiceState[] = resolved?.invoices || [];
+  const invoiceExceptions: MatchException[] = resolved?.invoiceExceptions || [];
   const invoiceableLines: InvoiceableLine[] = invoiceableData?.rows || [];
-  const servicePilot = invoiceFocus != null && data?.servicePilot === true;
-  const canEdit = data?.canEdit === true && !servicePilot;
+  const servicePilot = invoiceFocus != null && resolved?.servicePilot === true;
+  const decision:InvoiceDecision|null=invoiceFocus&&!error&&resolved?.caseDecision?.invoiceId===invoiceFocus?resolved.caseDecision:null;
+  const canEdit = resolved?.canEdit === true && !servicePilot && decision?.decision.key!=='closed';
   const laudusInvoices: LaudusInvoiceEvidence[] = laudusInvoiceData?.rows || [];
   const laudusSummary = laudusInvoiceData?.summary || null;
 
@@ -228,26 +232,30 @@ export function ProgressiveInvoiceWorkflow({invoiceFocus}:{invoiceFocus?:string}
   }
 
   return <div className="space-y-6">
-    {invoiceFocus&&<Link href="/dashboard/finanzas/pagos#acciones-motil" className="text-sm underline">Volver a qué falta para pagar</Link>}
+    {invoiceFocus&&<div className="flex flex-wrap gap-4 text-sm">
+      <Link href="/dashboard/compras/facturas" className="underline">Volver a facturas de Compras</Link>
+      {decision&&resolved?.canOpenFinance===true&&<Link href={invoiceDossierHref(decision.invoiceId)} prefetch={false} className="underline">Ver esta factura en Tesorería</Link>}
+    </div>}
     <section className="border-b border-border/70 pb-6"><p className="text-sm font-medium text-muted-foreground">Abastecimiento · Control de factura</p><h1 className="mt-1 text-3xl font-semibold tracking-tight">Factura → match → aprobación → pago</h1><p className="mt-2 max-w-3xl text-sm text-muted-foreground">Una sola decisión principal por vez. El three-way match controla OC, recepción aceptada, factura actual y facturación acumulada previa.</p></section>
     {actionError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{actionError}</div> : null}
     {error || invoiceableError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error?.message || invoiceableError?.message}</div> : null}
     {laudusInvoiceError ? <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-muted-foreground">La evidencia de facturas Laudus no está disponible. El flujo operacional MOTIL sigue separado y no se reemplaza por cero.</div> : null}
 
-    <Card className="shadow-none"><CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Siguiente acción</p><p className="mt-1 text-lg font-semibold">{nextActionLabel}</p><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{nextActionDescription}</p></div>{nextActionControl}</CardContent></Card>
+    {decision&&<MotilInvoiceDecisionCard operational={decision}/>}
+    {(!invoiceFocus||decision&&['receipt','exception','approval','service','treasury'].includes(decision.decision.key)&&nextActionControl)&&<Card className="shadow-none"><CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Siguiente acción</p><p className="mt-1 text-lg font-semibold">{nextActionLabel}</p><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{nextActionDescription}</p></div>{nextActionControl}</CardContent></Card>}
 
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    {!invoiceFocus&&<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
       {[['Facturas MOTIL', counts.total], ['Coinciden', counts.matched], ['Esperan recepción', counts.pending], ['Excepciones abiertas', counts.exceptions], ['Aprobadas pago', counts.approved]].map(([label, value]) => <Card key={String(label)} className="shadow-none"><CardContent className="p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{value}</p></CardContent></Card>)}
-    </div>
+    </div>}
 
 
 
     <Card className="shadow-none"><CardHeader><CardTitle>Expedientes MOTIL</CardTitle><CardDescription>El detalle conserva evidencia de esta factura y del acumulado de la OC, sin competir con la acción principal.</CardDescription></CardHeader><CardContent className="space-y-3">
       {isLoading ? <p className="text-sm text-muted-foreground">Cargando facturas...</p> : null}
-      {!isLoading && !summaries.length ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No hay facturas registradas para contrastar.</p> : null}
+      {!isLoading&&!error&&!summaries.length?<p className="rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground">{invoiceFocus?'No hay contraste verificable para esta factura. No se muestran otros expedientes.':'No hay facturas registradas para contrastar.'}</p>:null}
       {summaries.map((summary) => {
         const meta = statusMeta(summary.match_status); const Icon = meta.icon; const invoice = invoices.find((row) => row.id === summary.invoice_id); const exceptions = invoiceExceptions.filter((row) => row.invoice_id === summary.invoice_id); const open = expandedInvoice === summary.invoice_id; const lines = matchLines.filter((row) => row.invoice_id === summary.invoice_id); const currency = summary.currency;
-        return <div key={summary.invoice_id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-medium">Factura {summary.invoice_number}</p><Badge variant="outline" className={meta.className}><Icon className="mr-1 h-3.5 w-3.5" />{meta.label}</Badge>{invoice?.status === 'approved' ? <Badge><ShieldCheck className="mr-1 h-3.5 w-3.5" />Obligación aprobada</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{summary.order_number} · {money(summary.total_amount, currency)}</p><p className="mt-1 text-xs text-muted-foreground">{summary.matched_line_count}/{summary.line_count} líneas coinciden · {exceptions.filter((row) => row.status === 'open').length} excepción(es) abiertas</p></div><Button size="sm" variant="outline" onClick={() => setExpandedInvoice(open ? null : summary.invoice_id)}>{open ? 'Ocultar detalle' : 'Ver detalle'}</Button></div>
+        return <div key={summary.invoice_id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-medium">Factura {summary.invoice_number}</p><Badge variant="outline" className={meta.className}><Icon className="mr-1 h-3.5 w-3.5" />{meta.label}</Badge>{invoice?.status === 'approved' ? <Badge><ShieldCheck className="mr-1 h-3.5 w-3.5" />Obligación aprobada por Compras</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{summary.order_number} · {money(summary.total_amount, currency)}</p><p className="mt-1 text-xs text-muted-foreground">{summary.matched_line_count}/{summary.line_count} líneas coinciden · {exceptions.filter((row) => row.status === 'open').length} excepción(es) abiertas</p></div><Button size="sm" variant="outline" onClick={() => setExpandedInvoice(open ? null : summary.invoice_id)}>{open ? 'Ocultar detalle' : 'Ver detalle'}</Button></div>
         {open ? <div className="mt-4 space-y-4 border-t pt-3"><div className="space-y-2">{lines.map((line) => <div key={line.invoice_line_id} className="grid gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-[1fr_auto]"><div><p className="font-medium">{line.product_code || line.description || 'Línea'}</p><p className="text-xs text-muted-foreground">OC {Number(line.quantity_ordered)} · recibido aceptado {Number(line.quantity_accepted)} · factura actual {Number(line.quantity_invoiced)}</p><p className="mt-1 text-xs text-muted-foreground">Facturado antes {Number(line.prior_invoiced_quantity || 0)} · acumulado {Number(line.cumulative_invoiced_quantity ?? line.quantity_invoiced)}</p></div><div className="text-left sm:text-right"><Badge variant="outline">{lineStatusLabel(line.line_match_status)}</Badge><p className="mt-1 text-xs text-muted-foreground">{money(line.ordered_unit_cost, currency)} → {money(line.invoiced_unit_cost, currency)}</p></div></div>)}</div>{exceptions.length ? <div className="space-y-2"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Resolución de excepciones</p>{exceptions.map((exception) => <div key={exception.id} className="rounded-md border p-3 text-sm"><div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><span className="font-medium">{exceptionLabel(exception.exception_type)}</span><Badge variant="outline">{exception.status}</Badge></div>{exception.resolution_notes ? <p className="mt-2 text-xs">{exception.resolution_notes}</p> : null}</div>{exception.status === 'open' ? <Button size="sm" variant="outline" onClick={() => openResolution(exception, 'accepted')} disabled={!canEdit || busy}>Resolver</Button> : null}</div></div>)}</div> : null}</div> : null}
         </div>;
       })}

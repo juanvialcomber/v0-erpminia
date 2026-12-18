@@ -1,0 +1,80 @@
+export const dynamic='force-dynamic';
+
+import {NextRequest,NextResponse} from 'next/server';
+import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
+import {getOrganizationContext} from '@/lib/api/organization-context';
+import {uuid} from '@/lib/bodega/voucher-input.mjs';
+import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
+import {invoiceOperationalDecision,invoiceTreasuryDecision,type DossierPayable,type DossierPayment,type DossierRequest,type DossierSignature} from '@/lib/finance/native-invoice-decision.mjs';
+
+const headers={'Cache-Control':'private, no-store'};
+const fail=(status:number,error:string)=>NextResponse.json({error},{status,headers});
+const limit=200;
+const verified=<T,>(part:{data:T[]|null;error:unknown;count:number|null})=>{
+  if(part.error||!part.data||part.count!==part.data.length||part.data.length>limit)throw new Error('Incomplete invoice evidence');
+  return part.data;
+};
+
+export async function GET(request:NextRequest) {
+  const auth=await requireModuleAccess(request,MODULE_KEYS.FIN_FINANZAS);
+  if(!auth.authorized)return auth.response;
+  const context=await getOrganizationContext(request);
+  if(!context.ok)return context.response;
+  if(auth.organizationId!==context.organizationId||auth.user.id!==context.userId)return fail(403,'Organización no disponible.');
+  const focused=request.nextUrl.searchParams.getAll('invoiceId');
+  if(focused.length!==1||!uuid(focused[0]))return fail(400,'Se requiere la identidad exacta de la factura MOTIL.');
+  const invoiceId=focused[0],org=context.organizationId,db=context.supabase;
+  try{
+    const result=await db.from('procurement_supplier_invoices')
+      .select('id,order_id,invoice_number,status,currency,approved_for_payment_by,approved_for_payment_at,approval_basis,order:procurement_operational_orders!inner(organization_id,intake:procurement_intake_requests!inner(organization_id,evidence_scope))')
+      .eq('organization_id',org).eq('id',invoiceId).eq('order.organization_id',org)
+      .eq('order.intake.organization_id',org).eq('order.intake.evidence_scope','operational').maybeSingle();
+    if(result.error)throw result.error;
+    const invoice=result.data;
+    if(!invoice?.id||/^UAT-/i.test(String(invoice.invoice_number??'').trim()))
+      return fail(404,'Factura MOTIL no disponible. No se consultó otra factura ni Laudus.');
+    const [match,exceptions,pilot,replacement,procurement]=await Promise.all([
+      db.from('procurement_three_way_match_summary_v1').select('invoice_id,order_id,order_number,currency,match_status,line_count,matched_line_count,pending_receipt_line_count')
+        .eq('organization_id',org).eq('order_id',invoice.order_id).eq('invoice_id',invoiceId).maybeSingle(),
+      db.from('procurement_match_exceptions').select('id,invoice_id,status,exception_type',{count:'exact'})
+        .eq('organization_id',org).eq('invoice_id',invoiceId).eq('status','open').order('id').limit(limit+1),
+      db.from('motil_service_pilot_v1').select('order_id').eq('organization_id',org).eq('order_id',invoice.order_id).maybeSingle(),
+      invoice.status==='rejected'?db.from('procurement_supplier_invoices').select('id,invoice_number',{count:'exact'})
+        .eq('organization_id',org).eq('order_id',invoice.order_id).eq('replaces_invoice_id',invoiceId)
+        .not('status','in','(rejected,cancelled,void)').order('id').limit(limit+1):Promise.resolve({data:[],error:null,count:0}),
+      requireModuleAccess(request,MODULE_KEYS.FIN_COMPRAS),
+    ]);
+    if(match.error||(pilot.error&&!['42P01','PGRST205'].includes(pilot.error.code)))throw new Error('Invoice evidence unavailable');
+    const operational=invoiceOperationalDecision(invoice,match.data,verified(exceptions),Boolean(pilot.data?.order_id),
+      verified(replacement).some(row=>!/^UAT-/i.test(String(row.invoice_number??'').trim())));
+    if(!operational)throw new Error('Invoice decision unavailable');
+    const canOpenProcurement=procurement.authorized&&procurement.organizationId===org&&procurement.user.id===context.userId;
+    let payable:DossierPayable|null=null,payments:DossierPayment[]=[],requests:DossierRequest[]=[],signatures:DossierSignature[]=[];
+    if(operational.decision.key==='treasury'){
+      const obligation=await db.from('procurement_accounts_payable_v1')
+        .select('id,invoice_id,currency,approved_exact:approved_amount::text,paid_exact:paid_amount::text,outstanding_exact:outstanding_amount::text,due_date,status')
+        .eq('organization_id',org).eq('invoice_id',invoiceId).maybeSingle();
+      if(obligation.error)throw obligation.error;
+      payable=obligation.data as DossierPayable|null;
+      if(payable){
+        const [paid,requested]=await Promise.all([
+          db.from('procurement_supplier_payments').select('id,payable_id,amount_exact:amount::text,currency,payment_date,payment_reference,reconciled_at,reconciliation_reference',{count:'exact'})
+            .eq('organization_id',org).eq('payable_id',payable.id).order('id').limit(limit+1),
+          db.from('finance_payment_requests').select('id,payable_id,currency,status,executed_at,created_by,required_signatures,amount_exact:amount::text,requested_payment_date',{count:'exact'})
+            .eq('organization_id',org).eq('payable_id',payable.id).eq('status','approved').order('id').limit(limit+1),
+        ]);
+        payments=verified(paid) as DossierPayment[];
+        requests=verified(requested) as DossierRequest[];
+        if(requests.length){
+          const signed=await db.from('finance_payment_request_signatures').select('id,request_id,signer_id,decision',{count:'exact'})
+            .eq('organization_id',org).in('request_id',requests.map(row=>row.id)).order('id').limit(limit+1);
+          signatures=verified(signed);
+        }
+      }
+    }
+    const treasury=invoiceTreasuryDecision(operational,payable,payments,requests,signatures,currentChileDate());
+    return NextResponse.json({operational,treasury,canOpenProcurement,checkedAt:new Date().toISOString()},{headers});
+  }catch{
+    return fail(503,'No se pudo verificar la ficha de esta factura. No se mostró otra factura ni un saldo parcial.');
+  }
+}
