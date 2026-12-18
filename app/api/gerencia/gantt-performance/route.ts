@@ -1,4 +1,5 @@
 import {buildGanttOperationalSnapshot} from '@/lib/gerencia/gantt-operational-snapshot.mjs';
+import {followupScope,projectGeneralManagementFollowup} from '@/lib/gerencia/general-management-followup.mjs';
 import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
@@ -13,6 +14,8 @@ export async function GET(request:NextRequest){
   const ctx=await getOrganizationContext(request);
   if(!ctx.ok)return ctx.response;
   if(!isGanttReviewer(ctx.role))return reply({error:'Sólo administración puede consultar el desempeño de compromisos.'},403);
+  const scope=request.nextUrl.searchParams.getAll('scope');
+  if(scope.length>1||scope.length===1&&scope[0]!==followupScope)return reply({error:'Alcance de seguimiento inválido.'},400);
   try{
     const org=ctx.organizationId;
     const tasks=await ctx.supabase.from('motil_operational_commitments')
@@ -57,7 +60,8 @@ export async function GET(request:NextRequest){
     }
     const currentTasks=tasks.data.map(t=>({...t,assignee:names.get(t.assignee_profile_id)??'Responsable no disponible'}));
     const day=currentChileDate();
-    return reply(buildGanttOperationalSnapshot({tasks:currentTasks,events,receipts,day,reviewer:ctx.userId,verificationAvailable,schedule}));
+    const snapshot=buildGanttOperationalSnapshot({tasks:currentTasks,events,receipts,day,reviewer:ctx.userId,verificationAvailable,schedule});
+    return reply(scope[0]===followupScope?projectGeneralManagementFollowup(snapshot):snapshot);
   }catch{return reply({error:'No se pudo reconciliar el historial de compromisos. Actualiza e inténtalo nuevamente.'},503);}
 }
 export async function POST(request:NextRequest){

@@ -7,6 +7,8 @@ import {ArrowRight,RefreshCw} from 'lucide-react';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
 import {StatePanel} from '@/components/ui/state-panel';
+import {GeneralManagementFollowupPanel} from './general-management-followup';
+import {canReadOrganizationGantt} from '@/lib/gerencia/general-management-followup.mjs';
 import {buildGeneralManagementAgenda,generalManagementAreaLinks,generalManagementMode,type GeneralManagementCard,type GeneralManagementCommitments,type GeneralManagementInbox} from '@/lib/dashboard/general-management.mjs';
 
 const chileClock=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'});
@@ -102,8 +104,10 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
       {agenda.generatedAt?<p className="text-xs text-muted-foreground">Bandeja del cargo consultada: {chileClock.format(new Date(agenda.generatedAt))} (Chile).</p>:null}
     </section>
 
+    <GeneralManagementFollowupPanel canRead={canReadOrganizationGantt(access)} session={sessionKey} day={chileDay.format(now)}/>
+
     {links.length>0&&<section aria-labelledby="gerencia-seguimiento" className="space-y-3">
-      <div><h2 id="gerencia-seguimiento" className="text-lg font-semibold">Seguimiento por área</h2>
+      <div><h2 id="gerencia-seguimiento" className="text-lg font-semibold">Accesos a los módulos</h2>
         <p className="mt-1 text-sm text-muted-foreground">El detalle, los indicadores y las acciones se mantienen en cada módulo.</p></div>
       <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {links.map(link=><li key={link.href} className="min-w-0">
