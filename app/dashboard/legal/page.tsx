@@ -1,5 +1,6 @@
 'use client';
 
+import { CanonicalWorkbookReview } from '@/components/project-control/canonical-workbook-review';
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
 import Link from 'next/link';
 import useSWR from 'swr';
@@ -43,6 +44,8 @@ export default function LegalPage() {
         </div>
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/legal/inbox">Ver todos los pendientes <ArrowRight className="ml-2 h-4 w-4" /></Link></Button>
       </header>
+
+      <CanonicalWorkbookReview />
 
       <section aria-labelledby="now-title" className="overflow-hidden rounded-md border">
         <div className="flex items-start justify-between gap-3 border-b bg-muted/20 px-4 py-3">
