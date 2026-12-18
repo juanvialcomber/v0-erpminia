@@ -12,7 +12,8 @@ test('Elias home keeps only daily work as the primary surface', () => {
   assert.match(home, /Máximo tres asuntos/);
   assert.match(home, /Siguiente acción:/);
   assert.match(home, /Excepciones operativas/);
-  assert.match(home, /Herramientas y áreas de soporte/);
+  assert.match(home, /Proyectos y antecedentes/);
+  assert.doesNotMatch(home, /Herramientas y áreas de soporte/);
 });
 
 test('Elias assistant is floating and context-aware, never a parallel workspace', () => {

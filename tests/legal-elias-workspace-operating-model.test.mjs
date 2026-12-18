@@ -10,8 +10,8 @@ const context = await readFile(new URL('../lib/intelligence/assistant-context.ts
 
 test('Elias workspace primary navigation follows requested daily jobs', () => {
   assert.match(layout, /label: 'Hoy'/);
-  assert.match(layout, /label: 'Contratos y pagos'/);
-  assert.match(layout, /label: 'Proveedores'/);
+  assert.match(layout, /label: 'Contratos'/);
+  assert.match(layout, /label: 'Contratistas'/);
   assert.match(layout, /label: 'Pagos y facturas'/);
   assert.match(layout, /label: 'Transportistas'/);
   assert.doesNotMatch(layout, /label: 'Asistente'/);
