@@ -18,6 +18,8 @@ import {
   PageHeaderTitle,
 } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
+import { GeneralManagementHome } from '@/components/dashboard/general-management-home';
+import { GENERAL_MANAGEMENT_HREF,generalManagementMode } from '@/lib/dashboard/general-management.mjs';
 import { HomeDecisionPriorities } from '@/components/dashboard/home-decision-priorities';
 import type { Dictionary, Locale } from '@/lib/i18n/dictionaries';
 import { PERSONA_DASHBOARDS, resolvePersonaDashboard } from '@/lib/dashboard/persona-dashboard';
@@ -349,16 +351,18 @@ export function DashboardHome({ locale, dictionary }: { locale: Locale; dictiona
   const {ready, cargoName, canView, error} = moduleAccess;
   if (error) return <StatePanel tone="error" title="No se pudieron verificar tus permisos" />;
   if (!ready) return <StatePanel tone="loading" title="Cargando tu espacio de trabajo" />;
+  const executiveMode=generalManagementMode(moduleAccess);
+  if(executiveMode==='general_manager')return <GeneralManagementHome access={moduleAccess}/>;
   if (canView('bodega_inventario') && isWarehouseChief(cargoName)) return <WarehouseToday />;
   const miningRole = resolveMiningPlanningRole(cargoName);
   if (miningRole) return <MiningPlanningHome role={miningRole} access={moduleAccess} />;
   const maintenanceMode=resolveMaintenanceViewerMode(cargoName);
   const showRecovery=canView('mant_operaciones')&&moduleAccess.role!=='tecnico'&&
     (moduleAccess.isAdmin||['leadership','planning','oversight'].includes(maintenanceMode));
-  return <GeneralDashboardHome locale={locale} dictionary={dictionary} showRecovery={showRecovery} />;
+  return <GeneralDashboardHome locale={locale} dictionary={dictionary} showRecovery={showRecovery} showManagement={executiveMode==='admin_review'} />;
 }
 
-function GeneralDashboardHome({ locale, dictionary, showRecovery }: { locale: Locale; dictionary: Dictionary; showRecovery: boolean }) {
+function GeneralDashboardHome({ locale, dictionary, showRecovery, showManagement }: { locale: Locale; dictionary: Dictionary; showRecovery: boolean; showManagement:boolean }) {
   const t = dictionary.app.home;
   const inbox = useSWR<InboxPayload>('/api/actions/inbox', fetcher, { refreshInterval: 60000, revalidateOnFocus: false });
   const mode = resolveMode(inbox.data?.profile?.cargoName);
@@ -391,6 +395,7 @@ function GeneralDashboardHome({ locale, dictionary, showRecovery }: { locale: Lo
           </PageHeaderDescription>
         </PageHeaderContent>
         <PageHeaderActions>
+          {showManagement?<Button asChild variant="outline"><Link href={GENERAL_MANAGEMENT_HREF} prefetch={false}>Vista de Gerencia</Link></Button>:null}
           <Button asChild><Link href="/dashboard/acciones" prefetch={false}><Inbox className="h-4 w-4" />{t.actions}</Link></Button>
         </PageHeaderActions>
       </PageHeader>
