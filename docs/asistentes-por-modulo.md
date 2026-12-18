@@ -22,3 +22,9 @@ Presenta monedas por separado, con montos decimales exactos. Clasifica fechas ve
 Si hay saldos abiertos sin moneda utilizable en la consulta, se muestran **antes de los vencimientos**, con el conteo, una muestra enlazada por ID exacto y la corrección requerida. Se conservan como observaciones de origen, no se asumen en CLP ni participan en los importes. El aviso no atribuye la causa al documento si el problema puede estar en la integración. Sin cobertura completa no hay total ni se reporta cero.
 
 Para registrar una factura operativa, ambas pantallas de Compras exigen ingresar el código que figura en el original, sin preseleccionarlo. El servidor lo compara contra la OC de la organización; si falta o difiere, rechaza antes de registrar. La aprobación por el flujo de Compras rechaza también una factura sin código utilizable. Esto no cambia los registros históricos ni sus montos; el control actúa en los flujos de aplicación indicados y no es una migración SQL.
+
+### Confirmar moneda CLP con respaldo
+
+La bandeja de Conciliación lista los saldos abiertos cuyo origen no informa una moneda utilizable. No muestra importes acumulados de esa bandeja. Sólo la Gerencia de Finanzas con permiso de escritura puede confirmar CLP, de forma individual, después de revisar el original e ingresar una referencia. Se guarda una constancia en el registro existente, con responsable, fecha y una huella de la factura de origen. Si los datos que identifican la factura cambian, el radar no reutiliza la confirmación anterior. Si Laudus informa una moneda válida, prevalece esa moneda y no se le aplica la confirmación. No se convierte ningún monto, no se cruza ni aprueba una cuenta por pagar y no se corrige Laudus.
+
+Si Laudus no informa el nombre del proveedor, Finanzas debe consignar el RUT que leyó en el original. Si Laudus tiene un RUT válido, debe coincidir. Esa constancia no crea ni modifica un proveedor.

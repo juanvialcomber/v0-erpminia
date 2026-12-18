@@ -194,7 +194,7 @@ export async function handlePersistentOperationalDomainAssistant(args: HandlerAr
     // Explicit pilot references never inherit a prior decision or need an LLM rewrite.
     const standaloneMessage=exactPilotQuestion??await rewriteFollowUp(message,
       await getCoreConversationHistory(context.supabase,scope,conversation.id));
-    const advisoryHandoffs=exactPilotQuestion?[]:await loadSupportAdvisoryHandoffs(context,domain,message);
+    const advisoryHandoffs = exactPilotQuestion ? [] : await loadSupportAdvisoryHandoffs(context, domain, message);
     const advisoryContext = supportAdvisoryHandoffPrompt(
       advisoryHandoffs,
       'Si el caso ya no está respaldado o contradice la evidencia operacional actual, dilo explícitamente. No mantengas cifras, estados, causas, severidad ni prioridad sólo porque aparezcan en el handoff.',

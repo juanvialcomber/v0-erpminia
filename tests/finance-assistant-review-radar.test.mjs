@@ -87,7 +87,17 @@ test('grave section precedes normal review and samples no more than three exact,
  assert.deepEqual(radar.review.map(x=>x.id),['5']);
  const report=renderFinanceReviewRadar(radar);
  assert.match(report,/^Inconsistencias graves de Laudus/);
- assert.match(report,/documento original, corrige el dato en origen o integración/);
+ assert.match(report,/documento original.*factura por factura/);
  assert.doesNotMatch(report,/999|ID Laudus 4|UAT-6/);
  assert.doesNotMatch(renderFinanceReviewRadar(buildFinanceReviewRadar(cutoff,[rows[4]],1,null)),/Inconsistencias graves/);
+});
+
+test('documented CLP stays distinguishable from ordinary source amounts and the queue link is exact',()=>{
+ const radar=buildFinanceReviewRadar(cutoff,[row('1',cutoff,'100','CLP',{verifiedClp:true}),row('2',cutoff,'75','USD')],2,null,1);
+ assert.match(renderFinanceReviewRadar(radar),/CLP confirmado con respaldo en MOTIL: 1/);
+ assert.match(renderFinanceReviewRadar(radar),/CLP 100 \(moneda confirmada en MOTIL\)/);
+ assert.match(renderFinanceReviewRadar(radar),/USD 75/);
+ const src='motil_finance_currency_queue', href='/dashboard/finanzas/conciliacion#moneda-laudus';
+ assert.equal(verifyFinanceRadarLink({source:src,href})?.href,href);
+ assert.equal(verifyFinanceRadarLink({source:src,href:href+'-other'}),null);
 });

@@ -42,7 +42,7 @@ test('guided cases use explicit original questions, preserve the action gate and
  const runtime=readFileSync('lib/intelligence/operational-domain-assistant.ts','utf8');
  const reader=readFileSync('lib/intelligence/read-assistant-pilot.ts','utf8');
  assert.match(persistent,/exactPilotQuestion\?\?await rewriteFollowUp/);
- assert.match(persistent,/exactPilotQuestion\?\[\]:await loadSupportAdvisoryHandoffs/);
+ assert.match(persistent,/exactPilotQuestion\s*\?\s*\[\]\s*:\s*await loadSupportAdvisoryHandoffs/);
  assert.ok(runtime.indexOf('route.requiresExplicitAuthorization')<runtime.indexOf('const pilot=args.exactPilotQuestion'));
  assert.match(reader,/voucherContext\(request\)/);
  assert.match(reader,/\.eq\('requested_by',context.userId\)/);

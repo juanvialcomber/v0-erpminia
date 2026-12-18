@@ -16,11 +16,12 @@ async function handle(request: NextRequest) {
     return Response.json({error:'No se pudo verificar tu organización.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
   }
 
+  const canReadInventory = inventoryAccess.authorized && inventoryAccess.user.id === context.userId && inventoryAccess.organizationId === context.organizationId;
   return handlePersistentOperationalDomainAssistant({
     request,
     context,
     domain: 'procurement',
-    allowedDomains: inventoryAccess.authorized && inventoryAccess.user.id===context.userId && inventoryAccess.organizationId===context.organizationId ? ['procurement', 'inventory'] : ['procurement'],
+    allowedDomains: canReadInventory ? ['procurement', 'inventory'] : ['procurement'],
   });
 }
 
