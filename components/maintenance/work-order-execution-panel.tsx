@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { formatWorkOrderNumber } from '@/lib/maintenance/work-order-display';
+import { MAX_WORK_ORDER_SUPPORT, readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
 
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
@@ -88,6 +89,7 @@ type WorkOrderSummary = {
   description?: string | null;
   status?: string;
   assigned_to_name?: string | null;
+  assigned_person_id?: string | null;
   scheduled_date?: string | null;
   completion_date?: string | null;
   actual_duration_hours?: number | null;
@@ -96,7 +98,7 @@ type WorkOrderSummary = {
   preventive_actions?: string | null;
 };
 
-export function WorkOrderExecutionPanel({ workOrderId, readOnly = false }: { workOrderId: string; readOnly?: boolean }) {
+export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly = false }: { workOrderId: string; equipmentLabel: string; readOnly?: boolean }) {
   const { data: photoData } = useSWR(workOrderId ? `/api/maintenance/work-orders/${workOrderId}/evidence` : null, fetcher);
   const { data, error, isLoading, mutate } = useSWR(
     workOrderId ? `/api/maintenance/work-orders/${workOrderId}/execution` : null,
@@ -105,6 +107,7 @@ export function WorkOrderExecutionPanel({ workOrderId, readOnly = false }: { wor
   const [entryMeter, setEntryMeter] = useState('');
   const [exitMeter, setExitMeter] = useState('');
   const [technicianId, setTechnicianId] = useState('');
+  const [supportPersonId, setSupportPersonId] = useState('');
   const [hours, setHours] = useState('');
   const [hourlyCost, setHourlyCost] = useState('');
   const [laborNotes, setLaborNotes] = useState('');
@@ -118,11 +121,14 @@ export function WorkOrderExecutionPanel({ workOrderId, readOnly = false }: { wor
   const [message, setMessage] = useState<string | null>(null);
 
   const workOrder = (data?.workOrder || {}) as WorkOrderSummary;
+  const support = readWorkOrderSupport(data?.workOrder?.support_people);
+  const canEditSupport = !readOnly && data?.canEditSupport === true;
   const supervisorReview = (data?.supervisorReview || null) as {status:string;reviewed_by_name:string|null;reviewed_at:string|null;decision_note:string|null}|null;
   const parts = (Array.isArray(data?.parts) ? data.parts : []) as WorkOrderPart[];
   const labor = (Array.isArray(data?.labor) ? data.labor : []) as LaborEntry[];
   const materialRequirements = (Array.isArray(data?.materialRequirements) ? data.materialRequirements : []) as Array<{ id: string; canonical_product_id?: string | null; quantity_required: number; status: string; notes?: string | null; product?: { name?: string | null; product_code?: string | null; unit?: string | null } | null }>;
   const workers = (Array.isArray(data?.workers) ? data.workers : []) as MaintenanceWorker[];
+  const supportCandidates = (Array.isArray(data?.supportCandidates) ? data.supportCandidates : []) as MaintenanceWorker[];
   const selectedWorker = workers.find((worker) => worker.id === technicianId);
   const services = (Array.isArray(data?.externalServices) ? data.externalServices : []) as ExternalService[];
   const events = (Array.isArray(data?.events) ? data.events : []) as WorkOrderEvent[];
@@ -277,6 +283,35 @@ export function WorkOrderExecutionPanel({ workOrderId, readOnly = false }: { wor
             <div><p className="text-xs text-muted-foreground">Fecha programada</p><p className="mt-1 font-medium">{dateLabel(workOrder.scheduled_date)}</p></div>
             <div><p className="text-xs text-muted-foreground">Fecha de cierre</p><p className="mt-1 font-medium">{dateLabel(workOrder.completion_date)}</p></div>
           </div>
+          <section aria-label="Equipo intervenido" className="rounded-lg border p-4">
+            <p className="text-xs font-semibold text-muted-foreground">Equipo intervenido</p>
+            <p className="mt-1 font-medium">{equipmentLabel}</p>
+          </section>
+          <section aria-label="Apoyos de la orden" className="rounded-lg border p-4">
+            <p className="text-xs font-semibold text-muted-foreground">Apoyos</p>
+            {support.length ? <ol className="mt-2 space-y-1 text-sm">
+              {support.map((row, index) => <li key={row.person_id} className="flex items-center justify-between gap-3">
+                <span>Apoyo N.º {index + 1}: {row.full_name}</span>
+                {canEditSupport ? <Button size="sm" variant="ghost" className="print:hidden" disabled={busyKey !== null}
+                  aria-label={`Quitar a ${row.full_name} de los apoyos`}
+                  onClick={() => void execute({ action: 'remove_support', technicianId: row.person_id }, 'support')}>Quitar</Button> : null}
+              </li>)}
+            </ol> : <p className="mt-1 text-sm text-muted-foreground">Sin apoyos registrados</p>}
+            {canEditSupport && support.length < MAX_WORK_ORDER_SUPPORT ? <div className="mt-3 grid gap-2 print:hidden sm:grid-cols-[1fr_auto] sm:items-end">
+              <div><Label htmlFor="work-order-support">Agregar apoyo</Label>
+                <select id="work-order-support" className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={supportPersonId} disabled={busyKey !== null} onChange={(event) => setSupportPersonId(event.target.value)}>
+                  <option value="">Seleccionar persona</option>
+                  {supportCandidates.filter((worker) => worker.id !== workOrder.assigned_person_id && !support.some((row) => row.person_id === worker.id))
+                    .map((worker) => <option key={worker.id} value={worker.id}>{worker.full_name}</option>)}
+                </select>
+              </div>
+              <Button disabled={!supportPersonId || busyKey !== null} onClick={async () => {
+                if (await execute({ action: 'add_support', technicianId: supportPersonId }, 'support')) setSupportPersonId('');
+              }}>Agregar apoyo</Button>
+            </div> : null}
+            {canEditSupport && message ? <p className="mt-2 text-sm text-destructive print:hidden" role="alert">{message}</p> : null}
+          </section>
           <div><p className="text-xs text-muted-foreground">Trabajo solicitado</p><p className="mt-1 text-sm">{workOrder.title || 'Sin título'}{workOrder.description ? ` · ${workOrder.description}` : ''}</p></div>
           <div className="grid gap-4 md:grid-cols-2">
             <div><p className="text-xs text-muted-foreground">Causa principal</p><p className="mt-1 text-sm">{workOrder.root_cause || 'No registrada'}</p></div>

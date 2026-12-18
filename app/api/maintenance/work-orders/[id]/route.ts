@@ -7,6 +7,7 @@ import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-o
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { findOtherRunningWorkOrder } from '@/lib/maintenance/other-running-work-order';
 import { getWorkOrderReleaseReadiness } from '@/lib/maintenance/work-order-release-readiness';
+import { readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
 import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopSiteFromRoleTitle } from '@/lib/maintenance/workshop-site-scope';
 
 type WorkOrderPatchPayload = {
@@ -192,7 +193,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const body = (await request.json()) as WorkOrderPatchPayload;
     const { data: currentOrderState, error: currentOrderStateError } = await context.supabase
       .from('maintenance_work_orders')
-      .select('status,work_type,priority,canonical_asset_id,meter_reading,meter_unit,meter_exit_reading')
+      .select('*')
       .eq('id', id)
       .eq('organization_id', context.organizationId)
       .single();
@@ -323,6 +324,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (body.assigned_person_id !== undefined) {
       if (body.assigned_person_id) {
         const assignee = await resolveAssignee(context, body.assigned_person_id);
+        if (readWorkOrderSupport(currentOrderState.support_people).some((support) => support.person_id === assignee.id)) {
+          return NextResponse.json({ error: 'Quita primero a esta persona de los apoyos antes de asignarla como responsable.' }, { status: 409 });
+        }
         const assigneeSite = workshopSiteFromRoleTitle(assignee.role_title);
         if (workshopScope.isWorkshopHead && assigneeSite && assigneeSite !== workshopScope.site) {
           return NextResponse.json({ error: 'No puedes asignar una OT a otra mina.' }, { status: 403 });
