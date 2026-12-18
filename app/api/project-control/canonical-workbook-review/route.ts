@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { CONTRACT_WORKBOOK_SHA, projectWorkbookCases } from '@/lib/project-control/canonical-workbook-review.mjs';
-import { RPR_CASE_CODE, RPR_LAUDUS_KEYS, rprLaudusTrace } from '@/lib/legal/rpr-contract-dossier.mjs';
+import { RPR_CASE_CODE, RPR_LAUDUS_KEYS, RPR_WORKBOOK_SHEET, rprLaudusTrace, rprWorkbookExcerpt } from '@/lib/legal/rpr-contract-dossier.mjs';
 
 export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store'};
@@ -40,14 +40,19 @@ export async function GET(request:NextRequest){
   if(selected.length){
     const dossier=cases.find((item)=>item.code===RPR_CASE_CODE);
     if(!dossier)return NextResponse.json({error:'La fuente no incluye este expediente para Legal.'},{status:404,headers});
-    const [invoice,origins]=await Promise.all([
+    const [invoice,origins,excerpt]=await Promise.all([
       db.schema('integration').from('laudus_purchase_invoices').select('external_id,doc_number')
         .eq('organization_id',org).eq('external_id',RPR_LAUDUS_KEYS.invoiceId).maybeSingle(),
       db.from('motil_laudus_order_trace_service_v1').select('invoice_external_id',{count:'exact',head:true})
         .eq('organization_id',org).eq('invoice_external_id',RPR_LAUDUS_KEYS.invoiceId)
         .eq('purchase_order_external_id',RPR_LAUDUS_KEYS.orderId).eq('resolution_status','exact_purchase_order'),
+      db.from('production_source_normalized_records')
+        .select('source_row,scope_text:source_values->cells->B71->>value,advance_fraction:source_values->cells->F80->>value,invoice_text:source_values->cells->A83->>value,retention_formula:source_values->cells->C83->>formula')
+        .eq('organization_id',org).eq('source_file_sha256',CONTRACT_WORKBOOK_SHA)
+        .eq('source_sheet',RPR_WORKBOOK_SHEET).eq('record_type','daniel_contract_workbook_raw_row')
+        .eq('semantic_status','reference_only').in('source_row',[71,80,83]),
     ]);
-    return NextResponse.json({readOnly:true,area,source:verifiedSource,dossier,trace:rprLaudusTrace(invoice,origins)},{headers});
+    return NextResponse.json({readOnly:true,area,source:verifiedSource,dossier,trace:rprLaudusTrace(invoice,origins),excerpt:rprWorkbookExcerpt(excerpt)},{headers});
   }
   return NextResponse.json({readOnly:true,area,source:verifiedSource,cases},{headers});
 }

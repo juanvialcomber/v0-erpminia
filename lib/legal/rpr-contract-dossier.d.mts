@@ -8,3 +8,10 @@ export function rprLaudusTrace(
   invoice: { error?: unknown; data?: { external_id?: unknown; doc_number?: unknown } | null },
   origins: { error?: unknown; count?: number | null },
 ): RprLaudusTrace;
+export type RprWorkbookExcerpt = { scope: string; invoice: string; advancePercent: number; retentionPercent: number };
+export const RPR_WORKBOOK_SHEET: string;
+export function rprWorkbookExcerpt(result: {
+  error?: unknown;
+  data?: {source_row: number; scope_text?: unknown; advance_fraction?: unknown; invoice_text?: unknown; retention_formula?: unknown}[] | null;
+}): RprWorkbookExcerpt | null;
+export function rprConformityDraft(trace?: RprLaudusTrace | null): string | null;

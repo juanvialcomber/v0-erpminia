@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import useSWR from 'swr';
 import { ArrowLeft, FileSpreadsheet, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { RPR_CASE_CODE, type RprLaudusTrace } from '@/lib/legal/rpr-contract-dossier.mjs';
+import { RPR_CASE_CODE, rprConformityDraft, type RprLaudusTrace, type RprWorkbookExcerpt } from '@/lib/legal/rpr-contract-dossier.mjs';
 import type { WorkbookCase } from '@/lib/project-control/canonical-workbook-review.mjs';
 
 type Dossier = {
@@ -13,6 +14,7 @@ type Dossier = {
   source: { name: string; cutoff: string | null };
   dossier: WorkbookCase;
   trace: RprLaudusTrace;
+  excerpt: RprWorkbookExcerpt | null;
 };
 
 async function loadDossier(url: string): Promise<Dossier> {
@@ -30,11 +32,37 @@ const handoffs = [
   { area: 'Compras y Finanzas', action: 'Compras verifica la OC y el respaldo del servicio. Finanzas coteja el saldo, la eventual retención y la evidencia bancaria en Conciliación.' },
 ] as const;
 
+function ConformityDraft({ text }: { text: string }) {
+  const [status,setStatus]=useState<'idle'|'copied'|'manual'>('idle');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus('copied');
+    } catch {
+      setStatus('manual');
+    }
+  }
+  return <details className="mt-3 rounded-md bg-background/45 p-3">
+    <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Preparar solicitud de acta</summary>
+    <p className="mt-2 text-xs text-muted-foreground">Borrador interno para revisar y copiar. MOTIL no envía el mensaje.</p>
+    <textarea readOnly value={text} aria-label="Borrador de solicitud de conformidad" rows={7}
+      className="mt-2 w-full resize-y rounded-md border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <Button type="button" size="sm" variant="outline" onClick={() => void copy()}>Copiar borrador</Button>
+      <p role="status" className="text-xs text-muted-foreground">{status==='copied'?'Borrador copiado.':status==='manual'?'Selecciona el texto del borrador y cópialo manualmente.':''}</p>
+    </div>
+  </details>;
+}
+
+const percentText=(value:number)=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:2}).format(value)+'%';
+
 export default function RprLegalDossier() {
   const { data, error, mutate } = useSWR<Dossier>(
     '/api/project-control/canonical-workbook-review?case=RPR_F55', loadDossier,
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
+
+  const draft = rprConformityDraft(data?.trace);
 
   return (
     <div className="space-y-5">
@@ -58,6 +86,7 @@ export default function RprLegalDossier() {
           <section aria-labelledby="rpr-next" className="rounded-lg bg-amber-500/10 p-4">
             <h2 id="rpr-next" className="text-sm font-semibold">Siguiente acción de Legal</h2>
             <p className="mt-1 text-sm leading-relaxed">Localizar la cláusula de anticipo y retención. Esta ficha no presenta un acta de conformidad ni vincula un contrato o proyecto aprobado. La referencia de Excel no los reemplaza.</p>
+            {draft ? <ConformityDraft text={draft} /> : null}
           </section>
           <section aria-labelledby="rpr-sources" className="space-y-2">
             <h2 id="rpr-sources" className="text-sm font-semibold">Qué respalda cada fuente</h2>
@@ -68,6 +97,18 @@ export default function RprLegalDossier() {
                 <p className="break-words text-xs text-muted-foreground">{data.dossier.sheet} · {data.dossier.reference}</p>
                 <p className="text-sm leading-relaxed">{data.dossier.finding}</p>
                 <p className="text-xs text-muted-foreground">{data.source.cutoff ? `Corte registrado: ${data.source.cutoff}` : 'Corte oficial por confirmar'}</p>
+                <details className="rounded-md bg-background/45 p-3">
+                  <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">Ver celdas de respaldo</summary>
+                  {data.excerpt ? <>
+                    <dl className="mt-2 space-y-1.5 text-xs">
+                      <div><dt className="inline font-semibold">B71 · Alcance: </dt><dd className="inline">{data.excerpt.scope}</dd></div>
+                      <div><dt className="inline font-semibold">F80 · Anticipo informado: </dt><dd className="inline">{percentText(data.excerpt.advancePercent)}</dd></div>
+                      <div><dt className="inline font-semibold">A83 · Factura: </dt><dd className="inline">{data.excerpt.invoice}</dd></div>
+                      <div><dt className="inline font-semibold">C83 · Retención usada en la fórmula: </dt><dd className="inline">{percentText(data.excerpt.retentionPercent)}</dd></div>
+                    </dl>
+                    <p className="mt-2 text-xs text-muted-foreground">Lectura del Excel sin recalcular. Los porcentajes no sustituyen la cláusula firmada ni el respaldo del pago.</p>
+                  </> : <p className="mt-2 text-xs text-muted-foreground">No se pudieron verificar las celdas exactas de esta ficha.</p>}
+                </details>
               </article>
               <article className="min-w-0 space-y-2 rounded-lg bg-muted/40 p-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold"><Link2 className="size-4" aria-hidden="true" /> Trazabilidad en Laudus</h3>

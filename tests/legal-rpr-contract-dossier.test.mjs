@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rprLaudusTrace } from '../lib/legal/rpr-contract-dossier.mjs';
+import { rprLaudusTrace, rprWorkbookExcerpt, rprConformityDraft } from '../lib/legal/rpr-contract-dossier.mjs';
 
 const source = { data: { external_id: 49312, doc_number: 55, total_amount: 123 } };
 test('RPR trace exposes only exact identifiers and count, never amount or closure', () => {
@@ -24,4 +24,27 @@ test('selected dossier is Legal-only and reads no financial fields or write meth
   assert.match(page, /Esta ficha no presenta un acta de conformidad/);
   assert.match(page, /disponible/);
   assert.doesNotMatch(page, /method:\s*['"](POST|PATCH|PUT|DELETE)/);
+});
+
+test('workbook excerpt presents only the exact cells and rounded percentages, not amounts or formulas', () => {
+  const rows = [
+    {source_row:71,scope_text:'Torre de ciclones OC-29503',other:'SECRET'},
+    {source_row:80,advance_fraction:'0.19999999999999998'},
+    {source_row:83,invoice_text:'F-55',retention_formula:'=+B83*5%'},
+  ];
+  assert.deepEqual(rprWorkbookExcerpt({data:rows}), {scope:'Torre de ciclones · OC 29503',invoice:'F-55',advancePercent:20,retentionPercent:5});
+  assert.equal(rprWorkbookExcerpt({data:rows.slice(1)}),null);
+  assert.equal(rprWorkbookExcerpt({data:[...rows.slice(0,2),{...rows[2],retention_formula:'=D20'}]}),null);
+  assert.equal(rprWorkbookExcerpt({data:[...rows.slice(0,2),{...rows[2],invoice_text:'F-56'}]}),null);
+  assert.equal(rprWorkbookExcerpt({data:[rows[0],rows[0],rows[2]]}),null);
+});
+
+test('copy-only draft is omitted unless invoice and order trace are both verified', () => {
+  const trace = rprLaudusTrace({data:{external_id:49312,doc_number:55}}, {count:9});
+  const draft = rprConformityDraft(trace);
+  assert.match(draft,/factura 55.*OC interna 29503/);
+  assert.match(draft,/acta de conformidad/);
+  assert.doesNotMatch(draft,/pagado|aprobado|@|CLP/);
+  assert.equal(rprConformityDraft({state:'unavailable'}),null);
+  assert.equal(rprConformityDraft({...trace,orderId:'123'}),null);
 });
