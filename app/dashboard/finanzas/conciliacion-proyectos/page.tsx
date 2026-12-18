@@ -7,6 +7,7 @@ import {Button} from '@/components/ui/button';
 import {sourceLineDifference} from '@/lib/project-control/reconciliation-presentation.mjs';
 import {findReconciliationFolio,FOLIO_MAX_PAGES,RECONCILIATION_PAGE_SIZE} from '@/lib/project-control/reconciliation-folio-lookup.mjs';
 
+import {sharedProjectHref} from '@/lib/project-control/project-review-links.mjs';
 import {financeLaudusCaseHref} from '@/lib/finance/laudus-case-navigation.mjs';
 import {readReconciliationScope,reconciliationScopeSearch} from '@/lib/project-control/reconciliation-view-scope.mjs';
 
@@ -39,10 +40,18 @@ function SourceStatus({row}:{row:Evidence}){
     <div className="min-w-0"><p className="text-sm font-medium leading-snug">{label(row.status)}</p><p className="mt-1 text-xs text-muted-foreground">{reviewLabel[row.review_state]??row.review_state}</p></div>
   </div>;
 }
-function Proposal({row}:{row:Evidence}){
+function Proposal({row,links=false}:{row:Evidence;links?:boolean}){
   const candidates=row.eligible?row.candidate.projects:[];
   return <div className="min-w-0">
     {candidates.length===0?<p className="text-sm text-muted-foreground">Sin propuesta verificable</p>:<><p className="break-words text-sm font-medium">{candidates.map(p=>p.name).join(' / ')}</p><p className="mt-1 text-xs text-muted-foreground">{candidates.length>1?'Centro compartido · requiere revisión':'Propuesta, no imputación'}{row.candidate.budget_version!=null?' · V'+row.candidate.budget_version:''}</p></>}
+    {links&&candidates.length?<div className="mt-2 flex flex-col gap-1">
+      {candidates.map(p=>{
+        const href=sharedProjectHref('finance',p.id);
+        return href?<Link key={p.id} href={href} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-muted px-3 text-xs font-medium outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-primary">
+          Ver en cartera: {p.name} <ArrowRight className="size-4 shrink-0" aria-hidden="true"/>
+        </Link>:null;
+      })}
+    </div>:null}
   </div>;
 }
 function AmountComparison({row}:{row:Evidence}){
@@ -274,7 +283,7 @@ export default function Reconciliation(){
               <div className={panel+' space-y-3'}>
                 <SourceStatus row={selected}/>
                 <div><p className="text-xs text-muted-foreground">Monto de origen</p><p className="mt-1 text-2xl font-medium tabular-nums break-all">{fmt(selected.source_total,selected.currency)}</p></div>
-                <div><p className="mb-1 text-xs text-muted-foreground">Proyecto sugerido</p><Proposal row={selected}/></div>
+                <div><p className="mb-1 text-xs text-muted-foreground">Proyecto sugerido</p><Proposal row={selected} links/></div>
               </div>
               <AmountComparison row={selected}/>
               {selected.trace_status?<div className="rounded-md bg-muted/70 p-4"><p className="text-xs font-medium text-muted-foreground">Traza nativa</p><p className="mt-1 text-sm font-medium">{label(selected.trace_status)}</p>{selected.covered_items!=null?<p className="mt-1 text-xs text-muted-foreground">Ítems cubiertos: {selected.covered_items} de {selected.line_count??'sin total verificado'}</p>:null}</div>:null}

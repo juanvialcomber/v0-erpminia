@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRight, Plus, Search } from 'lucide-react';
+import { sharedProjectHref } from '@/lib/project-control/project-review-links.mjs';
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
 import { FormEvent, useRef, useState } from 'react';
 import useSWR from 'swr';
@@ -258,6 +259,11 @@ export default function IngenieriaProyectosPage() {
                 <h3 className="break-words text-sm font-medium leading-snug">{project.project_name}</h3>
                 <p className="mt-1 break-words text-xs text-muted-foreground">{project.requesting_area}{project.location ? ' · ' + project.location : ''}</p>
                 <p className="mt-1 text-xs text-muted-foreground">Borrador · actualizado {formatDate(project.updated_at)}</p>
+                {sharedProjectHref('engineering',project.id)?<a href={sharedProjectHref('engineering',project.id)??undefined}
+                  aria-label={'Ver en cartera: '+project.project_name}
+                  className="mt-1 inline-flex min-h-10 items-center gap-1 rounded-md px-1 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary">
+                  Ver en cartera <ArrowRight aria-hidden="true" className="size-3.5"/>
+                </a>:null}
               </div>
               <div className="min-w-0 space-y-2">
                 <div className="space-y-1" role="group" aria-label="Último avance físico">

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { projectEvidenceHref, sharedProjectId, visibleProjectRows } from '@/lib/project-control/project-review-links.mjs';
 import { Button } from '@/components/ui/button';
 import { DanielReconciliationPanel } from '@/components/project-control/daniel-reconciliation-panel';
 
@@ -13,6 +14,15 @@ const descriptions = { engineering:'Revisa la cartera y el avance físico.', leg
 
 export function SharedProjectPortfolio(){
  const [open,setOpen]=useState(false);
+ const [focusProject,setFocusProject]=useState<string|null>(null);
+ useEffect(()=>{
+   const params=new URLSearchParams(window.location.search);
+   const id=sharedProjectId(params.get('project'));
+   if(params.getAll('project').length===1&&id){
+     setFocusProject(id);
+     setOpen(true);
+   }
+ },[]);
  const [year,setYear]=useState(2027);
  const [retry,setRetry]=useState(0);
  const [result,setResult]=useState<{year:number;retry:number;data?:Portfolio;error?:number}|null>(null);
@@ -32,32 +42,50 @@ export function SharedProjectPortfolio(){
  },[open,year,retry]);
  const current=result?.year===year&&result.retry===retry?result:null;
  const data=current?.data;
+ const visibleProjects=visibleProjectRows(data?.projects??[],focusProject);
+ function clearFocus(){
+   setFocusProject(null);
+   const url=new URL(window.location.href);
+   url.searchParams.delete('project');
+   window.history.replaceState(null,'',url);
+ }
  const closeHref=data?.area==='finance'?'/dashboard/finanzas/cierre-mensual':data?.area==='engineering'?'/dashboard/ingenieria/proyectos/cierre-mensual':data?.area==='legal'?'/dashboard/legal/cierre-mensual':null;
- return <section className="rounded-lg border bg-card" aria-label="Cartera compartida de proyectos">
-   <details onToggle={event=>{if(event.target!==event.currentTarget)return;setOpen(event.currentTarget.open);setResult(null);}}>
+ return <section id="cartera-compartida" className="scroll-mt-20 rounded-xl bg-card" aria-label="Cartera compartida de proyectos">
+   <details open={open} onToggle={event=>{if(event.target!==event.currentTarget||event.currentTarget.open===open)return;setOpen(event.currentTarget.open);setResult(null);}}>
      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Control de proyectos y presupuesto<span className="mt-1 block text-xs font-normal text-muted-foreground">Cartera compartida entre Ingeniería, Legal y Finanzas</span></summary>
      {closeHref&&<div className="px-4 pt-2"><Link className="inline-flex rounded-md bg-muted px-3 py-2 text-sm hover:bg-muted/70" href={closeHref}>Cierre mensual por proyecto</Link></div>}
-     {open?<div className="space-y-4 border-t p-4">
+     {open?<div className="space-y-4 p-4">
+       {focusProject?<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/65 p-3">
+         <p role="status" className="text-sm font-medium">Vista de un proyecto</p>
+         <Button type="button" variant="ghost" size="sm" onClick={clearFocus}>Ver toda la cartera</Button>
+       </div>:null}
        <div className="flex flex-wrap items-center justify-between gap-3">
          <label className="flex items-center gap-2 text-sm">Año presupuestario<select className="min-h-10 rounded-md border bg-background px-3" value={year} onChange={event=>setYear(Number(event.target.value))}>{Array.from({length:5},(_,i)=>2027+i).map(y=><option key={y} value={y}>{y}</option>)}</select></label>
          <Button variant="outline" size="sm" onClick={()=>setRetry(n=>n+1)}>Actualizar</Button>
        </div>
        {!current?<p role="status" className="text-sm text-muted-foreground">Consultando cartera…</p>:current.error?<p role="status" className="text-sm text-muted-foreground">{current.error===401||current.error===403?'No tienes acceso a esta cartera.':'No se pudo consultar la cartera. Usa Actualizar para reintentar.'}</p>:data?<>
          <p className="text-sm text-muted-foreground">{descriptions[data.area]}</p>
-         <div className="grid grid-cols-2 gap-3 border-y py-3">
+         <div aria-label="Resumen de toda la cartera" className="grid grid-cols-2 gap-3 rounded-lg bg-muted/45 p-3">
            <div><p className="text-xs text-muted-foreground">Proyectos registrados</p><p className="text-xl font-semibold tabular-nums">{data.project_total}</p></div>
-           <div><p className="text-xs text-muted-foreground">Presupuesto vigente</p><p className="text-sm font-semibold">{data.budget_version===null?'Pendiente de aprobación':'Versión '+data.budget_version}</p></div>
+           <div><p className="text-xs text-muted-foreground">Presupuesto de la cartera</p><p className="text-sm font-semibold">{data.budget_version===null?'Pendiente de aprobación':'Versión '+data.budget_version}</p></div>
          </div>
          {!data.accounting_connected||!data.commitments_connected?<p className="text-xs text-muted-foreground">Ejecución contable y compromisos aún no conciliados. Las asignaciones no representan gasto ni saldo disponible para gastar.</p>:null}
-         {data.projects.length===0?<p className="text-sm text-muted-foreground">Ingeniería aún no ha registrado proyectos en esta cartera.</p>:<div className="divide-y rounded-md border">{data.projects.map(p=><article key={p.id} className="grid gap-3 p-3 md:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
+         {visibleProjects.length===0?<p className="text-sm text-muted-foreground">{focusProject?'El proyecto del enlace no está disponible en esta cartera. No se muestran datos de otro proyecto.':'Ingeniería aún no ha registrado proyectos en esta cartera.'}</p>:<div className="space-y-1 rounded-lg bg-muted/40 p-1">{visibleProjects.map(p=><article key={p.id} className="grid gap-3 rounded-md bg-background/60 p-3 md:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))]">
            <div><h3 className="break-words text-sm font-medium">{p.project_name}</h3><p className="text-xs text-muted-foreground">{p.requesting_area} · {p.status==='draft'?'Borrador':'En revisión'}</p></div>
            <div><p className="text-xs text-muted-foreground">Asignación CLP</p><p className="break-words text-sm font-medium tabular-nums">{pesos(p.allocated_clp)}</p></div>
            <div><p className="text-xs text-muted-foreground">Avance físico</p><p className="text-sm">{p.physical_progress_pct===null?'Sin registro':p.physical_progress_pct+'%'}</p></div>
            <div><p className="text-xs text-muted-foreground">Contratos vinculados</p><p className="text-sm">{p.contract_count}</p></div>
+           {data.area==='finance'?<div className="flex flex-wrap items-center gap-2 md:col-span-4">
+             {([{kind:'invoice',label:'Revisar facturas sugeridas'},{kind:'order',label:'Revisar OC sugeridas'}]).map(({kind,label})=>{
+               const href=projectEvidenceHref(kind,p.id);
+               return href?<Link key={kind} href={href} className="inline-flex min-h-10 items-center rounded-md bg-muted px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary">{label}</Link>:null;
+             })}
+             <p className="w-full text-xs text-muted-foreground">Abre el mes actual. Son propuestas de origen, no imputaciones confirmadas.</p>
+           </div>:null}
          </article>)}</div>}
-         {data.area==='finance'||data.area==='engineering'?<DanielReconciliationPanel key={year} year={year} area={data.area}/>:null}
-         {data.project_total>data.projects.length?<p className="text-xs text-muted-foreground">Mostrando {data.projects.length} de {data.project_total} proyectos.</p>:null}
-         {data.budget_version!==null?<details className="rounded-md border"><summary className="cursor-pointer px-3 py-3 text-sm font-medium">Distribución por centro de costo</summary><div className="divide-y border-t">{data.centers.length?data.centers.map(c=><div key={c.id} className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4"><p className="break-words text-sm font-medium">{c.name}</p><div><p className="text-xs text-muted-foreground">Presupuesto</p><p className="break-words text-sm">{pesos(c.budget_clp)}</p></div><div><p className="text-xs text-muted-foreground">Asignado</p><p className="break-words text-sm">{pesos(c.allocated_clp)}</p></div><div><p className="text-xs text-muted-foreground">Sin asignar</p><p className="break-words text-sm">{pesos(c.unallocated_clp)}</p></div></div>):<p className="p-3 text-sm text-muted-foreground">No hay centros de costo en la versión aprobada.</p>}</div></details>:null}
+         {!focusProject&&(data.area==='finance'||data.area==='engineering')?<DanielReconciliationPanel key={year} year={year} area={data.area}/>:null}
+         {!focusProject&&data.project_total>data.projects.length?<p className="text-xs text-muted-foreground">Mostrando {data.projects.length} de {data.project_total} proyectos.</p>:null}
+         {!focusProject&&data.budget_version!==null?<details className="rounded-md border"><summary className="cursor-pointer px-3 py-3 text-sm font-medium">Distribución por centro de costo</summary><div className="divide-y border-t">{data.centers.length?data.centers.map(c=><div key={c.id} className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4"><p className="break-words text-sm font-medium">{c.name}</p><div><p className="text-xs text-muted-foreground">Presupuesto</p><p className="break-words text-sm">{pesos(c.budget_clp)}</p></div><div><p className="text-xs text-muted-foreground">Asignado</p><p className="break-words text-sm">{pesos(c.allocated_clp)}</p></div><div><p className="text-xs text-muted-foreground">Sin asignar</p><p className="break-words text-sm">{pesos(c.unallocated_clp)}</p></div></div>):<p className="p-3 text-sm text-muted-foreground">No hay centros de costo en la versión aprobada.</p>}</div></details>:null}
        </>:null}
      </div>:null}
    </details>
