@@ -211,6 +211,10 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
           description={workOrder.description}
           status={workOrder.status}
           assignedPersonId={workOrder.assigned_person_id}
+          hasCanonicalAsset={Boolean(workOrder.canonical_asset_id)}
+          meterUnit={workOrder.meter_unit}
+          meterEntry={workOrder.meter_reading}
+          meterExit={workOrder.meter_exit_reading}
           canEdit={canEdit}
           onWorkOrderChange={mutate}
         />

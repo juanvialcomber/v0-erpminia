@@ -12,6 +12,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { StatePanel } from '@/components/ui/state-panel';
 import { formatWorkOrderNumber } from '@/lib/maintenance/work-order-display';
 import { createClient as createSupabaseClient } from '@/lib/supabase/client';
+import { TerrainWorkOrderMeter } from '@/components/maintenance/terrain-work-order-meter';
+import { StaleTimerRecovery } from '@/components/maintenance/stale-timer-recovery';
+import { isStaleWorkOrderTimer } from '@/lib/maintenance/work-order-terrain-input.mjs';
 
 type EvidenceResponse = {
   evidence?: Array<{
@@ -44,7 +47,7 @@ type AssignedWorkAction = {
   isRunning: boolean;
   timerStartedAt?: string | null;
 };
-type AssignedWorkResponse = { actions?: AssignedWorkAction[] };
+type AssignedWorkResponse = { identityLinked?: boolean; actions?: AssignedWorkAction[] };
 
 const assignedWorkFetcher = async (url: string): Promise<AssignedWorkResponse> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
@@ -93,6 +96,10 @@ export function MobileWorkOrderFlow({
   description,
   status,
   assignedPersonId,
+  hasCanonicalAsset,
+  meterUnit,
+  meterEntry,
+  meterExit,
   canEdit,
   onWorkOrderChange,
 }: {
@@ -103,6 +110,10 @@ export function MobileWorkOrderFlow({
   description?: string | null;
   status?: string | null;
   assignedPersonId?: string | null;
+  hasCanonicalAsset: boolean;
+  meterUnit?: string | null;
+  meterEntry?: number | string | null;
+  meterExit?: number | string | null;
   canEdit: boolean;
   onWorkOrderChange: () => Promise<unknown> | void;
 }) {
@@ -116,9 +127,16 @@ export function MobileWorkOrderFlow({
   const assignedActions = assignedWork?.actions || [];
   const runningElsewhere = assignedActions.find((order) => order.isRunning && order.id !== workOrderId) || null;
   const runningElsewhereAgeSeconds = runningElsewhere?.timerStartedAt
-    ? Math.max(0, Math.floor((Date.now() - new Date(runningElsewhere.timerStartedAt).getTime()) / 1000))
+    ? Math.max(0, Math.floor((Date.now() - Date.parse(runningElsewhere.timerStartedAt)) / 1000))
     : null;
-  const runningElsewherePossiblyStale = runningElsewhereAgeSeconds !== null && runningElsewhereAgeSeconds >= 12 * 60 * 60;
+  const runningElsewherePossiblyStale = isStaleWorkOrderTimer(runningElsewhere?.timerStartedAt);
+  const assignmentReady = assignedWork?.identityLinked === true && !assignedWorkError;
+  const meterPanel = canEdit && hasCanonicalAssignee && hasCanonicalAsset
+    && !['completed', 'closed', 'cancelled', 'canceled'].includes(status || '')
+    && (!meterUnit || meterUnit === 'hours')
+    ? <TerrainWorkOrderMeter key={workOrderId} workOrderId={workOrderId}
+        initialEntry={meterEntry} initialExit={meterExit} onSaved={onWorkOrderChange} />
+    : null;
   const isThisCritical = assignedActions.some((order) => order.id === workOrderId && order.isCritical);
   const higherPriority = !isThisCritical
     ? assignedActions.find((order) => order.isCritical && order.id !== workOrderId) || null
@@ -175,6 +193,10 @@ export function MobileWorkOrderFlow({
     ? Math.max(0, Math.floor((nowMs - new Date(timerStartTime).getTime()) / 1000))
     : 0;
   const displaySeconds = baseSeconds + runningSeconds;
+  const currentTimerStale = timerStatus === 'running' && isStaleWorkOrderTimer(timerStartTime, nowMs);
+  async function refreshAfterRecovery() {
+    await Promise.all([refreshAssignedWork(), onWorkOrderChange(), mutate()]);
+  }
 
   async function request(url: string, options: RequestInit) {
     const response = await fetch(url, { credentials: 'include', ...options });
@@ -253,7 +275,7 @@ export function MobileWorkOrderFlow({
 
   async function startWork() {
     if (!hasCanonicalAssignee) return;
-    if (!assignedWork || assignedWorkError) {
+    if (!assignmentReady) {
       setMessage('No se pudo verificar tu asignación. Actualiza la página antes de iniciar.');
       return;
     }
@@ -285,7 +307,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function timerAction(action: 'play' | 'pause' | 'resume', notes?: string) {
-    if ((action === 'play' || action === 'resume') && (!assignedWork || assignedWorkError || runningElsewhere)) {
+    if ((action === 'play' || action === 'resume') && (!assignmentReady || runningElsewhere)) {
       setMessage(runningElsewhere ? 'Primero registra la pausa de ' + runningElsewhere.title + '.' : 'No se pudo verificar tu trabajo asignado.');
       return;
     }
@@ -324,7 +346,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function pauseOtherBeforeSwitch() {
-    if (!runningElsewhere) return;
+    if (!runningElsewhere || runningElsewherePossiblyStale) return;
     const comment = switchComment.trim();
     if (comment.length < 5) {
       setMessage('Describe por qué interrumpes la otra OT (mínimo 5 caracteres).');
@@ -373,10 +395,11 @@ export function MobileWorkOrderFlow({
   if (status === 'completed') return <StatePanel tone="neutral" title="Trabajo terminado" description="La OT ya fue cerrada y permanece disponible como trazabilidad." />;
   if (!hasCanonicalAssignee) return <StatePanel tone="warning" title="Falta asignar responsable" description="Esta OT aún no está vinculada a una persona operativa. Pide a tu jefatura o planificación que asigne el responsable antes de iniciar." />;
   if (isLoading) return <StatePanel tone="loading" title="Cargando trabajo" />;
-  if (error) return <StatePanel tone="error" title="No se pudo cargar el trabajo" description={error.message} />;
+  if (error) return <>{meterPanel}<StatePanel tone="error" title="No se pudo cargar el cronómetro" description={error.message} /></>;
 
   return (
     <section className="mx-auto w-full max-w-xl space-y-4" aria-label="Ejecución en terreno">
+      {meterPanel}
       {higherPriority ? (
         <div role="alert" className="space-y-3 rounded-lg border border-destructive/40 bg-destructive/5 p-4">
           <div className="flex items-start gap-3">
@@ -396,24 +419,25 @@ export function MobileWorkOrderFlow({
       {runningElsewhere ? (
         <div className="space-y-3 rounded-lg border p-4" aria-label="Cambio de orden de trabajo">
           <p className="font-semibold">Primero pausa la OT actual</p>
-          <p className="text-sm text-muted-foreground">
-            {runningElsewhere.title} sigue registrando tiempo. Para pasar a esta OT, deja un comentario: MOTIL pausará la anterior y arrancará esta orden.
-          </p>
-          {runningElsewherePossiblyStale ? (
-            <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-              Este cronómetro lleva más de 12 horas activo. Puede haber quedado abierto de una sesión anterior. Confirma el estado real antes de cambiar de OT; MOTIL no corregirá horas automáticamente.
+          {runningElsewherePossiblyStale && runningElsewhere.timerStartedAt ? <>
+            <p className="text-sm text-muted-foreground">{runningElsewhere.title} lleva más de 12 horas activo{runningElsewhereAgeSeconds === null ? '' : ` (${duration(runningElsewhereAgeSeconds)})`}. MOTIL no corregirá horas automáticamente. Regulariza la pausa anterior antes de iniciar esta OT.</p>
+            <StaleTimerRecovery key={runningElsewhere.id} orderId={runningElsewhere.id}
+              timerStartedAt={runningElsewhere.timerStartedAt} onRecovered={refreshAfterRecovery} />
+          </> : <>
+            <p className="text-sm text-muted-foreground">
+              {runningElsewhere.title} sigue registrando tiempo. Para pasar a esta OT, deja un comentario: MOTIL pausará la anterior y arrancará esta orden.
+            </p>
+            <div className="space-y-2">
+              <label htmlFor="ot-switch-comment" className="text-sm font-medium">Comentario obligatorio de la pausa</label>
+              <textarea id="ot-switch-comment" value={switchComment} onChange={(event) => setSwitchComment(event.target.value)}
+                minLength={5} maxLength={500} required rows={3} placeholder="Explica el cambio de prioridad y el estado del trabajo que dejas pendiente"
+                className="flex min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" />
             </div>
-          ) : null}
-          <div className="space-y-2">
-            <label htmlFor="ot-switch-comment" className="text-sm font-medium">Comentario obligatorio de la pausa</label>
-            <textarea id="ot-switch-comment" value={switchComment} onChange={(event) => setSwitchComment(event.target.value)}
-              minLength={5} maxLength={500} required rows={3} placeholder="Explica el cambio de prioridad y el estado del trabajo que dejas pendiente"
-              className="flex min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" />
-          </div>
-          <Button className="h-12 w-full" disabled={switchBusy || switchComment.trim().length < 5 || Boolean(assignedWorkError)}
-            onClick={() => void pauseOtherBeforeSwitch()}>
-            <CirclePause className="mr-2 h-4 w-4" />{switchBusy ? 'Cambiando de OT...' : 'Pausar OT actual e iniciar esta'}
-          </Button>
+            <Button className="h-12 w-full" disabled={switchBusy || switchComment.trim().length < 5 || Boolean(assignedWorkError)}
+              onClick={() => void pauseOtherBeforeSwitch()}>
+              <CirclePause className="mr-2 h-4 w-4" />{switchBusy ? 'Cambiando de OT...' : 'Pausar OT actual e iniciar esta'}
+            </Button>
+          </>}
           <Button variant="outline" asChild className="h-11 w-full">
             <Link href={runningElsewhere.href}>Volver a la OT en ejecución</Link>
           </Button>
@@ -497,8 +521,10 @@ export function MobileWorkOrderFlow({
             </div>
           </div>
 
-          {status !== 'in_progress' ? (
-            <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignedWork || Boolean(assignedWorkError) || Boolean(runningElsewhere)} onClick={() => void startWork()}>
+          {currentTimerStale && timerStartTime ? (
+            <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={timerStartTime} onRecovered={refreshAfterRecovery} />
+          ) : status !== 'in_progress' ? (
+            <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignmentReady || Boolean(runningElsewhere)} onClick={() => void startWork()}>
               <CirclePlay className="mr-2 h-5 w-5" />
               {busy ? 'Iniciando...' : 'Iniciar trabajo'}
             </Button>
@@ -507,7 +533,7 @@ export function MobileWorkOrderFlow({
               {baseSeconds > 0 ? (
                 <StatePanel tone="neutral" title="Tiempo detenido" description="El cronómetro ya fue finalizado. Continúa al cierre si el trabajo terminó, o reanúdalo si todavía falta trabajo en terreno." />
               ) : null}
-              <Button size="lg" variant="outline" className="h-12 w-full" disabled={busy || !assignedWork || Boolean(assignedWorkError) || Boolean(runningElsewhere)} onClick={() => void timerAction('play')}>
+              <Button size="lg" variant="outline" className="h-12 w-full" disabled={busy || !assignmentReady || Boolean(runningElsewhere)} onClick={() => void timerAction('play')}>
                 <CirclePlay className="mr-2 h-5 w-5" />
                 {busy ? 'Iniciando...' : 'Reanudar trabajo'}
               </Button>
@@ -557,14 +583,14 @@ export function MobileWorkOrderFlow({
                   <p className="mt-1 text-sm font-medium">{lastPauseReason}</p>
                 </div>
               ) : null}
-              <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignedWork || Boolean(assignedWorkError) || Boolean(runningElsewhere)} onClick={() => void timerAction('resume')}>
+              <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignmentReady || Boolean(runningElsewhere)} onClick={() => void timerAction('resume')}>
                 <CirclePlay className="mr-2 h-5 w-5" />
                 {busy ? 'Guardando...' : 'Reanudar trabajo'}
               </Button>
             </div>
           )}
 
-          {status === 'in_progress' ? (
+          {status === 'in_progress' && !currentTimerStale ? (
             <Button size="lg" variant={timerStatus === 'idle' && baseSeconds > 0 ? 'default' : 'outline'} className="h-14 w-full text-base" disabled={busy} onClick={() => void finishWork()}>
               <SquareStop className="mr-2 h-5 w-5" />
               {timerStatus === 'idle' && baseSeconds > 0 ? 'Continuar al cierre' : 'Terminar y cerrar OT'}

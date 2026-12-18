@@ -4,6 +4,7 @@ import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { getWorkOrderReleaseReadiness } from '@/lib/maintenance/work-order-release-readiness';
+import { isStaleWorkOrderTimer } from '@/lib/maintenance/work-order-terrain-input.mjs';
 import { resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -60,6 +61,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const elevated = accessLevel === 'ED' && context.role !== 'tecnico';
   if (!elevated && !sourceExecution.ok) return sourceExecution.response;
   if (!elevated && !targetExecution.ok) return targetExecution.response;
+
+  const { data: sourceTimer, error: sourceTimerError } = await context.supabase
+    .from('maintenance_work_orders').select('timer_status,timer_start_time')
+    .eq('organization_id', context.organizationId).eq('id', fromWorkOrderId).maybeSingle();
+  if (sourceTimerError) return NextResponse.json({ ok: false, error: 'No se pudo verificar el cronómetro de origen.' }, { status: 500 });
+  if (sourceTimer?.timer_status === 'running' && isStaleWorkOrderTimer(sourceTimer.timer_start_time)) {
+    return NextResponse.json({ ok: false, error: 'Confirma primero la fecha y hora real de pausa de la OT anterior.' }, { status: 409 });
+  }
 
   const readiness = await getWorkOrderReleaseReadiness(
     context.supabase,
