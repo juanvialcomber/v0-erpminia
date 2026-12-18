@@ -7,7 +7,7 @@ import {Button} from '@/components/ui/button';
 import {sourceLineDifference} from '@/lib/project-control/reconciliation-presentation.mjs';
 import {findReconciliationFolio,FOLIO_MAX_PAGES,RECONCILIATION_PAGE_SIZE} from '@/lib/project-control/reconciliation-folio-lookup.mjs';
 
-import {isLaudusOrderId} from '@/lib/finance/laudus-order-trace.mjs';
+import {financeLaudusCaseHref} from '@/lib/finance/laudus-case-navigation.mjs';
 import {readReconciliationScope,reconciliationScopeSearch} from '@/lib/project-control/reconciliation-view-scope.mjs';
 
 const sources=[['accounting','Asientos contables'],['invoice','Facturas'],['order','Órdenes de compra'],['asset_cost','Costos de activos']] as const;
@@ -58,7 +58,7 @@ function AmountComparison({row}:{row:Evidence}){
     <p className="text-xs leading-5 text-muted-foreground">Comparación del documento, no un ajuste contable.</p>
   </section>;
 }
-function Details({row,kind}:{row:Evidence;kind:Kind}){
+function Details({row,kind,caseHref}:{row:Evidence;kind:Kind;caseHref:string|null}){
   const comparisonAvailable=sourceLineDifference(row.nominal_lines,row.source_net)!==null;
   const amountFallback:[string,string|null][]=comparisonAvailable?[]:[['Neto documental',row.source_net==null?null:fmt(row.source_net,row.currency)],['Neto de partidas',row.nominal_lines==null?null:fmt(row.nominal_lines,row.currency)]];
   const items:[string,string|undefined|null][]=[
@@ -73,8 +73,8 @@ function Details({row,kind}:{row:Evidence;kind:Kind}){
     ['Activo',row.asset_code],['Referencia de origen',row.source_reference],['Huella fuente',row.source_payload_hash],
   ];
   return <div className="space-y-3">
-    {(kind==='invoice'||kind==='order')&&isLaudusOrderId(row.external_id)&&row.status!=='duplicate_identity'&&row.status!=='identity_missing'?
-      <Link href={'/dashboard/finanzas/compras?'+(kind==='invoice'?'facturaId':'laudusId')+'='+encodeURIComponent(row.external_id)+'#consulta-laudus'}
+    {caseHref&&row.status!=='duplicate_identity'&&row.status!=='identity_missing'?
+      <Link href={caseHref}
         className="inline-flex min-h-11 items-center gap-2 rounded-md bg-muted px-3 text-sm font-medium outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-primary">
         {kind==='invoice'?'Ver órdenes vinculadas en Compras':'Abrir ficha de esta OC'} <ArrowRight aria-hidden="true" className="size-4"/>
       </Link>:null}
@@ -287,7 +287,7 @@ export default function Reconciliation(){
                 <Button type="submit" disabled={busy||!reference.trim()} className="w-full">{busy?'Guardando…':'Registrar revisión'}</Button>
                 <p className="text-xs text-muted-foreground">Registra evidencia, sin autorizar imputaciones ni modificar las fuentes.</p>
               </form>:<p className="rounded-md bg-muted/50 p-3 text-sm text-muted-foreground">Solo lectura · no tienes permiso de registrar revisiones.</p>}
-              <details className="space-y-3 rounded-md bg-muted/45 p-4" open><summary className="cursor-pointer text-sm font-medium">Trazabilidad y respaldo</summary><div className="mt-3"><Details row={selected} kind={kind}/></div></details>
+              <details className="space-y-3 rounded-md bg-muted/45 p-4" open><summary className="cursor-pointer text-sm font-medium">Trazabilidad y respaldo</summary><div className="mt-3"><Details row={selected} kind={kind} caseHref={financeLaudusCaseHref(kind,selected.external_id,reconciliationScopeSearch('',{period:month,source:kind,project,filter}))}/></div></details>
             </div>
           </>}
         </SheetContent>
