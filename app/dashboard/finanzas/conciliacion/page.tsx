@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { LaudusCurrencyReview } from '@/components/finance/laudus-currency-review';
 import useSWR, { useSWRConfig } from 'swr';
 import { LaudusFinanceReconciliationQueue } from '@/components/integrations/laudus-finance-reconciliation-queue';
@@ -79,7 +79,7 @@ export default function InvoiceReconciliationPage() {
       <p className="text-sm text-muted-foreground">Compara folio, RUT, moneda, montos y pagos registrados. Una coincidencia no autoriza un pago ni confirma el tipo de documento.</p>
       <Link href="/dashboard/finanzas/pagos" className="text-sm underline">Volver a pagos</Link>
     </div>
-    <LaudusCurrencyReview />
+    <Suspense fallback={<p className="text-sm">Cargando bandeja de moneda…</p>}><LaudusCurrencyReview /></Suspense>
     <section className="rounded-lg border p-4 space-y-3">
       <h2 className="font-medium">Estado de la comparación</h2>
       <p className="text-xs text-muted-foreground">Los registros sin contraparte son información de cobertura, no tareas de pago. No se suman monedas distintas.</p>

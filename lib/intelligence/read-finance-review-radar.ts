@@ -3,7 +3,7 @@ import 'server-only';
 import type {OrganizationSuccessContext} from '@/lib/api/organization-context';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
 import {currencyCandidate,LAUDUS_CURRENCY_FIELDS,readCurrencyConfirmations,type CurrencyRow} from '@/lib/finance/laudus-currency-review';
-import {FINANCE_CURRENCY_REVIEW_HREF,buildFinanceReviewRadar,financeRadarHref,renderFinanceReviewRadar,verifyFinanceRadarLink,type FinanceRadar} from './finance-review-radar.mjs';
+import {FINANCE_CURRENCY_REVIEW_HREF,buildFinanceReviewRadar,financeCurrencyCaseHref,financeRadarHref,renderFinanceReviewRadar,verifyFinanceRadarLink,type FinanceRadar} from './finance-review-radar.mjs';
 
 const MAX_ROWS=3000;
 const PAGE=500;
@@ -54,9 +54,10 @@ export async function readFinanceReviewRadar(context:OrganizationSuccessContext)
   }catch{
     // Never convert incomplete source coverage into observed exposure.
   }
-  const refs=radar.state==='available'?[...radar.currencyCases,...radar.review].map(row=>verifyFinanceRadarLink({
-    source:'motil_finance_radar_invoice',href:financeRadarHref(row.id),
-  })).filter((ref):ref is NonNullable<typeof ref>=>ref!==null):[];
+  const refs=radar.state==='available'?[
+    ...radar.currencyCases.map(row=>verifyFinanceRadarLink({source:'motil_finance_currency_case',href:financeCurrencyCaseHref(row.id)})),
+    ...radar.review.map(row=>verifyFinanceRadarLink({source:'motil_finance_radar_invoice',href:financeRadarHref(row.id)})),
+  ].filter((ref):ref is NonNullable<typeof ref>=>ref!==null):[];
   const queue=radar.state==='available'&&(radar.unknownCurrencyCount||radar.confirmedClpCount)
     ?verifyFinanceRadarLink({source:'motil_finance_currency_queue',href:FINANCE_CURRENCY_REVIEW_HREF}):null;
   if(queue)refs.unshift(queue);

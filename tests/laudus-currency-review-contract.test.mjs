@@ -34,3 +34,15 @@ test('currency confirmation appends an isolated record and never edits invoices,
   assert.match(radar,/currencyCandidate\(row\)[\s\S]+?!confirmations\.has\(candidate\.key\)/);
   assert.match(radar,/radar=\{\.\.\.baseline,confirmationsUnavailable:true\}/);
 });
+
+test('the lookup selects one authorized Laudus ID and refuses duplicates or another ID',()=>{
+  const get=route.split('export async function GET')[1].split('export async function POST')[0];
+  assert.match(get,/searchParams\.getAll\('invoiceId'\)/);
+  assert.match(get,/ids\.length>1/);
+  assert.match(get,/\.eq\('organization_id',ctx\.organizationId\)/);
+  assert.match(get,/exactId\?base\.eq\('purchase_invoice_external_id',exactId\)\.range\(0,1\)/);
+  assert.match(get,/source\.count>1\|\|rows\.some\(row=>row\.purchase_invoice_external_id!==exactId\)/);
+  assert.match(get,/!isNonOperationalCurrencyRow\(row\)/);
+  assert.match(get,/sourceCurrency:isInvoiceCurrency\(row\.currency\)/);
+  assert.doesNotMatch(get,/\.ilike\('doc_number'|\.(insert|update|delete|upsert)\(/);
+});
