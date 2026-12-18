@@ -6,11 +6,12 @@ import { financeConciliationReturnHref, focusLaudusInvoice } from '@/lib/finance
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { LaudusInvoicePayments } from '@/components/finance/laudus-invoice-payments';
-import { LaudusInvoiceLines } from '@/components/finance/laudus-invoice-lines';
+import { LaudusInvoiceLines, useLaudusInvoiceLines } from '@/components/finance/laudus-invoice-lines';
 import { PurchaseEvidenceRequest } from '@/components/finance/purchase-evidence-request';
 import { OrderReceiptEvidence } from '@/components/procurement/order-receipt-evidence';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { isReviewedServiceFocus, REVIEWED_SERVICE_KEYS } from '@/lib/finance/laudus-service-evidence.mjs';
 import { isLaudusOrderId, type LaudusTraceInvoice } from '@/lib/finance/laudus-order-trace.mjs';
 
 type Result = {
@@ -44,13 +45,19 @@ const statusLabels: Record<string, string> = {
   credit_adjustment: 'Ajuste de crédito en Laudus',
 };
 
-function InvoiceCard({invoice,order,selected=false}:{invoice:LaudusTraceInvoice;order:Result['order'];selected?:boolean}) {
+function InvoiceCard({invoice,order,selected=false,serviceEvidence=false}:{
+  invoice:LaudusTraceInvoice;order:Result['order'];selected?:boolean;serviceEvidence?:boolean;
+}) {
   return <article className={`space-y-2 rounded-lg p-3 text-sm ${selected?'bg-primary/12':'bg-muted/40'}`}>
             {selected?<p className="text-xs font-semibold">Factura consultada</p>:null}
             <div className="flex flex-wrap justify-between gap-1">
               <h4 className="font-medium">{invoice.number ? 'Factura ' + invoice.number : 'Factura sin folio verificado'} · ID Laudus {invoice.id}</h4>
               <span>{(invoice.paymentStatus && statusLabels[invoice.paymentStatus]) || 'Pago sin estado verificado'}</span>
             </div>
+            {serviceEvidence && <div className="rounded-lg bg-card p-3">
+              <p className="font-semibold">Conformidad del servicio por verificar</p>
+              <p className="mt-1 text-xs text-muted-foreground">Pide al área solicitante el acta o el avance visado para el período y las partidas facturadas. Una recepción de Bodega no reemplaza ese respaldo.</p>
+            </div>}
             <dl className="grid gap-2 sm:grid-cols-3">
               {[['Total factura',invoice.total],['Aplicado en Laudus',invoice.paid],['Saldo según Laudus',invoice.outstanding]].map(([label, raw]) => <div key={label}>
                 <dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{formatMoney(raw, invoice.currency)}</dd>
@@ -61,9 +68,18 @@ function InvoiceCard({invoice,order,selected=false}:{invoice:LaudusTraceInvoice;
             {(invoice.otherOrders > 0 || invoice.partialOrigin) && <p className="text-xs font-medium">La factura tiene otros orígenes o trazas sin resolver. No atribuyas el total a esta OC.</p>}
             <LaudusInvoiceLines invoiceId={invoice.id}/>
             <LaudusInvoicePayments invoiceId={invoice.id}/>
-            <PurchaseEvidenceRequest orderId={order.id} orderNumber={order.number}
+            <PurchaseEvidenceRequest recommendation={serviceEvidence?'service':undefined} orderId={order.id} orderNumber={order.number}
               invoiceId={invoice.id} invoiceNumber={invoice.number} supplier={order.supplier}/>
           </article>;
+}
+
+function OptionalOrderReceipt({canonicalId}:{canonicalId:string|null}) {
+  const [opened,setOpened]=useState(false);
+  return <details className="rounded-lg bg-muted/35 p-3" onToggle={event=>setOpened(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-medium">Consultar recepción de la OC, si corresponde</summary>
+    <p className="my-2 text-xs text-muted-foreground">La recepción de la OC queda aparte y no acredita conformidad de servicios ni respaldo de cada factura.</p>
+    {opened&&<OrderReceiptEvidence orderId={canonicalId} showPurchaseLink/>}
+  </details>;
 }
 
 export function LaudusOrderTrace() {
@@ -92,6 +108,12 @@ export function LaudusOrderTrace() {
     read<Result>, { shouldRetryOnError: false, revalidateOnFocus: false },
   );
   const invoiceView=focusLaudusInvoice(data?.invoices??[],invoiceId);
+  const serviceCandidate=data?.order.id===orderId && orderId===REVIEWED_SERVICE_KEYS.orderId
+    && invoiceView.selected?.id===REVIEWED_SERVICE_KEYS.invoiceId;
+  const sourceLines=useLaudusInvoiceLines(serviceCandidate?REVIEWED_SERVICE_KEYS.invoiceId:null);
+  const serviceEvidence=serviceCandidate && !sourceLines.error &&
+    sourceLines.data?.invoiceId===invoiceView.selected?.id &&
+    isReviewedServiceFocus(sourceLines.data?.serviceEvidence,invoiceView.selected,orderId);
   return <section id="consulta-laudus" className="scroll-mt-20 space-y-3 rounded-xl bg-card p-4" aria-label="Consulta de una OC Laudus">
     <header>
       {returnHref?<Link className="mb-2 inline-flex min-h-10 items-center gap-2 rounded-md bg-muted/70 px-3 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary" href={returnHref}>
@@ -129,11 +151,10 @@ export function LaudusOrderTrace() {
           <p>{data.order.total === null ? 'Laudus no informa el total de la OC.' : 'Total de la OC: ' + formatMoney(data.order.total, data.order.currency)}</p>
           <p>{data.order.canonicalId ? 'La fuente registra una referencia de OC canónica; no acredita recepción física.' : 'Sin vínculo canónico de OC registrado en Laudus.'}</p>
         </div>
-        <OrderReceiptEvidence orderId={data.order.canonicalId} showPurchaseLink/>
         {data.invoices.length ? <div className="space-y-2">
           <h3 className="text-sm font-semibold">Facturas con vínculo exacto a esta OC</h3>
           {invoiceView.state==='all'?invoiceView.others.map(invoice=><InvoiceCard key={invoice.id} invoice={invoice} order={data.order}/>):<>
-            {invoiceView.selected?<InvoiceCard key={invoiceId} selected invoice={invoiceView.selected} order={data.order}/>:
+            {invoiceView.selected?<InvoiceCard key={invoiceId} selected invoice={invoiceView.selected} order={data.order} serviceEvidence={serviceEvidence}/>:
               <p className="rounded-lg bg-muted/50 p-3 text-sm" role="status">
                 {invoiceView.state==='ambiguous'?'La factura solicitada aparece más de una vez. No se muestran sus importes.':'La factura solicitada no aparece entre los vínculos de esta OC. Las demás facturas no la sustituyen.'}
               </p>}
@@ -143,6 +164,8 @@ export function LaudusOrderTrace() {
             </details>:null}
           </>}
         </div> : <p className="text-sm text-muted-foreground">{invoiceId?'No se pudo verificar la factura solicitada entre los vínculos de esta OC.':'No hay facturas con vínculo exacto en la evidencia sincronizada. Esto no demuestra que no existan facturas.'}</p>}
+        {!invoiceId?<OrderReceiptEvidence orderId={data.order.canonicalId} showPurchaseLink/>:
+          invoiceView.selected && !serviceEvidence?<OptionalOrderReceipt key={orderId+':'+invoiceId} canonicalId={data.order.canonicalId}/>:null}
       </div> : null}
   </section>;
 }
