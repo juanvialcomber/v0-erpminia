@@ -197,6 +197,7 @@ export default function IngenieriaProyectosPage() {
             <PageHeaderDescription>Revisa el último avance físico registrado y encuentra los antecedentes que faltan en cada ficha.</PageHeaderDescription>
           </PageHeaderContent>
         </PageHeader>
+      <Link href="/dashboard/traspasos/conformidad" className="text-sm font-medium text-primary underline underline-offset-4">Registrar conformidad de servicios</Link>
         <div className="flex flex-wrap gap-2">
           <Button asChild size="lg" variant="ghost" className="h-11 bg-muted/70">
             <Link href="/dashboard/ingenieria/proyectos/cierre-mensual">Revisión mensual <ArrowRight aria-hidden="true"/></Link>

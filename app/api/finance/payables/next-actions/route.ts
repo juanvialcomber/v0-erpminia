@@ -28,8 +28,13 @@ export async function GET(request:NextRequest) {
 
   try {
     const db=context.supabase;
-    const orderIds=await scopedOrderIds(db,org);
-    const invoices=(await Promise.all(batches(orderIds).map(async ids=>verified<NativeInvoice>(
+    const [orderIds,pilot]=await Promise.all([
+      scopedOrderIds(db,org),
+      db.from('motil_service_pilot_v1').select('order_id').eq('organization_id',org).maybeSingle(),
+    ]);
+    if(pilot.error&&!['42P01','PGRST205'].includes(pilot.error.code))throw pilot.error;
+    const materialOrderIds=orderIds.filter(id=>id!==pilot.data?.order_id);
+    const invoices=(await Promise.all(batches(materialOrderIds).map(async ids=>verified<NativeInvoice>(
       await db.from('procurement_supplier_invoices').select('id,order_id,invoice_number,status,replaces_invoice_id',{count:'exact'})
         .eq('organization_id',org).in('order_id',ids).order('id').limit(rowLimit+1)
     )))).flat();

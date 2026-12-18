@@ -1,5 +1,6 @@
 'use client';
 
+import {ServiceConformitySignal} from '@/components/procurement/service-conformity-workspace';
 import { CanonicalWorkbookReview } from '@/components/project-control/canonical-workbook-review';
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
 import Link from 'next/link';
@@ -60,6 +61,7 @@ export default function LegalPage() {
           <Link href="/dashboard/legal/inbox">Ver todos los pendientes <ArrowRight aria-hidden="true" className="ml-1 h-4 w-4" /></Link>
         </Button>
       </header>
+      <ServiceConformitySignal legalOnly/>
 
       <section aria-labelledby="now-title" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-2">

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
 import { buildPaymentPlan } from '@/lib/finance/payment-plan';
+import {ServiceConformitySignal} from '@/components/procurement/service-conformity-workspace';
 import type { NativePaymentCase } from '@/lib/finance/motil-payment-handoff.mjs';
 import useSWR from 'swr';
 import { CheckCircle2, Clock3, Landmark, ReceiptText } from 'lucide-react';
@@ -224,9 +225,10 @@ export default function PayablesPage() {
       {!error&&!isLoading&&data&&<div className="flex flex-col gap-3 rounded-md bg-card p-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-medium text-muted-foreground">Siguiente acción</p><p className="font-semibold">{nextTitle}</p><p className="mt-1 text-sm text-muted-foreground">{nextDescription}</p></div>{nextControl}</div>}
       <div className="space-y-2 rounded-md bg-card p-3">
         <h3 className="text-sm font-semibold">Antes de Tesorería</h3>
+        <ServiceConformitySignal/>
         {handoffError?<p role="alert" className="text-sm">No se pudieron verificar los pendientes de Compras. <button type="button" className="underline" onClick={()=>void refreshHandoff()}>Reintentar</button></p>:
           handoffLoading||!handoff?<p role="status" className="text-sm text-muted-foreground">Consultando expedientes MOTIL…</p>:
-          !handoff.total?<p className="text-sm text-muted-foreground">No hay facturas operativas pendientes de revisión en Compras.</p>:
+          !handoff.total?<p className="text-sm text-muted-foreground">No hay otros expedientes de facturas pendientes de revisión en Compras.</p>:
           <><p className="text-xs text-muted-foreground">{handoff.total} expedientes que requieren intervención</p>
           <ul className="space-y-2">{handoff.rows.slice(0,showAllCases?handoff.total:6).map(row=><li key={row.invoiceId} className="grid min-w-0 gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <div className="min-w-0 break-words"><p className="font-medium">Factura {row.invoiceNumber}{row.orderNumber?' · OC '+row.orderNumber:''}</p><p>{row.label} · {row.owner}</p><p className="text-xs text-muted-foreground">{row.detail}</p></div>

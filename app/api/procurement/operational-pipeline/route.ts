@@ -30,20 +30,22 @@ export async function GET(request: NextRequest) {
       if(error)throw error;
       if(!invoice?.id||/^UAT-/i.test(String(invoice.invoice_number??'').trim()))
         return NextResponse.json({error:'Factura MOTIL no disponible para esta organización.'},{status:404,headers});
-      const [summary,lines,exceptions]=await Promise.all([
+      const [summary,lines,exceptions,service]=await Promise.all([
         db.from('procurement_three_way_match_summary_v1').select('*').eq('organization_id',org)
           .eq('invoice_id',focus).eq('order_id',invoice.order_id).maybeSingle(),
         db.from('procurement_three_way_match_lines_v1').select('*',{count:'exact'}).eq('organization_id',org)
           .eq('invoice_id',focus).eq('order_id',invoice.order_id).order('invoice_line_id').limit(401),
         db.from('procurement_match_exceptions').select('*',{count:'exact'}).eq('organization_id',org)
           .eq('invoice_id',focus).order('created_at',{ascending:false}).limit(401),
+        db.from('motil_service_pilot_v1').select('order_id').eq('organization_id',org).eq('order_id',invoice.order_id).maybeSingle(),
       ]);
+      if(service.error&&!['42P01','PGRST205'].includes(service.error.code))throw service.error;
       if(summary.error||lines.error||exceptions.error||lines.count!==lines.data?.length
         ||exceptions.count!==exceptions.data?.length||(lines.data?.length??0)>400||(exceptions.data?.length??0)>400)
         throw new Error('Expediente incompleto');
       return NextResponse.json({pipeline:[],orderLines:[],invoices:[invoice],
         invoiceMatchSummary:summary.data?[summary.data]:[],invoiceMatchLines:lines.data,
-        invoiceExceptions:exceptions.data,canEdit:access.canWrite},{headers});
+        invoiceExceptions:exceptions.data,servicePilot:service.data?.order_id===invoice.order_id,canEdit:access.canWrite},{headers});
     } catch {
       return NextResponse.json({error:'No se pudo verificar el expediente exacto. No se mostrará otra factura.'},{status:503,headers});
     }
@@ -177,6 +179,7 @@ export async function POST(request: NextRequest) {
     }
     if (action === 'receive_order') {
       const { data, error } = await context.supabase.rpc('receive_operational_order', { p_order_id: body.orderId, p_lines: body.lines, p_notes: body.notes ?? null });
+      if (error?.message==='service_pilot_requires_separate_flow')return NextResponse.json({error:'Esta OC es de servicio. Registra la conformidad, no una recepción de Bodega.'},{status:409});
       if (error) throw error;
       return NextResponse.json({ receiptId: data });
     }

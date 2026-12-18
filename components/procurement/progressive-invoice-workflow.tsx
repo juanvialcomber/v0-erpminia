@@ -96,7 +96,8 @@ export function ProgressiveInvoiceWorkflow({invoiceFocus}:{invoiceFocus?:string}
   const invoices: InvoiceState[] = data?.invoices || [];
   const invoiceExceptions: MatchException[] = data?.invoiceExceptions || [];
   const invoiceableLines: InvoiceableLine[] = invoiceableData?.rows || [];
-  const canEdit = data?.canEdit === true;
+  const servicePilot = invoiceFocus != null && data?.servicePilot === true;
+  const canEdit = data?.canEdit === true && !servicePilot;
   const laudusInvoices: LaudusInvoiceEvidence[] = laudusInvoiceData?.rows || [];
   const laudusSummary = laudusInvoiceData?.summary || null;
 
@@ -218,6 +219,12 @@ export function ProgressiveInvoiceWorkflow({invoiceFocus}:{invoiceFocus?:string}
     nextActionLabel='Verificar recepción o conformidad';
     nextActionDescription='Para material, Bodega confirma la recepción real. Para servicios, pide la conformidad del responsable; no registres entrada de stock.';
     nextActionControl=<Button asChild><Link href={'/dashboard/piloto-com02?oc='+encodeURIComponent(pendingReceiptInvoice.order_number)}>Ver OC exacta en MOTIL</Link></Button>;
+  }
+
+  if(servicePilot) {
+    nextActionLabel='Conformidad de servicio en MOTIL';
+    nextActionDescription='Esta OC se revisa por acta, no por recepción de materiales. La conformidad no autoriza pagar.';
+    nextActionControl=<Button asChild><Link href="/dashboard/traspasos/conformidad">Revisar conformidad</Link></Button>;
   }
 
   return <div className="space-y-6">
