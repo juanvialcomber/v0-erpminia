@@ -6,11 +6,11 @@ const page = fs.readFileSync('app/dashboard/finanzas/pagos/page.tsx','utf8');
 const route = fs.readFileSync('app/api/finance/payables/route.ts','utf8');
 
 test('treasury exposes one explicit next action',()=>{
-  assert.match(page,/Siguiente acción/);
+  assert.match(page,/Acciones en MOTIL/);
   assert.match(page,/Definir vencimiento/);
-  assert.match(page,/Revisar obligación vencida/);
+  assert.match(page,/Revisar obligación aprobada/);
   assert.match(page,/Conciliar pago/);
-  assert.match(page,/Sin obligaciones aprobadas pendientes/);
+  assert.match(page,/Empieza con una factura nueva en Compras/);
 });
 
 test('treasury replaces browser prompts with traceable dialogs',()=>{
