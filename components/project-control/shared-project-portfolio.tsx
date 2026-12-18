@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { DanielReconciliationPanel } from '@/components/project-control/daniel-reconciliation-panel';
 
 type Project = { id:string; project_name:string; requesting_area:string; status:string; target_date:string|null; allocated_clp:string|null; contract_count:number; physical_progress_pct:number|null };
 type Center = { id:string; name:string; budget_clp:string; allocated_clp:string; unallocated_clp:string };
@@ -31,7 +32,7 @@ export function SharedProjectPortfolio(){
  const current=result?.year===year&&result.retry===retry?result:null;
  const data=current?.data;
  return <section className="rounded-lg border bg-card" aria-label="Cartera compartida de proyectos">
-   <details onToggle={event=>{setOpen(event.currentTarget.open);setResult(null);}}>
+   <details onToggle={event=>{if(event.target!==event.currentTarget)return;setOpen(event.currentTarget.open);setResult(null);}}>
      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Control de proyectos y presupuesto<span className="mt-1 block text-xs font-normal text-muted-foreground">Cartera compartida entre Ingeniería, Legal y Finanzas</span></summary>
      {open?<div className="space-y-4 border-t p-4">
        <div className="flex flex-wrap items-center justify-between gap-3">
@@ -51,6 +52,7 @@ export function SharedProjectPortfolio(){
            <div><p className="text-xs text-muted-foreground">Avance físico</p><p className="text-sm">{p.physical_progress_pct===null?'Sin registro':p.physical_progress_pct+'%'}</p></div>
            <div><p className="text-xs text-muted-foreground">Contratos vinculados</p><p className="text-sm">{p.contract_count}</p></div>
          </article>)}</div>}
+         {data.area==='finance'||data.area==='engineering'?<DanielReconciliationPanel key={year} year={year} area={data.area}/>:null}
          {data.project_total>data.projects.length?<p className="text-xs text-muted-foreground">Mostrando {data.projects.length} de {data.project_total} proyectos.</p>:null}
          {data.budget_version!==null?<details className="rounded-md border"><summary className="cursor-pointer px-3 py-3 text-sm font-medium">Distribución por centro de costo</summary><div className="divide-y border-t">{data.centers.length?data.centers.map(c=><div key={c.id} className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4"><p className="break-words text-sm font-medium">{c.name}</p><div><p className="text-xs text-muted-foreground">Presupuesto</p><p className="break-words text-sm">{pesos(c.budget_clp)}</p></div><div><p className="text-xs text-muted-foreground">Asignado</p><p className="break-words text-sm">{pesos(c.allocated_clp)}</p></div><div><p className="text-xs text-muted-foreground">Sin asignar</p><p className="break-words text-sm">{pesos(c.unallocated_clp)}</p></div></div>):<p className="p-3 text-sm text-muted-foreground">No hay centros de costo en la versión aprobada.</p>}</div></details>:null}
        </>:null}
@@ -58,3 +60,4 @@ export function SharedProjectPortfolio(){
    </details>
  </section>;
 }
+

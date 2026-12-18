@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { readDanielReconciliation } from '@/lib/project-control/daniel-reconciliation-source';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
@@ -20,5 +21,16 @@ export async function GET(request: NextRequest) {
   if (error || !data || !Array.isArray(data.projects) || !Array.isArray(data.centers)) {
     return NextResponse.json({ error: 'No se pudo consultar la cartera de proyectos' }, { status: 503, headers });
   }
+  if (request.nextUrl.searchParams.get('reconciliation') === '1') {
+    if (data.area !== 'finance' && data.area !== 'engineering') {
+      return NextResponse.json({ error: 'Conciliación reservada a Finanzas e Ingeniería' }, { status: 403, headers });
+    }
+    try {
+      return NextResponse.json(await readDanielReconciliation(context, data), { headers });
+    } catch {
+      return NextResponse.json({ error: 'No fue posible consultar todas las fuentes de conciliación' }, { status: 503, headers });
+    }
+  }
   return NextResponse.json(data, { headers });
 }
+
