@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DanielReconciliationPanel } from '@/components/project-control/daniel-reconciliation-panel';
@@ -31,9 +32,11 @@ export function SharedProjectPortfolio(){
  },[open,year,retry]);
  const current=result?.year===year&&result.retry===retry?result:null;
  const data=current?.data;
+ const closeHref=data?.area==='finance'?'/dashboard/finanzas/cierre-mensual':data?.area==='engineering'?'/dashboard/ingenieria/proyectos/cierre-mensual':data?.area==='legal'?'/dashboard/legal/cierre-mensual':null;
  return <section className="rounded-lg border bg-card" aria-label="Cartera compartida de proyectos">
    <details onToggle={event=>{if(event.target!==event.currentTarget)return;setOpen(event.currentTarget.open);setResult(null);}}>
      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Control de proyectos y presupuesto<span className="mt-1 block text-xs font-normal text-muted-foreground">Cartera compartida entre Ingeniería, Legal y Finanzas</span></summary>
+     {closeHref&&<div className="px-4 pt-2"><Link className="inline-flex rounded-md bg-muted px-3 py-2 text-sm hover:bg-muted/70" href={closeHref}>Cierre mensual por proyecto</Link></div>}
      {open?<div className="space-y-4 border-t p-4">
        <div className="flex flex-wrap items-center justify-between gap-3">
          <label className="flex items-center gap-2 text-sm">Año presupuestario<select className="min-h-10 rounded-md border bg-background px-3" value={year} onChange={event=>setYear(Number(event.target.value))}>{Array.from({length:5},(_,i)=>2027+i).map(y=><option key={y} value={y}>{y}</option>)}</select></label>
