@@ -1,6 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useModuleAccess } from '@/hooks/use-module-access';
+import { exactLegalContractRows, LEGAL_CONTRACT_CONTROL_PATH, legalContractControlApi, legalContractProjectBack, readLegalContractFocus } from '@/lib/project-control/legal-contract-focus.mjs';
 import { ReviewToolbar } from '@/components/operations/review-toolbar';
 import { reviewSearch, contractMatches } from '@/lib/operations-review.mjs';
 import useSWR from 'swr';
@@ -50,10 +54,11 @@ type Payload = {
   };
 };
 
-const fetcher = async (url: string) => {
+const fetcher = async ([url]:readonly [string,string,string]):Promise<Payload> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error || 'No se pudo cargar el control contractual');
+  if (!response.ok) throw Object.assign(new Error('No se pudo cargar el control contractual'),{status:response.status});
+  const payload:Payload=await response.json();
+  if(!Array.isArray(payload?.data)||!payload.summary||!payload.policy)throw new Error('Control no verificable');
   return payload;
 };
 
@@ -70,34 +75,56 @@ function percentage(value: number | null) {
   return `${value.toFixed(1)}%`;
 }
 
+const loading=<StatePanel role="status" tone="loading" title="Cargando control contractual" description="Consultando avance registrado y respaldo documental." />;
+
 export default function ContractControlPage() {
+  return <Suspense fallback={loading}><ContractControlWorkspace/></Suspense>;
+}
+
+function ContractControlWorkspace(){
+  const params=useSearchParams();
+  const focus=readLegalContractFocus(new URLSearchParams(params?.toString()));
+  const access=useModuleAccess();
+  const url=legalContractControlApi(focus);
+  const allowed=access.ready&&access.canView('legal_modulo')&&Boolean(access.organizationId&&access.userId);
+  const key=params&&url&&allowed?[url,access.organizationId!,access.userId!] as const:null;
   const [query,setQuery]=useState('');
   const [filter,setFilter]=useState('all');
-  const { data, error, isLoading } = useSWR<Payload>('/api/legal/contract-control', fetcher, {
-    revalidateOnFocus: false,
-  });
-
-  if (isLoading) {
-    return <StatePanel tone="loading" title="Cargando control contractual" description="Comparando avance físico, pagos y respaldo documental." />;
+  const { data, error, isLoading, mutate }=useSWR(key,fetcher,{revalidateOnFocus:false,shouldRetryOnError:false});
+  const back=legalContractProjectBack(focus);
+  const focused=focus.kind==='contract';
+  const returnLink=back?<Link href={back} prefetch={false} className="inline-flex min-h-10 items-center text-sm font-medium underline">Volver al proyecto</Link>:null;
+  if(focus.kind==='invalid')return <div className="space-y-3">
+    <StatePanel role="alert" tone="error" title="Vínculo contractual inválido" description="No se consultó ningún contrato."/>
+    <Link href={LEGAL_CONTRACT_CONTROL_PATH} prefetch={false} className="inline-flex min-h-10 items-center text-sm underline">Abrir control general</Link>
+  </div>;
+  if(access.error)return <StatePanel role="alert" tone="error" title="No se pudo verificar el acceso a Legal" description="No se consultaron contratos. Recarga para reintentar."/>;
+  if(!params||!access.ready||isLoading)return loading;
+  if(!allowed||error?.status===401||error?.status===403)return <StatePanel role="alert" tone="error" title="Acceso reservado a Legal" description="No se mostraron contratos ni datos financieros."/>;
+  const rows=data&&!error?exactLegalContractRows(data.data,focus):null;
+  if(!data||!rows){
+    const missing=error?.status===404;
+    return <div className="space-y-3">{returnLink}
+      <StatePanel role="alert" tone="error" title={missing?'Contrato no disponible para esta revisión':'Control contractual no disponible'}
+        description={focused?'No se abrió otro contrato. Vuelve al proyecto para revisar el vínculo.':'No se estiman avances ni pagos faltantes.'}/>
+      {!missing?<button type="button" className="min-h-10 rounded-md bg-muted px-3 text-sm" onClick={()=>void mutate()}>Reintentar</button>:null}
+    </div>;
   }
 
-  if (error || !data) {
-    return <StatePanel tone="error" title="Control contractual no disponible" description="No se estiman avances ni pagos faltantes." />;
-  }
-
-  const visible=reviewSearch(data.data,query,['contract_number','title','contractor_name','responsible_person','responsible_area']).filter(item=>contractMatches(item,filter));
+  const visible=focused?rows:reviewSearch(rows,query,['contract_number','title','contractor_name','responsible_person','responsible_area']).filter(item=>contractMatches(item,filter));
   return (
     <div className="space-y-5">
-      <header className="border-b border-border/70 pb-4">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Legal · Contratos y contratistas</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Control contractual</h1>
+      <header className={focused?'space-y-2 rounded-xl bg-card p-4':'border-b border-border/70 pb-4'}>
+        {focused?returnLink:null}
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Legal · {focused?'Revisión exacta':'Contratos y contratistas'}</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{focused?'Control del contrato':'Control contractual'}</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-          Avance físico, pagos, evidencia y fechas críticas sobre la misma fuente contractual.
+          {focused?'Este registro no acredita conformidad del servicio ni autoriza un pago.':'Avance físico, pagos, evidencia y fechas críticas sobre la misma fuente contractual.'}
         </p>
       </header>
 
-      {data.coverage && !data.coverage.complete && <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">Vista parcial: {data.coverage.available} de {data.coverage.total ?? 'total no confirmado'} contratos. Los indicadores de abajo corresponden a esta selección.</p>}
-      <section className="grid overflow-hidden rounded-md border sm:grid-cols-3 xl:grid-cols-6">
+      {!focused&&data.coverage && !data.coverage.complete && <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">Vista parcial: {data.coverage.available} de {data.coverage.total ?? 'total no confirmado'} contratos. Los indicadores de abajo corresponden a esta selección.</p>}
+      {!focused?<><section className="grid overflow-hidden rounded-md border sm:grid-cols-3 xl:grid-cols-6">
         {[
           ['Contratos', data.summary.total],
           ['Sin avance', data.summary.without_execution],
@@ -115,8 +142,8 @@ export default function ContractControlPage() {
 
       <ReviewToolbar query={query} onQuery={setQuery} placeholder="Contrato, contratista o responsable" filter={filter} onFilter={setFilter}
         options={ [['all','Todos'],['attention','Requieren revisión'],['evidence','Sin respaldo'],['advance','Sin avance'],['payment','Pago > avance']] }
-        count={visible.length} total={data.data.length}/>
-      <section className="divide-y overflow-hidden rounded-md border">
+        count={visible.length} total={rows.length}/></>:null}
+      <section aria-label={focused?'Registro del contrato':'Contratos'} className={focused?'overflow-hidden rounded-xl bg-card':'divide-y overflow-hidden rounded-md border'}>
         {visible.length ? visible.map((item) => (
           <article key={item.id} className="p-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -125,9 +152,10 @@ export default function ContractControlPage() {
                   <Badge variant="outline">{item.contract_type || 'Contrato'}</Badge>
                   <Badge variant="outline">{item.status || 'Sin estado'}</Badge>
                   {item.attention_reason ? <Badge variant="secondary">Revisar</Badge> : null}
-                  {!item.has_evidence ? <Badge variant="destructive">Sin respaldo</Badge> : null}
+                  {!item.has_evidence ? <Badge variant="destructive">Sin archivo contractual registrado</Badge> : focused?<Badge variant="secondary">Archivo registrado · no validado aquí</Badge>:null}
                 </div>
-                <h2 className="mt-2 text-sm font-semibold">{item.title || item.contract_number || 'Contrato sin título'}</h2>
+                <h2 className="mt-2 break-words text-sm font-semibold">{item.title || item.contract_number || 'Contrato sin título'}</h2>
+                {focused&&item.contract_number&&item.title?<p className="mt-1 text-xs text-muted-foreground">N.º {item.contract_number}</p>:null}
                 <p className="mt-1 text-xs text-muted-foreground">
                   {[item.contractor_name, item.property_name, item.project_name].filter(Boolean).join(' · ') || 'Sin contexto adicional registrado'}
                 </p>
@@ -142,7 +170,7 @@ export default function ContractControlPage() {
               </div>
             </div>
 
-            <div className="mt-3 grid gap-2 border-t pt-3 text-xs text-muted-foreground md:grid-cols-5">
+            <div className={focused?'mt-3 grid gap-3 rounded-lg bg-muted/45 p-3 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-5':'mt-3 grid gap-2 border-t pt-3 text-xs text-muted-foreground md:grid-cols-5'}>
               <p><span className="font-medium text-foreground">Valor</span><br />{money(item.contract_value, item.currency)}</p>
               <p><span className="font-medium text-foreground">Pagado</span><br />{money(item.paid_amount, item.currency)}</p>
               <p><span className="font-medium text-foreground">Pago %</span><br />{percentage(item.paid_percentage)}</p>
@@ -157,7 +185,7 @@ export default function ContractControlPage() {
         )}
       </section>
 
-      <section className="rounded-md border bg-muted/20 p-4">
+      <section className={focused?'rounded-lg bg-muted/45 p-4':'rounded-md border bg-muted/20 p-4'}>
         <p className="text-sm font-semibold">Regla de lectura</p>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{data.policy.comparison}</p>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{data.policy.interpretation}</p>
