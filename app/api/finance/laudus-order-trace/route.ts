@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
-import { assembleLaudusOrderInvoices, isLaudusOrderId, type Origin } from '@/lib/finance/laudus-order-trace.mjs';
+import { assembleLaudusOrderInvoices, exactInvoiceOrderIds, isLaudusOrderId, type Origin } from '@/lib/finance/laudus-order-trace.mjs';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -18,7 +18,33 @@ export async function GET(request: NextRequest) {
   if (access.user.id !== context.userId || access.organizationId !== org) {
     return NextResponse.json({ error: 'Organización no disponible.' }, { status: 403, headers });
   }
+  const invoiceIdsRequested = request.nextUrl.searchParams.getAll('invoiceId');
   const ids = request.nextUrl.searchParams.getAll('id');
+  if (invoiceIdsRequested.length) {
+    if (ids.length || invoiceIdsRequested.length !== 1 || !isLaudusOrderId(invoiceIdsRequested[0])) {
+      return NextResponse.json({ error: 'Usa un solo ID interno de factura Laudus.' }, { status: 400, headers });
+    }
+    const invoiceId = invoiceIdsRequested[0];
+    try {
+      const invoice = await context.supabase.schema('integration').from('laudus_purchase_invoices')
+        .select('id:external_id,number:doc_number').eq('organization_id', org).eq('external_id', invoiceId).maybeSingle();
+      if (invoice.error) throw invoice.error;
+      if (!invoice.data) return NextResponse.json({ error: 'Factura no encontrada por ID interno en esta organización.' }, { status: 404, headers });
+      const trace = await context.supabase.from('motil_laudus_order_trace_service_v1')
+        .select(traceFields,{ count:'exact' }).eq('organization_id', org).eq('invoice_external_id', invoiceId)
+        .order('origin_step').order('purchase_order_external_id').limit(traceLimit);
+      if (trace.error && ['PGRST205','42P01'].includes(trace.error.code)) {
+        return NextResponse.json({ error:'Falta habilitar la consulta de trazabilidad de OC Laudus.' }, { status:503, headers });
+      }
+      if (trace.error || trace.count === null || trace.count !== trace.data?.length) throw new Error('incomplete invoice trace');
+      const orderIds = exactInvoiceOrderIds(invoiceId, trace.data as Origin[]);
+      if (orderIds.length > invoiceLimit) throw new Error('too many origins');
+      return NextResponse.json({ invoice:invoice.data, orderIds, readOnly:true }, { headers });
+    } catch {
+      return NextResponse.json({ error:'No pudimos verificar todos los orígenes de la factura. No significa que no existan.' }, { status:503, headers });
+    }
+  }
+
   if (ids.length !== 1 || !isLaudusOrderId(ids[0])) {
     return NextResponse.json({ error: 'Ingresa el ID interno de la OC Laudus.' }, { status: 400, headers });
   }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
+import { OrderReceiptEvidence } from '@/components/procurement/order-receipt-evidence';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { isLaudusOrderId, type LaudusTraceInvoice } from '@/lib/finance/laudus-order-trace.mjs';
@@ -10,7 +11,8 @@ type Result = {
   order: { id: string; number: string | null; supplier: string | null; issuedAt: string | null; total: string | null; currency: string | null; syncedAt: string | null; canonicalId: string | null };
   invoices: LaudusTraceInvoice[];
 };
-async function read(url: string): Promise<Result> {
+type InvoiceOrderLookup = {invoice:{id:string;number:string|null};orderIds:string[];readOnly:true};
+async function read<T>(url: string): Promise<T> {
   const result = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const body = await result.json().catch(() => null);
   if (!result.ok || !body) throw new Error(body?.error || 'No se pudo consultar la OC.');
@@ -39,38 +41,60 @@ const statusLabels: Record<string, string> = {
 export function LaudusOrderTrace() {
   const [input, setInput] = useState('');
   const [lookup, setLookup] = useState('');
+  const [invoiceId,setInvoiceId]=useState('');
   useEffect(() => {
-    const value = new URLSearchParams(window.location.search).get('laudusId');
-    if (isLaudusOrderId(value)) { setInput(value); setLookup(value); }
+    const params=new URLSearchParams(window.location.search);
+    const invoice=params.get('facturaId'), value=params.get('laudusId');
+    if (isLaudusOrderId(invoice)) setInvoiceId(invoice);
+    else if (isLaudusOrderId(value)) { setInput(value); setLookup(value); }
+
   }, []);
-  const { data, error, isLoading, mutate } = useSWR<Result>(
-    lookup ? '/api/finance/laudus-order-trace?id=' + encodeURIComponent(lookup) : null,
-    read, { shouldRetryOnError: false, revalidateOnFocus: false },
+  const invoiceLookup=useSWR<InvoiceOrderLookup>(
+    invoiceId?'/api/finance/laudus-order-trace?invoiceId='+encodeURIComponent(invoiceId):null,
+    read<InvoiceOrderLookup>,{shouldRetryOnError:false,revalidateOnFocus:false},
   );
-  return <section className="space-y-3 rounded-lg bg-card p-4" aria-label="Consulta de una OC Laudus">
+  const candidates=invoiceLookup.data?.readOnly===true&&invoiceLookup.data.invoice.id===invoiceId
+    ?invoiceLookup.data.orderIds.filter(isLaudusOrderId):[];
+  const linkedOrder=candidates.length===1?candidates[0]:'';
+  const orderId=lookup||linkedOrder;
+  const { data, error, isLoading, mutate } = useSWR<Result>(
+    orderId ? '/api/finance/laudus-order-trace?id=' + encodeURIComponent(orderId) : null,
+    read<Result>, { shouldRetryOnError: false, revalidateOnFocus: false },
+  );
+  return <section id="consulta-laudus" className="scroll-mt-20 space-y-3 rounded-xl bg-card p-4" aria-label="Consulta de una OC Laudus">
     <header><h2 className="text-lg font-semibold">Consultar una OC Laudus</h2>
       <p className="mt-1 text-sm text-muted-foreground">Busca por ID interno Laudus, no por folio impreso. Verás las facturas vinculadas y los pagos informados por la fuente.</p></header>
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
       const value = input.trim();
       if (!isLaudusOrderId(value)) return;
-      if (value === lookup) void mutate();
+      if (value === orderId) void mutate();
       else setLookup(value);
     }}>
       <Input aria-label="ID interno de la OC Laudus" inputMode="numeric" maxLength={24} className="min-w-0 flex-1 basis-48"
-        value={input} onChange={event => { setInput(event.target.value); setLookup(''); }} placeholder="ID interno Laudus" />
+        value={input} onChange={event => { setInput(event.target.value); setLookup(''); setInvoiceId(''); }} placeholder="ID interno Laudus" />
       <Button type="submit" variant="outline" disabled={!isLaudusOrderId(input.trim())}>Buscar OC</Button>
     </form>
-    {error ? <p role="alert" className="text-sm text-destructive">{error.message}</p> :
+    {invoiceId?<div className="space-y-2 rounded-md bg-muted/50 p-3 text-sm">
+      {invoiceLookup.isLoading?<p role="status">Buscando órdenes por ID interno de factura…</p>:null}
+      {invoiceLookup.error?<p role="alert">{invoiceLookup.error.message}</p>:null}
+      {invoiceLookup.data?<><p className="font-medium">{invoiceLookup.data.invoice.number?'Factura '+invoiceLookup.data.invoice.number:'Factura Laudus'} · ID {invoiceId}</p>
+        {candidates.length===0?<p>No se encontró una OC con vínculo exacto en la evidencia consultada.</p>:
+        candidates.length===1?<p>Vínculo de origen al ID de OC {linkedOrder}. No verifica todas las partidas de la factura.</p>:
+        <><p>La factura tiene varias OC de origen. Selecciona una; no se atribuye el total de la factura a ninguna.</p><div className="flex flex-wrap gap-2">
+        {candidates.map(candidate=><Button type="button" key={candidate} variant="outline" aria-pressed={lookup===candidate} onClick={()=>{setLookup(candidate);setInput(candidate)}}>OC ID {candidate}</Button>)}
+        </div></>}</>:null}
+    </div>:null}
+    {error ? <p role="alert"  className="text-sm text-destructive">{error.message}</p> :
       isLoading ? <p role="status" className="text-sm text-muted-foreground">Revisando documentos vinculados…</p> :
-      data && data.order.id === lookup ? <div className="space-y-3">
+      data && data.order.id === orderId ? <div className="space-y-3">
         <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
           <h3 className="break-words font-semibold">{data.order.number ? 'OC ' + data.order.number + ' · ' : ''}ID Laudus {data.order.id}{data.order.supplier ? ' · ' + data.order.supplier : ''}</h3>
           <p className="text-xs text-muted-foreground">Emitida: {dateLabel(data.order.issuedAt)} · Última sincronización: {dateLabel(data.order.syncedAt)}</p>
           <p>{data.order.total === null ? 'Laudus no informa el total de la OC.' : 'Total de la OC: ' + formatMoney(data.order.total, data.order.currency)}</p>
           <p>{data.order.canonicalId ? 'La fuente registra una referencia de OC canónica; no acredita recepción física.' : 'Sin vínculo canónico de OC registrado en Laudus.'}</p>
         </div>
-        <p className="rounded-md bg-muted/40 p-3 text-sm font-medium">Recepción MOTIL no verificada en esta consulta. Contrasta con la orden operativa y la recepción de Bodega; una guía Laudus no sustituye ese respaldo.</p>
+        <OrderReceiptEvidence orderId={data.order.canonicalId} showPurchaseLink/>
         {data.invoices.length ? <div className="space-y-2">
           <h3 className="text-sm font-semibold">Facturas con vínculo exacto a esta OC</h3>
           {data.invoices.map(invoice => <article key={invoice.id} className="space-y-2 rounded-md bg-muted/40 p-3 text-sm">
@@ -83,7 +107,7 @@ export function LaudusOrderTrace() {
                 <dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{formatMoney(raw, invoice.currency)}</dd>
               </div>)}
             </dl>
-            <p className="text-xs text-muted-foreground">Último pago informado: {dateLabel(invoice.lastPaymentAt)}. Los importes corresponden a la factura completa, no al total de la OC ni a una conciliación bancaria.</p>
+            <p className="text-xs text-muted-foreground">Último pago informado: {dateLabel(invoice.lastPaymentAt)}. Los importes corresponden a la factura completa, no al total de la OC. Conciliación bancaria no verificada en esta consulta.</p>
             <p className="break-words text-xs text-muted-foreground">{invoice.guides.length ? 'Guías identificadas en la factura: ' + invoice.guides.map(guide => guide.number || 'ID ' + guide.id).join(', ') : 'Sin guía identificada en la traza de la factura.'}</p>
             {(invoice.otherOrders > 0 || invoice.partialOrigin) && <p className="text-xs font-medium">La factura tiene otros orígenes o trazas sin resolver. No atribuyas el total a esta OC.</p>}
           </article>)}

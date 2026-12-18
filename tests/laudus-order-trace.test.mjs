@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { assembleLaudusOrderInvoices, isLaudusOrderId } from '../lib/finance/laudus-order-trace.mjs';
+import { assembleLaudusOrderInvoices, exactInvoiceOrderIds, isLaudusOrderId } from '../lib/finance/laudus-order-trace.mjs';
 
 const origin = { invoiceId: '49312', orderId: '29503', guideId: null, guideNumber: null, status: 'exact_purchase_order' };
 const invoice = { id: '49312', number: '55', total: '20326741', currency: 'CLP', issuedAt: '2026-10-14' };
@@ -70,8 +70,28 @@ test('route requires Finance, fences the organization on every source and fails 
   const route = readFileSync('app/api/finance/laudus-order-trace/route.ts','utf8');
   assert.match(route, /requireModuleAccess\(request, MODULE_KEYS\.FIN_FINANZAS\)/);
   assert.match(route, /access\.organizationId !== org/);
-  assert.equal((route.match(/\.eq\('organization_id', org\)/g) ?? []).length,5);
+  assert.equal((route.match(/\.eq\('organization_id', org\)/g) ?? []).length,7);
   assert.match(route, /linked\.count !== linked\.data\?\.length/);
   assert.match(route, /origins\.count !== origins\.data\?\.length/);
   assert.doesNotMatch(route, /export async function (POST|PATCH|PUT|DELETE)|\.(rpc|insert|upsert|update|delete)\(/);
+});
+
+test('exact invoice lookup keeps all distinct OC IDs but never substitutes a guide or another invoice', () => {
+  assert.deepEqual(exactInvoiceOrderIds('49312', [
+    origin, origin, {...origin,orderId:'31250'},
+    {...origin,invoiceId:'49313',orderId:'777'},
+    {...origin,status:'exact_waybill',orderId:'8'},
+    {...origin,status:'ambiguous_id',orderId:'9'},
+    {...origin,orderId:' OC-1 '},
+  ]), ['29503','31250']);
+  assert.deepEqual(exactInvoiceOrderIds('55%', [origin]), []);
+});
+
+test('invoice selection is exact, read-only and does not try a folio or first candidate', () => {
+  const route=readFileSync('app/api/finance/laudus-order-trace/route.ts','utf8');
+  assert.match(route,/invoiceIdsRequested.length !== 1/);
+  assert.match(route,/\.eq\('external_id', invoiceId\)\.maybeSingle\(\)/);
+  assert.match(route,/\.eq\('invoice_external_id', invoiceId\)/);
+  assert.match(route,/trace\.count !== trace\.data\?\.length/);
+  assert.match(route,/\{ invoice:invoice.data, orderIds, readOnly:true \}/);
 });
