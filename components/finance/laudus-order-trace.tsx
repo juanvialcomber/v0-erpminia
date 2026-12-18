@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
+import { PurchaseEvidenceRequest } from '@/components/finance/purchase-evidence-request';
 import { OrderReceiptEvidence } from '@/components/procurement/order-receipt-evidence';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -110,6 +111,8 @@ export function LaudusOrderTrace() {
             <p className="text-xs text-muted-foreground">Último pago informado: {dateLabel(invoice.lastPaymentAt)}. Los importes corresponden a la factura completa, no al total de la OC. Conciliación bancaria no verificada en esta consulta.</p>
             <p className="break-words text-xs text-muted-foreground">{invoice.guides.length ? 'Guías identificadas en la factura: ' + invoice.guides.map(guide => guide.number || 'ID ' + guide.id).join(', ') : 'Sin guía identificada en la traza de la factura.'}</p>
             {(invoice.otherOrders > 0 || invoice.partialOrigin) && <p className="text-xs font-medium">La factura tiene otros orígenes o trazas sin resolver. No atribuyas el total a esta OC.</p>}
+            <PurchaseEvidenceRequest orderId={data.order.id} orderNumber={data.order.number}
+              invoiceId={invoice.id} invoiceNumber={invoice.number} supplier={data.order.supplier}/>
           </article>)}
         </div> : <p className="text-sm text-muted-foreground">No hay facturas con vínculo exacto en la evidencia sincronizada. Esto no demuestra que no existan facturas.</p>}
       </div> : null}
