@@ -15,9 +15,10 @@ test('the canonical source is displayed as review-only with role-specific cases'
  assert.equal(projectWorkbookCases({...profile,publishable:true},'finance'),null);
  assert.equal(projectWorkbookCases({...profile,source_sha256:'alternate'},'legal'),null);
 });
-test('raw payload never escapes projection and only Finance receives the exact invoice link',()=>{
+test('raw payload never escapes and Legal and Finance get separate links',()=>{
  const legal=projectWorkbookCases(profile,'legal')[0];
- assert.equal(legal.href,null);
+ assert.equal(legal.href,'/dashboard/legal/casos/rpr-f55');
+ assert.equal(projectWorkbookCases(profile,'engineering')[0].href,null);
  assert.equal('raw' in legal,false);
  assert.equal(projectWorkbookCases(profile,'finance')[0].href,'/dashboard/finanzas/compras?facturaId=49312#consulta-laudus');
 });
