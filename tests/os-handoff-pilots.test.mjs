@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {HANDOFF_PILOT_ORG,projectHandoffPilots} from '../lib/gerencia/os-handoff-pilots.mjs';
+import {handoffBrief,handoffPilotKey} from '../lib/gerencia/os-handoff-view.mjs';
+const base={organizationId:HANDOFF_PILOT_ORG,matrix:{},cargo:null,admin:false,manager:false};
+const stage=(file,area)=>file.stages.find(s=>s.area===area);
+test('only authorized Patagua profiles receive pilot routes; modules never inherit a neighbor’s link',()=>{
+  const [com]=projectHandoffPilots({...base,matrix:{fin_compras:'LEC'}});
+  assert.equal(com.key,'com02');
+  assert.equal(stage(com,'Compras').link.href,'/dashboard/compras/flujo#revision-recepcion-com02');
+  assert.equal(stage(com,'Bodega').link,null);
+  assert.equal(stage(com,'Mantenimiento').link,null);
+  assert.equal(com.canCompare,true);
+  const [manager]=projectHandoffPilots({...base,manager:true});
+  assert.equal(manager.canCompare,false);
+  assert.deepEqual(projectHandoffPilots({...base,organizationId:'other',admin:true}),[]);
+  assert.deepEqual(projectHandoffPilots(base),[]);
+});
+test('RPR source links respect exact legal and engineering cargo and read scope',()=>{
+  const [finance]=projectHandoffPilots({...base,cargo:'Gerente de Finanzas',matrix:{fin_finanzas:'LEC',legal_contratos:'ED',prod_topografia:'ED'}});
+  assert.equal(finance.key,'servicio');
+  assert.match(stage(finance,'Finanzas').link.href,/facturaId=49312/);
+  assert.equal(stage(finance,'Ingeniería').link,null);
+  assert.equal(stage(finance,'Legal').link,null);
+  const [legal]=projectHandoffPilots({...base,cargo:'Responsable de Legal',matrix:{legal_contratos:'LEC'}});
+  assert.match(stage(legal,'Legal').link.href,/rpr-f55/);
+  assert.equal(stage(legal,'Finanzas').link,null);
+  const [eng]=projectHandoffPilots({...base,cargo:'JEFE INGENIERIA Y PROYECTOS',matrix:{prod_topografia:'LEC'}});
+  assert.equal(stage(eng,'Ingeniería').link.href,'/dashboard/ingenieria/proyectos');
+  assert.equal(stage(eng,'Finanzas').link,null);
+  assert.deepEqual(projectHandoffPilots({...base,cargo:'Responsable de Legal',matrix:{legal_contratos:'SR'}}),[]);
+});
+test('the pass-along draft contains criteria but no private deep link, payment data or authorization',()=>{
+  const [file]=projectHandoffPilots({...base,matrix:{fin_finanzas:'ED'}});
+  const brief=handoffBrief(file);
+  assert.match(brief,/Siguiente responsable: Ingeniería y área solicitante/);
+  assert.match(brief,/No acredita aceptación ni registra cambios/);
+  assert.doesNotMatch(brief,/\/dashboard|49312|CLP|\$|@/);
+  assert.equal(handoffPilotKey(['servicio']),'servicio');
+  for (const signifier of [['com02','servicio'],['/elsewhere'],null,'com02']) assert.equal(handoffPilotKey(signifier),null);
+});
+test('the client receives scoped case data from a no-store GET; the proxy adds only exact read routes',()=>{
+  const api=readFileSync('app/api/gerencia/traspasos/route.ts','utf8');
+  const ui=readFileSync('components/operations/os-handoff-workspace.tsx','utf8');
+  const proxy=readFileSync('proxy.ts','utf8');
+  assert.match(api,/getUserModuleAccess\(context.userId\)/);
+  assert.match(api,/'Cache-Control':'private, no-store'/);
+  assert.doesNotMatch(api,/export (async )?function (POST|PATCH|PUT|DELETE)/);
+  assert.doesNotMatch(ui,/os-handoff-pilots\.mjs/);
+  assert.match(ui,/model\.canCompare&&<details/);
+  assert.match(proxy,/\['\/api\/gerencia\/traspasos','\/api\/finance\/laudus-order-trace','\/api\/finance\/laudus-invoice-lines','\/api\/finance\/laudus-invoice-payments'\]\.includes\(path\)\) return readOnly/);
+});

@@ -10,7 +10,7 @@ import {Label} from '@/components/ui/label';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {com02CaseHref,com02CaseReferences,type Com02CaseReferences} from '@/lib/procurement/com02-case-reference.mjs';
 
-type Props={initial:Com02CaseReferences;invalidReference:boolean};
+type Props={initial:Com02CaseReferences;invalidReference:boolean;embedded?:boolean};
 type SourceAccess={canWarehouse:boolean;canPurchasing:boolean;cacheScope:string};
 
 export function Com02CaseWorkspace(props:Props) {
@@ -19,11 +19,11 @@ export function Com02CaseWorkspace(props:Props) {
   const canPurchasing=access.canView('fin_compras');
   const scope=[access.organizationId,access.userId].join(':');
   return <section aria-labelledby="com02-case-title" className="max-w-6xl space-y-4">
-    <header className="space-y-1">
+    {!props.embedded && <header className="space-y-1">
       <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">COM-02 · Bodega Central y Compras</p>
       <h1 id="com02-case-title" className="text-2xl font-semibold">Revisar un caso del piloto</h1>
       <p className="text-sm text-muted-foreground">Consulta el vale y la OC en la misma pantalla. Verlos juntos no demuestra que el retiro corresponda a esa recepción.</p>
-    </header>
+    </header>}
     {access.isLoading ? <p role="status">Comprobando tus permisos…</p> : !access.ready||!access.userId||!access.organizationId ? <p role="status">No se pudieron comprobar tus permisos.</p>
       : !canWarehouse&&!canPurchasing ? <p>No tienes acceso a Bodega ni a Compras.</p>
       : <CaseReview key={scope} {...props} canWarehouse={canWarehouse} canPurchasing={canPurchasing} cacheScope={scope}/>}
