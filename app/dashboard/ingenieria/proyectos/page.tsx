@@ -61,7 +61,7 @@ const fetcher = async (url: string): Promise<Discovery> => {
 };
 
 type ProgressSnapshot = { area: 'engineering'; projects: Array<{id: string; physical_progress_pct: number | null}> };
-const filters = [['all','Todas'],['source','Sin referencia'],['date','Sin fecha'],['progress','Sin avance registrado']] as const;
+const filters = [['all','Todas'],['source','Sin referencia'],['date','Sin fecha'],['progress','Sin avance registrado'],['recorded','Con avance registrado']] as const;
 type Filter = typeof filters[number][0];
 const sourceDate = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'UTC' });
 const updateDate = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'America/Santiago' });
@@ -90,6 +90,7 @@ export default function IngenieriaProyectosPage() {
   const [saved, setSaved] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const queueHeading = useRef<HTMLHeadingElement>(null);
   const intakeHeading = useRef<HTMLHeadingElement>(null);
   const targetDateField = useRef<HTMLInputElement>(null);
   const sourceField = useRef<HTMLInputElement>(null);
@@ -101,19 +102,27 @@ export default function IngenieriaProyectosPage() {
   const missingDate = projects.filter(project => !project.target_date).length;
   const withProgress = projects.filter(project => recordedProgress(progressById.get(project.id))).length;
   const progressFilterReady=Boolean(progress&&!progressError);
-  const activeFilter=filter==='progress'&&!progressFilterReady?'all':filter;
+  const activeFilter=(filter==='progress'||filter==='recorded')&&!progressFilterReady?'all':filter;
   const visible = projects.filter(project =>
     (!queryKey || normalized([project.project_name, project.requesting_area, project.location ?? ''].join(' ')).includes(queryKey)) &&
     (activeFilter === 'all' ||
       (activeFilter === 'source' && !project.source_reference?.trim()) ||
       (activeFilter === 'date' && !project.target_date) ||
-      (activeFilter === 'progress' && progressById.get(project.id) === null)));
+      (activeFilter === 'progress' && progressById.get(project.id) === null) ||
+      (activeFilter === 'recorded' && recordedProgress(progressById.get(project.id)))));
   const progressLabel = (id: string) => {
     const value = progressById.get(id);
     if (recordedProgress(value)) return value.toLocaleString('es-CL') + '% registrado';
     if (progressError || (progress && !progressById.has(id))) return 'Avance no disponible';
     return progress ? 'Avance sin registro' : 'Consultando avance…';
   };
+
+  function openQueue(next: Filter) {
+    setFilter(next);
+    setQuery('');
+    queueHeading.current?.focus({preventScroll:true});
+    queueHeading.current?.scrollIntoView({block:'nearest'});
+  }
 
   function showIntake(field?: HTMLInputElement | null) {
     const target = field ?? intakeHeading.current;
@@ -198,21 +207,27 @@ export default function IngenieriaProyectosPage() {
       {error ? <StatePanel tone="error" title="No fue posible cargar la cartera" description={error.message} actions={<Button variant="ghost" onClick={() => void mutate()}>Reintentar</Button>} className="min-h-0 py-4" /> : null}
 
       {data ? <>
-        <dl aria-label="Estado de las fichas consultadas" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-muted sm:grid-cols-4">
-          {[
-            ['Borradores consultados', projects.length],
-            ['Sin fecha objetivo', missingDate],
-            ['Sin referencia de origen', missingSource],
-            ['Con avance registrado', progress ? withProgress : '—'],
-          ].map(([label, value]) => <div key={label} className="flex min-w-0 flex-col-reverse justify-end gap-1 bg-card px-3 py-3 sm:px-5 sm:py-4">
-            <dt className="text-xs leading-5 text-muted-foreground">{label}</dt>
-            <dd className="font-heading text-2xl font-medium tabular-nums sm:text-3xl">{value}</dd>
-          </div>)}
-        </dl>
+        <section aria-label="Estado de las fichas consultadas" className="grid grid-cols-2 gap-1 rounded-xl bg-muted/50 p-1 sm:grid-cols-4">
+          {([
+            ['all', 'Borradores consultados', projects.length],
+            ['date', 'Sin fecha objetivo', missingDate],
+            ['source', 'Sin referencia de origen', missingSource],
+            ['recorded', 'Con avance registrado', progressFilterReady ? withProgress : '—'],
+          ] as const).map(([value,label,count]) => <button key={value} type="button"
+            disabled={value==='recorded'&&!progressFilterReady}
+            aria-pressed={activeFilter===value&&!queryKey}
+            onClick={()=>openQueue(value)}
+            className={`group flex min-w-0 flex-col items-start gap-1 rounded-lg px-3 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-65 sm:px-5 sm:py-4 ${activeFilter===value&&!queryKey?'bg-primary/12':'bg-card hover:bg-card/60'}`}>
+            <span className="font-heading text-2xl font-medium tabular-nums sm:text-3xl">{count}</span>
+            <span className="flex w-full items-start justify-between gap-1 text-xs leading-5 text-muted-foreground">
+              {label}<ArrowRight className="mt-0.5 size-3.5 shrink-0 group-disabled:invisible" aria-hidden="true"/>
+            </span>
+          </button>)}
+        </section>
         <section aria-labelledby="engineering-projects-queue" className="space-y-3 rounded-xl bg-card p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 id="engineering-projects-queue" className="font-heading text-base font-medium">Fichas guardadas</h2>
+              <h2 ref={queueHeading} tabIndex={-1} id="engineering-projects-queue" className="scroll-mt-20 rounded-sm font-heading text-base font-medium focus-visible:outline-2 focus-visible:outline-primary">Fichas guardadas</h2>
               <p className="mt-1 text-xs text-muted-foreground">Cada ficha es un borrador: no aprueba alcance, presupuesto ni programa.</p>
             </div>
             <label className="flex min-w-0 grow items-center gap-2 rounded-md bg-muted/60 px-3 focus-within:ring-2 focus-within:ring-ring sm:max-w-72">
@@ -222,9 +237,12 @@ export default function IngenieriaProyectosPage() {
             </label>
           </div>
           <div role="group" aria-label="Filtrar fichas" className="flex flex-wrap items-center gap-1">
-            {filters.map(([value,label]) => <Button type="button" key={value} variant="ghost" className={activeFilter === value ? 'h-11 bg-primary/12' : 'h-11 text-muted-foreground'} aria-pressed={activeFilter === value} disabled={value === 'progress' && !progressFilterReady} onClick={() => setFilter(value)}>{label}</Button>)}
+            {filters.map(([value,label]) => <Button type="button" key={value} variant="ghost" className={activeFilter === value ? 'h-11 bg-primary/12' : 'h-11 text-muted-foreground'} aria-pressed={activeFilter === value} disabled={(value === 'progress'||value === 'recorded') && !progressFilterReady} onClick={() => setFilter(value)}>{label}</Button>)}
           </div>
-          <p className="text-xs text-muted-foreground" role="status">{visible.length} de {projects.length} fichas consultadas</p>
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <p className="text-xs text-muted-foreground" role="status">{visible.length} de {projects.length} fichas consultadas</p>
+            {query||filter!=='all'?<Button type="button" variant="ghost" className="min-h-10" onClick={()=>openQueue('all')}>Limpiar filtros</Button>:null}
+          </div>
           {data.portfolio.total>projects.length ? <p className="text-xs text-muted-foreground">La consulta muestra {projects.length} de {data.portfolio.total} fichas; los indicadores se limitan a las consultadas.</p> : null}
           {progressError ? <p className="text-xs text-muted-foreground">El último avance físico no está disponible en esta consulta.</p> : null}
           {visible.length ? <ul className="grid gap-1 rounded-lg bg-muted/30 p-1.5">
