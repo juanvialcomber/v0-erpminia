@@ -19,6 +19,7 @@ type FinancialCase = {
 type EvidenceChain = {
   samples?: { operational: OperationalCase[]; financial: FinancialCase[] };
   readOnly?: boolean;
+  evidenceScope?: {operationalOnly: boolean; excludedTestReceipts: number};
   operational?: {
     orders?: number;
     receipts?: number;
@@ -130,6 +131,17 @@ export function ProcurementEvidenceChain() {
           </div>
           <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">Solo lectura</span>
         </div>
+
+        {data?.evidenceScope?.operationalOnly && (
+          <div role="status" className="rounded-lg bg-muted/35 px-4 py-3 text-sm">
+            <p className="font-medium">Solo operación verificada</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Las cifras MOTIL solo incluyen registros vinculados a solicitudes operativas.
+              {' '}{number(data.evidenceScope.excludedTestReceipts)} recepciones de prueba UAT quedan fuera.
+              {operationalOrders===0 ? ' Aún no hay una OC operativa vinculada para iniciar el piloto.' : ''}
+            </p>
+          </div>
+        )}
 
         <div className="grid gap-3 lg:grid-cols-4">
           <section className="rounded-lg border p-4">
