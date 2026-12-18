@@ -1,10 +1,12 @@
 'use client';
 
 import {useState} from 'react';
+import Link from 'next/link';
 import useSWR from 'swr';
 import {Button} from '@/components/ui/button';
 import {Input} from '@/components/ui/input';
 import {Label} from '@/components/ui/label';
+import {com02CaseHref} from '@/lib/procurement/com02-case-reference.mjs';
 import {parsePilotOrderNumber,type Com02ReceiptReview as Detail} from '@/lib/procurement/com02-receipt-review.mjs';
 
 type Result=Detail|{state:'not_found'|'ambiguous'};
@@ -24,11 +26,14 @@ function dateLabel(value:string|null) {
     : 'Fecha no disponible';
 }
 
-export function Com02ReceiptReview() {
+export function Com02ReceiptReview({caseReference,cacheScope='standalone'}:{caseReference?:string|null;cacheScope?:string}={}) {
+  const embedded=caseReference!==undefined;
   const [input,setInput]=useState('');
-  const [order,setOrder]=useState<string|null>(null);
+  const [localOrder,setOrder]=useState<string|null>(null);
+  const order=embedded?caseReference:localOrder;
   const [invalid,setInvalid]=useState(false);
-  const {data,error,isValidating,mutate}=useSWR(order?`/api/procurement/com02-receipt-review?oc=${encodeURIComponent(order)}`:null,readOrder,{shouldRetryOnError:false});
+  const lookup=order?`/api/procurement/com02-receipt-review?oc=${encodeURIComponent(order)}`:null;
+  const {data,error,isValidating,mutate}=useSWR(lookup?[lookup,cacheScope] as const:null,([url])=>readOrder(url),{shouldRetryOnError:false,revalidateOnMount:true});
   const result=!isValidating&&!error?data:undefined;
   return <section id="revision-recepcion-com02" aria-labelledby="titulo-recepcion-com02" className="scroll-mt-20 space-y-4 rounded-xl bg-muted/45 p-4 sm:p-5">
     <div>
@@ -36,7 +41,7 @@ export function Com02ReceiptReview() {
       <h2 id="titulo-recepcion-com02" className="mt-1 text-lg font-semibold">Revisar recepción por línea de OC</h2>
       <p className="mt-1 text-sm text-muted-foreground">Consulta una OC operativa de MOTIL. Las órdenes Laudus y de prueba no aparecen en esta consulta.</p>
     </div>
-    <form className="space-y-2" onSubmit={event=>{
+    {!embedded && <form className="space-y-2" onSubmit={event=>{
       event.preventDefault();
       const parsed=parsePilotOrderNumber(input);
       setInvalid(!parsed);
@@ -50,8 +55,9 @@ export function Com02ReceiptReview() {
         <Button variant="outline" type="submit">Consultar OC</Button>
       </div>
       {invalid && <p role="alert" className="text-xs text-destructive">Ingresa un número de OC válido.</p>}
-    </form>
+    </form>}
     <div aria-live="polite" className="space-y-3 text-sm">
+      {embedded&&!order&&<p className="text-muted-foreground">Ingresa y consulta una OC para ver su recepción.</p>}
       {order&&isValidating&&<p>Consultando la OC…</p>}
       {order&&!isValidating&&error&&<p>No se pudo verificar el detalle. No significa que no exista recepción.</p>}
       {result?.state==='not_found'&&<p>No encontramos una OC operativa con ese número.</p>}
@@ -72,6 +78,7 @@ export function Com02ReceiptReview() {
         </li>)}</ul>:<p>No hay líneas de OC vinculadas.</p>}
       </>}
     </div>
+    {!embedded && <Link className="inline-block text-sm font-medium underline underline-offset-4" href={com02CaseHref(null,result?.state==='review'?order:null)}>Revisar junto a un vale</Link>}
     <p className="text-xs text-muted-foreground">Solo consulta. Recepción y aceptación no acreditan retiro por vale ni asignación a una OT.</p>
   </section>;
 }

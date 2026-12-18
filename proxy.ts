@@ -52,6 +52,7 @@ const DASHBOARD_ROUTE_MODULES: Array<{ prefix: string; modules: string[] }> = [
   { prefix: '/dashboard/legal/cierre-mensual', modules: ['legal_contratos'] },
   { prefix: '/dashboard/mantenimiento', modules: ['mant_operaciones', 'mant_gerencial', 'mant_recursos', 'mant_documentos'] },
   { prefix: '/dashboard/produccion', modules: ['prod_operaciones', 'prod_geologia', 'prod_topografia', 'prod_quimica', 'prod_sondaje_exploracion', 'prod_sondaje_produccion', 'prod_telemetria'] },
+  { prefix: '/dashboard/piloto-com02', modules: ['bodega_inventario', 'fin_compras'] },
   { prefix: '/dashboard/bodega', modules: ['bodega_inventario', 'bodega_documentos'] },
   { prefix: '/dashboard/compras', modules: ['fin_compras'] },
   { prefix: '/dashboard/finanzas', modules: ['fin_finanzas'] },
