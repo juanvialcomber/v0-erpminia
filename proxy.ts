@@ -48,6 +48,8 @@ const PUBLIC_API_ROUTES = new Set([
 ]);
 
 const DASHBOARD_ROUTE_MODULES: Array<{ prefix: string; modules: string[] }> = [
+  { prefix: '/dashboard/ingenieria/proyectos/cierre-mensual', modules: ['prod_topografia'] },
+  { prefix: '/dashboard/legal/cierre-mensual', modules: ['legal_contratos'] },
   { prefix: '/dashboard/mantenimiento', modules: ['mant_operaciones', 'mant_gerencial', 'mant_recursos', 'mant_documentos'] },
   { prefix: '/dashboard/produccion', modules: ['prod_operaciones', 'prod_geologia', 'prod_topografia', 'prod_quimica', 'prod_sondaje_exploracion', 'prod_sondaje_produccion', 'prod_telemetria'] },
   { prefix: '/dashboard/bodega', modules: ['bodega_inventario', 'bodega_documentos'] },
@@ -244,6 +246,7 @@ function financeManagerAllowed(path: string, method: string): boolean {
   // Route-level finance permissions and organization checks govern review decisions.
   if (path === '/api/integrations/laudus/finance-reconciliation-review') return readOnly || method === 'POST';
   if (path === '/api/finance/invoice-reconciliation' || path === '/api/finance/purchase-trace' || path === '/api/finance/purchase-order-evidence' || path === '/api/project-control/portfolio') return readOnly;
+  if (path === '/api/project-control/monthly-close') return readOnly || method === 'POST';
   if (path === '/api/project-control/budgets') return readOnly || method === 'POST';
   if (path.startsWith('/api/procurement/')) return readOnly;
   if (path === '/api/pipeline/operational') return readOnly;

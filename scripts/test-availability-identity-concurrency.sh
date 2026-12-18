@@ -24,3 +24,5 @@ node --test scripts/test-procurement-supply-concurrency.mjs
 node --test scripts/test-recovery-commitment-ledger.mjs
 
 node --test scripts/test-project-budget-workspace.mjs
+
+node --test scripts/test-project-monthly-close.mjs

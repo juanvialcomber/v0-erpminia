@@ -28,6 +28,7 @@ const primaryItems: FinanceItem[] = [
 ];
 
 const secondaryItems: FinanceItem[] = [
+  { href: '/dashboard/finanzas/cierre-mensual', label: 'Cierre mensual' },
   { href: '/dashboard/finanzas/presupuestos', label: 'Presupuestos' },
   { href: '/dashboard/finanzas/activos', label: 'Activos' },
   { href: '/dashboard/finanzas/trazabilidad', label: 'Trazabilidad' },
