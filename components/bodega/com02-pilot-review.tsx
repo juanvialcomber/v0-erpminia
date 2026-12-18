@@ -65,7 +65,7 @@ export function Com02PilotReview({caseReference,cacheScope='standalone'}:{caseRe
       {error && folio && !isValidating && <p>{stateCopy.unavailable}</p>}
       {result && result.state!=='review' && <p className="font-medium">{stateCopy[result.state]}</p>}
       {result?.state==='review' && <>
-        <p className="font-medium">Vale encontrado. Aún no acredita recepción de OC ni movimiento de stock.</p>
+        <p className="font-medium">Vale encontrado. El vale por sí solo no acredita recepción de OC ni movimiento de stock.</p>
         <dl className="grid gap-2 sm:grid-cols-2">
           <div><dt className="text-muted-foreground">OT vinculada al vale</dt><dd>
             {'number' in result.workOrder
@@ -77,6 +77,12 @@ export function Com02PilotReview({caseReference,cacheScope='standalone'}:{caseRe
         {result.lines.length ? <ul className="space-y-2">{result.lines.map(line=><li key={line.id} className="space-y-1 rounded-lg bg-background/60 p-3">
           <p className="font-medium [overflow-wrap:anywhere]">{[line.sku,line.name].filter(Boolean).join(' · ') || 'Material sin identificación visible'}</p>
           <p>Solicitado: {amount(line.requested,line.unit)} · Entrega anotada en el vale: {amount(line.recorded,line.unit)}</p>
+          {line.movement?.state==='recorded' && <>
+            <p className="font-medium">Salida histórica registrada: {amount(line.movement.quantity,line.unit)} en {line.movement.issueCount} {line.movement.issueCount===1?'movimiento':'movimientos'}.</p>
+            {line.movement.withoutIssueCount>0 && <p>{line.movement.withoutIssueCount} {line.movement.withoutIssueCount===1?'entrega anotada sin salida vinculada':'entregas anotadas sin salida vinculada'}.</p>}
+          </>}
+          {line.movement?.state==='not_linked' && <p className="text-muted-foreground">No se encontró una salida vinculada a esta línea del vale.</p>}
+          {line.movement?.state==='unavailable' && <p className="text-muted-foreground">No se pudo verificar el respaldo de salida de esta línea.</p>}
           {line.pending && <p className="font-medium">Entrega pendiente de conciliación de stock.</p>}
         </li>)}</ul> : <p>No hay líneas de material disponibles en esta consulta.</p>}
         {folio && <Link className="inline-block font-medium underline underline-offset-4" href={`/dashboard/bodega/vales?folio=${encodeURIComponent(folio)}`}>Abrir el vale en Bodega</Link>}
@@ -92,6 +98,6 @@ export function Com02PilotReview({caseReference,cacheScope='standalone'}:{caseRe
       <Link className="mt-2 inline-block font-medium text-foreground underline underline-offset-4" href="/dashboard/compras/flujo#revision-recepcion-com02">Revisar partidas de la OC en Compras</Link>
     </details>
     {!embedded && <Link className="inline-block text-sm font-medium underline underline-offset-4" href={com02CaseHref(result?.state==='review'?folio:null,null)}>Revisar junto a una OC</Link>}
-    <p className="text-xs text-muted-foreground">Solo consulta. No modifica saldos, vales ni el estado de la Gantt.</p>
+    <p className="text-xs text-muted-foreground">Solo consulta. Una salida histórica no verifica devoluciones, saldo actual ni vínculo con una recepción de OC.</p>
   </section>;
 }

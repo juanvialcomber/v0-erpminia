@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { voucherContext } from '@/lib/bodega/voucher-context';
+import { readVoucherMovementEvidence } from '@/lib/bodega/read-voucher-movement-evidence';
 import { exactVoucherWorkOrder, type VoucherWorkOrderEvidence } from '@/lib/bodega/voucher-work-order-evidence.mjs';
 import { parseVoucherFolio } from '@/lib/bodega/voucher-queue.mjs';
 import { pendingDeliveryEvidence, pendingDeliveryFilters, pendingOpeningContext, PENDING_DELIVERY_PAGE_SIZE } from '@/lib/bodega/pending-deliveries.mjs';
@@ -143,8 +144,10 @@ export async function GET(request: NextRequest) {
     ]);
     if (error || users.error || warehouses.error || orders.error || requesters.error) throw error || users.error || warehouses.error || orders.error || requesters.error;
     const voucherRows = (rows || []) as Array<{
+      id: string;
       warehouse_id: string;
-      warehouse_consumption_voucher_lines: Array<{ id: string; canonical_product_id: string }>;
+      work_order_id: string | null;
+      warehouse_consumption_voucher_lines: Array<{ id: string; canonical_product_id: string; delivered_exact?: string }>;
       [key: string]: unknown;
     }>;
     // Only an exact folio already visible to this account can identify the historical OT.
@@ -163,6 +166,19 @@ export async function GET(request: NextRequest) {
         }
       }
     }
+    // Scope extra ledger evidence to reviewers of the exact Central voucher.
+    // Requesters, the picker and QR reads keep their existing payload and permissions.
+    const exactVoucher = voucherRows.length === 1 ? voucherRows[0] : null;
+    const centralPosition = warehouses.data?.length === 1 && warehouses.data[0].id;
+    const movementEvidence = folio && (access.can_approve || access.can_deliver) && exactVoucher
+      && centralPosition === exactVoucher.warehouse_id
+      ? await readVoucherMovementEvidence(db, org, {
+        id:exactVoucher.id,warehouseId:exactVoucher.warehouse_id,workOrderId:exactVoucher.work_order_id,
+        lines:(exactVoucher.warehouse_consumption_voucher_lines || []).map(line=>({
+          id:line.id,productId:line.canonical_product_id,delivered:line.delivered_exact ?? null,
+        })),
+      })
+      : undefined;
     const productIds = Array.from(new Set(voucherRows.flatMap(v => (v.warehouse_consumption_voucher_lines || []).map(line => line.canonical_product_id))));
     const warehouseIds = Array.from(new Set(voucherRows.map(v => v.warehouse_id)));
     const lineIds = voucherRows.flatMap(v => (v.warehouse_consumption_voucher_lines || []).map(line => line.id));
@@ -210,7 +226,7 @@ export async function GET(request: NextRequest) {
         stockReconciliationPending: pendingQueueLines.has(line.id),
       })),
     }));
-    return NextResponse.json({ rows: rowsWithStockStatus, users: users.data, warehouses: warehouses.data, orders: orders.data, requesters: requesters.data, access, settings, actorId: context.userId, checkedAt, ...(workOrderEvidence ? { workOrderEvidence } : {}) }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ rows: rowsWithStockStatus, users: users.data, warehouses: warehouses.data, orders: orders.data, requesters: requesters.data, access, settings, actorId: context.userId, checkedAt, ...(workOrderEvidence ? { workOrderEvidence } : {}), ...(movementEvidence === undefined ? {} : { movementEvidence }) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return NextResponse.json({ error: 'No se pudieron cargar los vales.' }, { status: 503 });
   }
