@@ -81,6 +81,7 @@ export function Com02PilotReview() {
         <li>Compras y Bodega contrastan la línea de OC en Laudus, lo recibido físicamente y lo aceptado.</li>
         <li>Vinculan esa recepción con la línea exacta del vale y comprueban el movimiento publicado y su asignación a la misma OT. Un vale aprobado no demuestra entrega.</li>
       </ol>
+      <Link className="mt-2 inline-block font-medium text-foreground underline underline-offset-4" href="/dashboard/compras/flujo#revision-recepcion-com02">Revisar partidas de la OC en Compras</Link>
     </details>
     <p className="text-xs text-muted-foreground">Solo consulta. No modifica saldos, vales ni el estado de la Gantt.</p>
   </section>;
