@@ -186,7 +186,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
             {(workOrder.canonical_asset_id || workOrder.asset_id) ? <Button asChild variant="outline"><Link href={`/dashboard/mantenimiento/equipos/${workOrder.canonical_asset_id || workOrder.asset_id}`}>Ficha 360</Link></Button> : null}
           </div>
         </header>
-        <WorkOrderExecutionPanel workOrderId={id} readOnly />
+        <WorkOrderExecutionPanel workOrderId={id} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} readOnly />
         <WorkOrderFluidUsagePanel workOrderId={id} readOnly />
         <WorkOrderWastePanel workOrderId={id} readOnly />
         <WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} />
@@ -385,7 +385,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
           <WorkOrderMaterialCoverage workOrderId={id} />
           <WorkOrderPartsPanel workOrderId={id} />
           <WorkOrderPurchasingFlow workOrderId={id} />
-          <WorkOrderExecutionPanel workOrderId={id} />
+          <WorkOrderExecutionPanel workOrderId={id} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} />
           <EntityTimeline entity="work_order" id={id} limit={50} />
         </div>
       </details>
@@ -478,7 +478,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
       <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /><Link className="mt-2 inline-block text-sm text-primary underline" href={"/dashboard/bodega/materiales-mantenimiento?ot="+encodeURIComponent(id)}>Conciliar materiales de esta OT en Bodega</Link></div>
       <WorkOrderPartsPanel workOrderId={id} />
       <WorkOrderPurchasingFlow workOrderId={id} />
-      <WorkOrderExecutionPanel workOrderId={id} />
+      <WorkOrderExecutionPanel workOrderId={id} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} />
     </> : null}
     {!isHistorical ? <><WorkOrderFluidUsagePanel workOrderId={id} />
         <WorkOrderWastePanel workOrderId={id} /><WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} /></> : null}
