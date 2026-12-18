@@ -8,7 +8,8 @@ test('OT numbering derives from the latest yearly sequence instead of row count'
   assert.match(route, /const prefix = isEmergencyWork \? `OTE-\$\{year\}-` : `OT-\$\{year\}-`/);
   assert.match(route, /like\('work_order_number', `\$\{prefix\}%`\)/);
   assert.match(route, /order\('work_order_number', \{ ascending: false \}\)/);
-  assert.doesNotMatch(route, /count:\s*'exact'/);
+  const createHandler = route.slice(route.indexOf('export async function POST'));
+  assert.doesNotMatch(createHandler, /count:\s*'exact'/);
 });
 
 test('OT creation retries boundedly when the unique work-order number collides', () => {

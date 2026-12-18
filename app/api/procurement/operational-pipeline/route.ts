@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { uuid } from '@/lib/bodega/voucher-input.mjs';
 import { confirmedInvoiceCurrency, INVOICE_CURRENCY_REQUIRED, INVOICE_CURRENCY_MISMATCH, isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
-import { scopedIntakeCount } from '@/lib/procurement/scoped-operational-evidence';
+import { countDashboardStates, MODULE_DASHBOARD_LIMIT, PURCHASE_DASHBOARD_STAGES, hasExplicitDashboardTestTag } from '@/lib/dashboard/module-dashboard-counts.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
@@ -19,11 +19,15 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({error:'Organización no disponible.'},{status:403});
   if (request.nextUrl.searchParams.get('scope') === 'resumen-gerencia') {
     const headers = {'Cache-Control':'private, no-store'};
-    const { count, error } = await scopedIntakeCount(context.supabase, context.organizationId)
-      .in('status', ['draft','submitted','quoted']);
-    if (error || count == null)
+    const result = await context.supabase.from('procurement_intake_requests')
+      .select('id,status,request_number',{count:'exact'})
+      .eq('organization_id', context.organizationId).eq('evidence_scope','operational')
+      .in('status', PURCHASE_DASHBOARD_STAGES).order('id').limit(MODULE_DASHBOARD_LIMIT+1);
+    const stages = countDashboardStates(result, PURCHASE_DASHBOARD_STAGES, row=>row.status,
+      row=>hasExplicitDashboardTestTag(row.request_number));
+    if (!stages)
       return NextResponse.json({error:'No se pudo comprobar el total de solicitudes operativas.'},{status:503,headers});
-    return NextResponse.json({source:'motil_procurement_intake',active:count,generatedAt:new Date().toISOString()},{headers});
+    return NextResponse.json({source:'motil_procurement_intake',active:stages.total,stages:stages.counts,generatedAt:new Date().toISOString()},{headers});
   }
 
   const focus=request.nextUrl.searchParams.get('invoiceId');

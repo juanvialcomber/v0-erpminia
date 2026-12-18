@@ -57,6 +57,7 @@ export async function GET(request:NextRequest) {
       const awaitingApproval=rows.filter(row=>row.stage==='approval').length;
       return NextResponse.json({
         source:'motil_invoice_handoff', total:rows.length, awaitingApproval,
+        awaitingReceipt:rows.filter(row=>row.stage==='receipt').length,
         awaitingEvidenceOrCorrection:rows.length-awaitingApproval, generatedAt:new Date().toISOString(),
       },{headers});
     }
