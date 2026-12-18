@@ -14,3 +14,13 @@ export function firstReviewDocuments<T extends ReviewDocument>(folder: ReviewFol
 export function summarizeEeccReview(folders: readonly ReviewFolder<ReviewDocument>[], period?: string | null): {
   total: number; awaitingFiles: number; firstReview: number; secondReview: number; approved: number; rejected: number;
 };
+
+export interface EeccQueueFilters {
+  query?: string;
+  period?: string | null;
+  unassignedOnly?: boolean;
+}
+export function matchesEeccQueueFilters(
+  folder: { empresa_nombre?: string | null; empresa_rut?: string | null; compliance_period?: string | null },
+  filters?: EeccQueueFilters,
+): boolean;

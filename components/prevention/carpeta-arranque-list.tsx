@@ -11,7 +11,7 @@ import {
   CheckCircle2, AlertCircle, Clock, CircleDot,
   ChevronDown, ChevronUp, Download, Eye, Send, Loader2,
 } from 'lucide-react';
-import { firstReviewDocuments } from '@/lib/eecc-review-queue.mjs';
+import { firstReviewDocuments, matchesEeccQueueFilters, type EeccQueueFilters } from '@/lib/eecc-review-queue.mjs';
 import { cn } from '@/lib/utils';
 import { EeccPdfPreview } from '@/components/prevention/eecc-pdf-preview';
 // Tipos
@@ -252,7 +252,7 @@ function ReviewModal({
   );
 }
 // Lista principal
-export default function CarpetaArranqueList({ status, onReviewSaved }: { status: string; onReviewSaved?: () => void }) {
+export default function CarpetaArranqueList({ status, filters, onReviewSaved }: { status: string; filters?: EeccQueueFilters; onReviewSaved?: () => void }) {
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -274,7 +274,9 @@ export default function CarpetaArranqueList({ status, onReviewSaved }: { status:
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  const scoped = Boolean(filters?.query?.trim() || filters?.period || filters?.unassignedOnly);
   const filtered = carpetas.filter(c => {
+    if (!matchesEeccQueueFilters(c, filters)) return false;
     if (status === 'todas') return true;
     if (status === 'en_revision_l1') return firstReviewDocuments(c).length > 0;
     if (status === 'en-revision') return ['en_revision_l1', 'en_revision_l2'].includes(c.status);
@@ -298,13 +300,16 @@ export default function CarpetaArranqueList({ status, onReviewSaved }: { status:
     return (
       <Card>
         <CardContent className="py-12 text-center">
-          <p className="text-muted-foreground">{status === 'en_revision_l1' ? 'No hay documentos por revisar.' : 'No hay carpetas en este estado.'}</p>
+          <p role="status" className="text-muted-foreground">{scoped ? 'No hay carpetas que coincidan con estos filtros en esta pestaña.' : status === 'en_revision_l1' ? 'No hay documentos por revisar.' : 'No hay carpetas en este estado.'}</p>
         </CardContent>
       </Card>
     );
   }
   return (
     <>
+      {scoped ? <p role="status" className="text-sm text-muted-foreground">
+        {filtered.length} {filtered.length === 1 ? 'carpeta coincide' : 'carpetas coinciden'} en esta pestaña.
+      </p> : null}
       <div className="space-y-3">
         {filtered.map(carpeta => {
           const docs = carpeta.carpeta_documentos || [];
@@ -319,14 +324,14 @@ export default function CarpetaArranqueList({ status, onReviewSaved }: { status:
                 <div className="p-4 flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-3 flex-wrap">
-                      <h3 className="font-semibold text-base truncate">{carpeta.empresa_nombre}</h3>
+                      <h3 className="break-words font-semibold text-base">{carpeta.empresa_nombre}</h3>
                       {carpeta.status === 'pendiente' && !hasReviewableFiles ? <Badge variant="outline">Sin archivos</Badge> : <StatusBadge status={carpeta.status} />}
                     </div>
                     <div className="flex items-center gap-4 mt-1 flex-wrap">
                       {carpeta.empresa_rut && (
                         <span className="text-xs text-muted-foreground">RUT: {carpeta.empresa_rut}</span>
                       )}
-                      <span className="text-xs text-muted-foreground">{carpeta.contacto_email}</span>
+                      <span className="break-all text-xs text-muted-foreground">{carpeta.contacto_email}</span>
                       <span className="text-xs text-muted-foreground">
                         Creada: {new Date(carpeta.created_at).toLocaleDateString('es-CL')}
                       </span>
@@ -336,6 +341,10 @@ export default function CarpetaArranqueList({ status, onReviewSaved }: { status:
                     </div>
                   </div>
                   <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    aria-label={`${isExpanded ? 'Ocultar' : 'Ver'} documentos de ${carpeta.empresa_nombre}`}
+                    aria-controls={isExpanded ? `eecc-docs-${carpeta.id}` : undefined}
                     onClick={() => setExpanded(isExpanded ? null : carpeta.id)}
                     className="flex-shrink-0 p-1.5 rounded-md hover:bg-muted transition-colors"
                   >
@@ -413,21 +422,21 @@ export default function CarpetaArranqueList({ status, onReviewSaved }: { status:
                 </div>
                 {/* Expanded: document grid */}
                 {isExpanded && (
-                  <div className="border-t mx-0 px-4 pb-4 pt-3 space-y-1.5">
+                  <div id={`eecc-docs-${carpeta.id}`} className="border-t mx-0 px-4 pb-4 pt-3 space-y-1.5">
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Documentos</p>
-                    {docs
+                    {[...docs]
                       .sort((a, b) => a.slot_index - b.slot_index)
                       .map(doc => (
                         <div key={doc.slot_index} className={cn(
-                          'flex items-center justify-between gap-3 p-2 rounded-md border text-sm',
+                          'flex flex-wrap items-center justify-between gap-2 rounded-md border p-2 text-sm sm:flex-nowrap',
                           !doc.file_name && 'bg-muted/30 border-dashed',
                           doc.file_name && 'border-border',
                         )}>
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <div className="flex min-w-0 flex-1 basis-full items-center gap-2 sm:basis-auto">
                             <ReviewDots l1={doc.l1_status} l2={doc.l2_status} />
                             <span className="text-xs text-muted-foreground flex-shrink-0 tabular-nums w-5">{doc.slot_index}.</span>
                             <div className="min-w-0">
-                              <p className="text-xs font-medium leading-tight truncate">{doc.documento_nombre}</p>
+                              <p className="break-words text-xs font-medium leading-tight">{doc.documento_nombre}</p>
                               {doc.file_name && (
                                 <p className="text-xs text-muted-foreground truncate">{doc.file_name}</p>
                               )}
