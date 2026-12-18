@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import {useState} from 'react';
 import useSWR from 'swr';
-import {ArrowRight,RefreshCw} from 'lucide-react';
+import {ArrowRight,RefreshCw,UserRound} from 'lucide-react';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
 import {StatePanel} from '@/components/ui/state-panel';
 import {ManagementModuleSummary} from './management-module-summary';
+import {MANAGEMENT_PROFILE_HREF} from '@/lib/dashboard/management-profile.mjs';
 import {buildGeneralManagementAgenda,generalManagementAreaLinks,generalManagementMode,type GeneralManagementCard,type GeneralManagementCommitments,type GeneralManagementInbox} from '@/lib/dashboard/general-management.mjs';
 
 const chileClock=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'});
@@ -78,13 +79,19 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
         <p className="mt-2 max-w-xl text-sm text-muted-foreground">Consulta el estado de los módulos y abre el flujo donde se resuelve cada tema.</p>
         {mode==='admin_review'&&<p className="mt-2 text-xs text-muted-foreground">Vista de administración: la agenda corresponde a tu cuenta. No representa los pendientes de otro cargo.</p>}
       </div>
+      <nav aria-label="Accesos de Gerencia" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <Link href="#gerencia-intervencion" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Ir a mi agenda</Link>
+        <Link href={MANAGEMENT_PROFILE_HREF} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded bg-muted px-3 text-sm font-medium hover:bg-muted/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <UserRound aria-hidden="true" className="size-4"/> Perfil y accesos
+        </Link>
+      </nav>
     </header>
 
     <ManagementModuleSummary modules={links} session={sessionKey}/>
 
     <section aria-labelledby="gerencia-intervencion" className="space-y-3 rounded-lg bg-muted/40 p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div><h2 id="gerencia-intervencion" className="text-lg font-semibold">{mode==='admin_review'?'Agenda de mi cuenta':'Requiere mi intervención'}</h2>
+        <div><h2 id="gerencia-intervencion" tabIndex={-1} className="scroll-mt-20 text-lg font-semibold">{mode==='admin_review'?'Agenda de mi cuenta':'Requiere mi intervención'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">Asignaciones y escalaciones a tu cargo, primero las críticas.</p></div>
         <div className="flex flex-wrap items-center gap-3">
           {complete&&!loading?<span className="text-sm font-medium tabular-nums">{agenda.rows.length} {agenda.rows.length===1?'pendiente':'pendientes'}</span>:null}
