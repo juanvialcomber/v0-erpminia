@@ -1,5 +1,8 @@
 'use client';
 
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
+import { financeConciliationReturnHref, focusLaudusInvoice } from '@/lib/finance/laudus-case-navigation.mjs';
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { PurchaseEvidenceRequest } from '@/components/finance/purchase-evidence-request';
@@ -39,13 +42,35 @@ const statusLabels: Record<string, string> = {
   credit_adjustment: 'Ajuste de crédito en Laudus',
 };
 
+function InvoiceCard({invoice,order,selected=false}:{invoice:LaudusTraceInvoice;order:Result['order'];selected?:boolean}) {
+  return <article className={`space-y-2 rounded-lg p-3 text-sm ${selected?'bg-primary/12':'bg-muted/40'}`}>
+            {selected?<p className="text-xs font-semibold">Factura consultada</p>:null}
+            <div className="flex flex-wrap justify-between gap-1">
+              <h4 className="font-medium">{invoice.number ? 'Factura ' + invoice.number : 'Factura sin folio verificado'} · ID Laudus {invoice.id}</h4>
+              <span>{(invoice.paymentStatus && statusLabels[invoice.paymentStatus]) || 'Pago sin estado verificado'}</span>
+            </div>
+            <dl className="grid gap-2 sm:grid-cols-3">
+              {[['Total factura',invoice.total],['Aplicado en Laudus',invoice.paid],['Saldo según Laudus',invoice.outstanding]].map(([label, raw]) => <div key={label}>
+                <dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{formatMoney(raw, invoice.currency)}</dd>
+              </div>)}
+            </dl>
+            <p className="text-xs text-muted-foreground">Último pago informado: {dateLabel(invoice.lastPaymentAt)}. Los importes corresponden a la factura completa, no al total de la OC. Conciliación bancaria no verificada en esta consulta.</p>
+            <p className="break-words text-xs text-muted-foreground">{invoice.guides.length ? 'Guías identificadas en la factura: ' + invoice.guides.map(guide => guide.number || 'ID ' + guide.id).join(', ') : 'Sin guía identificada en la traza de la factura.'}</p>
+            {(invoice.otherOrders > 0 || invoice.partialOrigin) && <p className="text-xs font-medium">La factura tiene otros orígenes o trazas sin resolver. No atribuyas el total a esta OC.</p>}
+            <PurchaseEvidenceRequest orderId={order.id} orderNumber={order.number}
+              invoiceId={invoice.id} invoiceNumber={invoice.number} supplier={order.supplier}/>
+          </article>;
+}
+
 export function LaudusOrderTrace() {
   const [input, setInput] = useState('');
   const [lookup, setLookup] = useState('');
   const [invoiceId,setInvoiceId]=useState('');
+  const [returnHref,setReturnHref]=useState<string|null>(null);
   useEffect(() => {
     const params=new URLSearchParams(window.location.search);
     const invoice=params.get('facturaId'), value=params.get('laudusId');
+    setReturnHref(financeConciliationReturnHref(params));
     if (isLaudusOrderId(invoice)) setInvoiceId(invoice);
     else if (isLaudusOrderId(value)) { setInput(value); setLookup(value); }
 
@@ -62,8 +87,13 @@ export function LaudusOrderTrace() {
     orderId ? '/api/finance/laudus-order-trace?id=' + encodeURIComponent(orderId) : null,
     read<Result>, { shouldRetryOnError: false, revalidateOnFocus: false },
   );
+  const invoiceView=focusLaudusInvoice(data?.invoices??[],invoiceId);
   return <section id="consulta-laudus" className="scroll-mt-20 space-y-3 rounded-xl bg-card p-4" aria-label="Consulta de una OC Laudus">
-    <header><h2 className="text-lg font-semibold">Consultar una OC Laudus</h2>
+    <header>
+      {returnHref?<Link className="mb-2 inline-flex min-h-10 items-center gap-2 rounded-md bg-muted/70 px-3 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary" href={returnHref}>
+        <ArrowLeft className="size-4" aria-hidden="true"/>Volver a conciliación
+      </Link>:null}
+      <h2 className="text-lg font-semibold">Consultar una OC Laudus</h2>
       <p className="mt-1 text-sm text-muted-foreground">Busca por ID interno Laudus, no por folio impreso. Verás las facturas vinculadas y los pagos informados por la fuente.</p></header>
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
@@ -98,23 +128,17 @@ export function LaudusOrderTrace() {
         <OrderReceiptEvidence orderId={data.order.canonicalId} showPurchaseLink/>
         {data.invoices.length ? <div className="space-y-2">
           <h3 className="text-sm font-semibold">Facturas con vínculo exacto a esta OC</h3>
-          {data.invoices.map(invoice => <article key={invoice.id} className="space-y-2 rounded-md bg-muted/40 p-3 text-sm">
-            <div className="flex flex-wrap justify-between gap-1">
-              <h4 className="font-medium">{invoice.number ? 'Factura ' + invoice.number : 'Factura sin folio verificado'} · ID Laudus {invoice.id}</h4>
-              <span>{(invoice.paymentStatus && statusLabels[invoice.paymentStatus]) || 'Pago sin estado verificado'}</span>
-            </div>
-            <dl className="grid gap-2 sm:grid-cols-3">
-              {[['Total factura',invoice.total],['Aplicado en Laudus',invoice.paid],['Saldo según Laudus',invoice.outstanding]].map(([label, raw]) => <div key={label}>
-                <dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-semibold tabular-nums">{formatMoney(raw, invoice.currency)}</dd>
-              </div>)}
-            </dl>
-            <p className="text-xs text-muted-foreground">Último pago informado: {dateLabel(invoice.lastPaymentAt)}. Los importes corresponden a la factura completa, no al total de la OC. Conciliación bancaria no verificada en esta consulta.</p>
-            <p className="break-words text-xs text-muted-foreground">{invoice.guides.length ? 'Guías identificadas en la factura: ' + invoice.guides.map(guide => guide.number || 'ID ' + guide.id).join(', ') : 'Sin guía identificada en la traza de la factura.'}</p>
-            {(invoice.otherOrders > 0 || invoice.partialOrigin) && <p className="text-xs font-medium">La factura tiene otros orígenes o trazas sin resolver. No atribuyas el total a esta OC.</p>}
-            <PurchaseEvidenceRequest orderId={data.order.id} orderNumber={data.order.number}
-              invoiceId={invoice.id} invoiceNumber={invoice.number} supplier={data.order.supplier}/>
-          </article>)}
-        </div> : <p className="text-sm text-muted-foreground">No hay facturas con vínculo exacto en la evidencia sincronizada. Esto no demuestra que no existan facturas.</p>}
+          {invoiceView.state==='all'?invoiceView.others.map(invoice=><InvoiceCard key={invoice.id} invoice={invoice} order={data.order}/>):<>
+            {invoiceView.selected?<InvoiceCard key={invoiceId} selected invoice={invoiceView.selected} order={data.order}/>:
+              <p className="rounded-lg bg-muted/50 p-3 text-sm" role="status">
+                {invoiceView.state==='ambiguous'?'La factura solicitada aparece más de una vez. No se muestran sus importes.':'La factura solicitada no aparece entre los vínculos de esta OC. Las demás facturas no la sustituyen.'}
+              </p>}
+            {invoiceView.others.length?<details key={orderId+':'+invoiceId} className="space-y-2 rounded-lg bg-muted/35 p-3">
+              <summary className="min-h-10 cursor-pointer pt-2 text-sm font-medium focus-visible:ring-2 focus-visible:ring-primary">Ver otras facturas ({invoiceView.others.length})</summary>
+              {invoiceView.others.map(invoice=><InvoiceCard key={invoice.id} invoice={invoice} order={data.order}/>)}
+            </details>:null}
+          </>}
+        </div> : <p className="text-sm text-muted-foreground">{invoiceId?'No se pudo verificar la factura solicitada entre los vínculos de esta OC.':'No hay facturas con vínculo exacto en la evidencia sincronizada. Esto no demuestra que no existan facturas.'}</p>}
       </div> : null}
   </section>;
 }
