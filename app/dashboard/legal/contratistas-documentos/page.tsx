@@ -80,7 +80,7 @@ export default function LegalContractorDocumentsPage() {
             {[
               ['Proveedores',data?.summary.registered ?? '…'],
               ['Sin carpeta',data?.summary.without_folder ?? '…'],
-              ['En revisión',data?.summary.in_review ?? '…'],
+              ['Carpetas en revisión',data?.summary.in_review ?? '…'],
               ['Aprobados',data?.summary.approved ?? '…'],
             ].map(([label,value],index)=>(
               <div key={String(label)} className={`px-4 py-3 ${index?'border-t sm:border-l sm:border-t-0':''}`}>
@@ -111,7 +111,9 @@ export default function LegalContractorDocumentsPage() {
               </div>
             </div>
           ) : data ? (
-            <div className="border-t px-4 py-3 text-sm text-muted-foreground">Todos los proveedores activos tienen carpeta para el período actual.</div>
+            <div className="border-t px-4 py-3 text-sm text-muted-foreground">{data.summary.without_folder === 0
+              ? 'Todos los proveedores activos tienen carpeta para el período actual.'
+              : 'Hay proveedores sin carpeta, pero el detalle no está disponible.'}</div>
           ) : null}
         </section>
       )}
