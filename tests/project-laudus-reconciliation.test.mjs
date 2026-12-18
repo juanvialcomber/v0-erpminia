@@ -15,7 +15,7 @@ test('diagnostics cannot confirm project assignments or modify source or closure
   assert.match(ui,/sin imputación definitiva/i);
 });
 test('matching uses native trace item, source, product, quantities and detects inconsistent journals',()=>{
-  for(const constraint of ["ol.line_external_key=t.origin_id::text","ol.source_id=i.source_id","l.product_external_id=ol.product_external_id","l.quantity<=ol.quantity","t.n<>t.distinct_origins","j.debit is distinct from j.credit","b.external_count<>1","jsonb_agg(x.line order by x.ordinality)"])assert.ok(sql.includes(constraint),constraint);
+  for(const constraint of ["ol.line_external_key=t.origin_id::text","ol.source_id=i.source_id","l.product_external_id=ol.product_external_id","l.quantity<=ol.quantity","t.n<>t.distinct_origins","claims.quantity>ol.quantity","trace_over_quantity","j.debit is distinct from j.credit","b.external_count<>1","jsonb_agg(x.line order by x.ordinality)"])assert.ok(sql.includes(constraint),constraint);
 });
 test('scope, permissions and revisions are enforced at database and API',()=>{
   assert.match(sql,/project_control_budget_access_v1\(p_org,p_actor,true\)/);

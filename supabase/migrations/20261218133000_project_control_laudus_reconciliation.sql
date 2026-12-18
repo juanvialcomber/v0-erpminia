@@ -25,6 +25,7 @@ grant select on public.project_control_reconciliation_reviews to service_role;
 -- Scoped lookup indexes: avoid scanning an entire ledger to resolve a native item ID.
 create index if not exists project_recon_laudus_order_item_idx on integration.laudus_purchase_order_lines(organization_id,source_id,line_external_key);
 create index if not exists project_recon_laudus_trace_idx on integration.laudus_purchase_invoice_item_traces(organization_id,source_id,invoice_external_id);
+create index if not exists project_recon_laudus_trace_origin_idx on integration.laudus_purchase_invoice_item_traces(organization_id,source_id,origin_id) where origin_step='2';
 create index if not exists project_recon_laudus_invoice_period_idx on integration.laudus_purchase_invoices(organization_id,issued_date);
 create index if not exists project_recon_laudus_order_period_idx on integration.laudus_purchase_orders(organization_id,issued_date);
 create index if not exists project_recon_laudus_accounting_identity_idx on integration.laudus_accounting_entries(organization_id,external_id);
@@ -153,12 +154,31 @@ returns jsonb language sql stable security definer set search_path='' as $$
  ), trace_matches as (
    select t.id,t.invoice_item_id,t.trace_id,t.origin_step,t.origin_id,t.origin_doc_number,
      (select count(*) from lines l where l.line_external_key=t.invoice_item_id::text) invoice_line_n,
-     matches.n,matches.order_id
+     matches.n,matches.order_id,matches.over_quantity,matches.claim_digest
    from traces t cross join i
    cross join lateral (
-     select count(*) n,(array_agg(o.id order by o.id))[1] order_id
+     select count(*) n,(array_agg(o.id order by o.id))[1] order_id,coalesce(bool_or(claims.quantity>ol.quantity),false) over_quantity,
+       md5(coalesce(jsonb_agg(jsonb_build_array(ol.id,claims.digest) order by ol.id)::text,'[]')) claim_digest
      from integration.laudus_purchase_order_lines ol join integration.laudus_purchase_orders o
        on o.organization_id=ol.organization_id and o.source_id=ol.source_id and o.external_id=ol.purchase_order_external_id
+     -- All distinct observed invoice items claiming this purchase item; duplicate trace rows
+     -- do not multiply the quantity. Over-quantity is an exception, not an open balance.
+     cross join lateral (
+       select coalesce(sum(q.quantity),0) quantity,md5(coalesce(jsonb_agg(jsonb_build_array(q.id,q.quantity::text) order by q.id)::text,'[]')) digest
+       from (
+         select distinct il.id,il.quantity
+         from integration.laudus_purchase_invoice_item_traces ct
+         join integration.laudus_purchase_invoices ci on ci.organization_id=ct.organization_id and ci.source_id=ct.source_id
+           and ci.external_id=ct.invoice_external_id and ci.laudus_purchase_invoice_id=ct.laudus_purchase_invoice_id
+         join integration.laudus_purchase_invoice_lines il on il.organization_id=ci.organization_id and il.source_id=ci.source_id
+           and il.invoice_external_id=ci.external_id and il.line_external_key=ct.invoice_item_id::text
+         where ct.organization_id=p_org and ct.source_id=ol.source_id and ct.origin_id=t.origin_id and ct.origin_step='2'
+           and ci.issued_date>=o.issued_date and ci.issued_date<=now()
+           and public.project_control_recon_rut_v1(ci.supplier_tax_id)=i.rut
+           and (ct.origin_doc_number is null or o.order_number is null or ct.origin_doc_number::text=btrim(o.order_number))
+           and il.product_external_id=ol.product_external_id and il.quantity>0
+       ) q
+     ) claims
      where t.origin_step='2' and ol.organization_id=p_org and ol.source_id=i.source_id and ol.line_external_key=t.origin_id::text
        and i.rut is not null and public.project_control_recon_rut_v1(o.supplier_tax_id)=i.rut
        and (i.supplier_external_id is null or o.supplier_external_id is null or i.supplier_external_id=o.supplier_external_id)
@@ -171,9 +191,10 @@ returns jsonb language sql stable security definer set search_path='' as $$
  ), trace_summary as (
    select count(*) n,count(distinct t.trace_id) distinct_n,
     count(*) filter(where t.n<>1 or t.invoice_line_n<>1 or t.trace_id is null or t.origin_step<>'2') invalid_n,
+    count(*) filter(where t.over_quantity) over_quantity_items,
     count(distinct t.invoice_item_id) covered_items,count(distinct t.origin_id) distinct_origins,count(distinct t.order_id) orders,
     (array_agg(t.order_id order by t.id) filter(where t.n=1))[1] order_id,
-    md5(coalesce(jsonb_agg(jsonb_build_array(t.id,t.invoice_item_id,t.trace_id,t.origin_step,t.origin_id,t.origin_doc_number,t.n,t.order_id) order by t.id)::text,'[]')) trace_digest
+    md5(coalesce(jsonb_agg(jsonb_build_array(t.id,t.invoice_item_id,t.trace_id,t.origin_step,t.origin_id,t.origin_doc_number,t.n,t.order_id,t.over_quantity,t.claim_digest) order by t.id)::text,'[]')) trace_digest
    from trace_matches t
  ), sync as (
    select s.status,s.trace_count,s.laudus_purchase_invoice_id from i join integration.laudus_purchase_invoice_trace_sync s
@@ -185,6 +206,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
      when not exists(select 1 from sync s where s.status='complete' and s.trace_count=t.n) then 'trace_incomplete'
      when t.n<>t.distinct_n or t.invalid_n>0 or t.covered_items<>l.n or t.n<>t.covered_items or t.n<>t.distinct_origins then 'trace_incomplete'
      when t.orders<>1 then 'trace_split'
+     when t.over_quantity_items>0 then 'trace_over_quantity'
      else 'exact_item_chain' end trace_status
    from trace_summary t cross join line_summary l
  ), linked as (
@@ -206,7 +228,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
   'source_date',(i.issued_date at time zone 'America/Santiago')::date,'folio',i.folio,'supplier',i.supplier_name,'supplier_rut',i.rut,
   'currency',i.currency,'source_total',i.total_amount::text,'source_net',i.net_amount::text,'nominal_lines',l.nominal::text,'line_count',l.n,
   'line_digest',l.line_digest,'source_payload_hash',i.payload_hash,'status',s.code,'eligible',s.code='document_consistent',
-  'trace_status',n.trace_status,'trace_count',n.n,'covered_items',n.covered_items,'trace_digest',n.trace_digest,
+  'trace_status',n.trace_status,'trace_count',n.n,'over_quantity_items',n.over_quantity_items,'covered_items',n.covered_items,'trace_digest',n.trace_digest,
   'order_evidence',n.order_evidence,'center_id',n.order_evidence->'center_id','center_code',n.order_evidence->'center_code','center_name',n.order_evidence->'center_name',
   'candidate',coalesce(n.order_evidence->'candidate',public.project_control_recon_candidates_v1(p_org,p_period,null)),
   'financial_amount_authoritative',false)
