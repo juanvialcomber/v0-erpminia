@@ -5,7 +5,7 @@ import test from 'node:test';
 const page = readFileSync(new URL('../app/dashboard/legal/page.tsx', import.meta.url), 'utf8');
 
 test('Legal keeps observed priorities ahead of source material', () => {
-  assert.ok(page.indexOf('aria-labelledby="now-title"') < page.indexOf('<CanonicalWorkbookReview />'));
+  assert.ok(page.indexOf('aria-labelledby="now-title"') < page.indexOf('<CanonicalWorkbookReview legalPilotOnError />'));
   assert.ok(page.indexOf('legal-exceptions') < page.indexOf('Proyectos y antecedentes'));
   assert.match(page, /<SharedProjectPortfolio legalReview \/>/);
   assert.match(page, /href=\{item\.source_href\}/);
