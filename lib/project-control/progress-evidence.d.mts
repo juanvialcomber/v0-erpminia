@@ -1,0 +1,12 @@
+export type ProgressEvidenceState='documented'|'reference'|'review'|'missing';
+export type ProgressEvidenceEntry={id:string;name:string;area:string|null;status:ProgressEvidenceState;percent:number|null;observedOn:string|null;reference:string|null;documentName:string|null;href:string|null};
+export type ProgressEvidenceSnapshot={source:'motil_project_progress';area:'engineering'|'finance';cut:string;today:string;generatedAt:string;total:number;counts:Record<ProgressEvidenceState,number>;entries:ProgressEvidenceEntry[]};
+export type EvidencePortfolio={area:string;project_total:number;projects:Array<{id:string;project_name:string;requesting_area:string|null}>};
+export type ProgressHistory={id:string;organization_id:string;project_id:string;observed_on:string;recorded_at:string;physical_progress_pct:number|string;source_reference:string;source_document_id:string|null;source_sha256:string|null};
+export type ProgressDocument={id:string;organization_id:string;original_name:string|null;area:string;storage_bucket:string|null;status:string;sha256:string|null};
+export const PROJECT_EVIDENCE_HREF:string;
+export const PROJECT_HISTORY_LIMIT:number;
+export const projectEvidenceLabels:Readonly<Record<ProgressEvidenceState,string>>;
+export function projectChileDate(now?:Date):string;
+export function validProgressCut(value:unknown,today:string):value is string;
+export function projectProgressEvidence(input:{portfolio:EvidencePortfolio;history:ProgressHistory[];documents:ProgressDocument[];organizationId:string;cut:string;today:string;generatedAt:string}):ProgressEvidenceSnapshot|null;
