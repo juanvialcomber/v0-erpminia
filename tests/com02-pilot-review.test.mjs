@@ -11,7 +11,7 @@ const review=(changes={})=>com02PilotReview({...payload,rows:[{...row,...changes
 test('exact Central folio is a review, never proof of receipt or stock even when marked delivered',()=>{
   const result=review({status:'delivered'});
   assert.deepEqual(result,{state:'review',workOrder:{id:'ot',number:'OT-42',state:'open'},receiver:'Receptor',lines:[{
-    id:'line',sku:'ABC',name:'Filtro',unit:'Unidad',requested:'2.000000',recorded:'1.000000',pending:false,
+    id:'line',sku:'ABC',name:'Filtro',unit:'Unidad',requested:'2.000000',recorded:'1.000000',pending:false,movement:null,
   }]});
   assert.equal(review({warehouse_consumption_voucher_lines:[{...line,stockReconciliationPending:true}]}).lines[0].pending,true);
   assert.equal(review({warehouse_consumption_voucher_lines:[{...line,delivered_exact:null}]}).lines[0].recorded,null);
@@ -35,6 +35,6 @@ test('general Bodega page mounts an opt-in exact read; focused material pages st
   const ui=readFileSync('components/bodega/com02-pilot-review.tsx','utf8');
   assert.match(page,/!focus && !invalidFocus && <Com02PilotReview/);
   assert.match(ui,/folio \? .*\/api\/bodega\/vales\?folio=/);
-  assert.match(ui,/Aún no acredita recepción de OC ni movimiento de stock/);
+  assert.match(ui,/El vale por sí solo no acredita recepción de OC ni movimiento de stock/);
   assert.doesNotMatch(ui,/method:\s*['"](?:POST|PUT|DELETE|PATCH)/);
 });
