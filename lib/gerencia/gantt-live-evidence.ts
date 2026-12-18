@@ -6,6 +6,7 @@ import { readMinasStockSource } from '@/lib/production/minas-stock-source';
 import { readDocumentedProgram } from '@/lib/production/documented-program';
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { canReadGanttEvidence, summarizeScopedGanttPurchases, summarizeGanttSource, summarizeGanttPlant, summarizeObservedPayables } from './gantt-live-evidence.mjs';
+import { summarizeCentralPilotOpenings, type PilotOpeningSummary } from './gantt-pilot-acceptance.mjs';
 import { summarizeStockPeriod } from '@/lib/production/stock-reconciliation.mjs';
 
 type SourceEvidence = { state: string; file: string|null; start: string|null; end: string|null };
@@ -15,6 +16,7 @@ export type GanttLiveEvidence = {
   asOf: string;
   reviewAreas?: ReviewEvidence;
   day: string;
+  bodegaPilot?: PilotOpeningSummary | null;
   minas: { stock: SourceEvidence; statistics: SourceEvidence; program: ProgramEvidence; balance: Omit<ReturnType<typeof summarizeStockPeriod>,'daily'> | null } | null;
   compras: PurchaseEvidence | null;
   planta: ReturnType<typeof summarizeGanttPlant> | null;
@@ -100,17 +102,41 @@ async function readFinance(context: OrganizationSuccessContext) {
   }
 }
 
+async function readBodegaPilot(context: OrganizationSuccessContext): Promise<PilotOpeningSummary> {
+  const missing = summarizeCentralPilotOpenings(null, null);
+  try {
+    const db = context.supabase;
+    const org = context.organizationId;
+    const warehouse = await db.from('warehouses').select('id')
+      .eq('organization_id', org).eq('code', '002').maybeSingle();
+    if (warehouse.error || !warehouse.data) return missing;
+    const warehouseId = warehouse.data.id;
+    const [positions, openings] = await Promise.all([
+      db.from('bodega_motil_pilot_stock_v1').select('canonical_product_id,count_id', { count: 'exact' })
+        .eq('organization_id', org).eq('warehouse_id', warehouseId).limit(101),
+      db.from('bodega_motil_movement_book_v1').select('canonical_product_id,count_id', { count: 'exact' })
+        .eq('organization_id', org).eq('warehouse_id', warehouseId).eq('movement_kind', 'opening')
+        .eq('posting_state', 'posted').limit(101),
+    ]);
+    if (positions.error || openings.error || positions.count !== positions.data?.length || openings.count !== openings.data?.length) return missing;
+    return summarizeCentralPilotOpenings(positions.data, openings.data);
+  } catch {
+    return missing;
+  }
+}
+
 // The Gantt reviewer capability does not grant access to source modules.
 // Only the same ED/LEC (or existing admin bypass) as the operational endpoints.
 export async function readGanttLiveEvidence(context: OrganizationSuccessContext, matrix: ModuleAccessMap): Promise<GanttLiveEvidence> {
   const day=currentChileDate();
   const admin=isAdminRole(context.role);
-  const [minas,compras,planta,finanzas,reviewAreas]=await Promise.all([
+  const [minas,compras,planta,finanzas,reviewAreas,bodegaPilot]=await Promise.all([
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.PROD_OPERACIONES]) ? readMines(context,day) : Promise.resolve(null),
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.FIN_COMPRAS]) ? readPurchases(context) : Promise.resolve(null),
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.PROD_OPERACIONES]) ? readPlant(context,day) : Promise.resolve(null),
     admin||canReadGanttEvidence(matrix[MODULE_KEYS.FIN_FINANZAS]) ? readFinance(context) : Promise.resolve(null),
     readOperationalReviewEvidence(context,matrix,day),
+    admin||canReadGanttEvidence(matrix[MODULE_KEYS.BODEGA_INVENTARIO]) ? readBodegaPilot(context) : Promise.resolve(null),
   ]);
-  return {asOf:new Date().toISOString(),day,minas,compras,planta,finanzas,reviewAreas};
+  return {asOf:new Date().toISOString(),day,minas,compras,planta,finanzas,reviewAreas,bodegaPilot};
 }
