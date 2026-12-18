@@ -14,6 +14,7 @@ const primarySections = [
 ] as const;
 
 const secondarySections = [
+  ['/dashboard/finanzas/conciliacion-proyectos', 'Conciliación por proyecto'],
   ['/dashboard/finanzas/cierre-mensual', 'Cierre mensual por proyecto'],
   ['/dashboard/finanzas/presupuestos', 'Presupuestos'],
   ['/dashboard/finanzas/proveedores', 'Proveedores'],

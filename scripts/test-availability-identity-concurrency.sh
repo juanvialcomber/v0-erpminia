@@ -26,3 +26,5 @@ node --test scripts/test-recovery-commitment-ledger.mjs
 node --test scripts/test-project-budget-workspace.mjs
 
 node --test scripts/test-project-monthly-close.mjs
+
+node --test scripts/test-project-laudus-reconciliation.mjs
