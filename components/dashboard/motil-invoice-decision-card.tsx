@@ -5,11 +5,13 @@ const clp=(value:string)=>'$ '+BigInt(value).toLocaleString('es-CL');
 export function MotilInvoiceDecisionCard({operational,treasury}:{operational:InvoiceDecision;treasury?:TreasuryDecision}){
   const action=treasury&&treasury.key!=='not_applicable'?treasury:operational.decision;
   const evidence=operational.evidence;
+  const order=operational.orderNumber?.trim();
+  const orderLabel=order?(/^OC(?:[^a-z]|$)/i.test(order)?order:'OC '+order):'OC vinculada · número no verificado';
   return <section aria-label="Ficha de decisión" className="space-y-4 rounded-lg bg-muted/55 p-4 sm:p-5">
     <div className="flex flex-wrap justify-between gap-3">
       <div><p className="text-xs font-medium text-muted-foreground">MOTIL · Factura exacta</p>
         <h2 className="mt-1 break-words font-heading text-2xl font-light">Factura {operational.invoiceNumber}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{operational.orderNumber?'OC '+operational.orderNumber:'OC vinculada · número no verificado'}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{orderLabel}</p>
       </div>
       <p className="inline-flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck aria-hidden="true" className="size-4"/> Solo consulta</p>
     </div>
