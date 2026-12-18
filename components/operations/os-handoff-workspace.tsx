@@ -5,9 +5,9 @@ import Link from 'next/link';
 import useSWR from 'swr';
 import {Button} from '@/components/ui/button';
 import {useModuleAccess} from '@/hooks/use-module-access';
-import {OsHandoffConstancia} from '@/components/operations/os-handoff-constancia';
+import {OsHandoffConstancia,useOsHandoffConstancia} from '@/components/operations/os-handoff-constancia';
 import {Com02CaseWorkspace} from '@/components/operations/com02-case-workspace';
-import {handoffBrief,HANDOFF_PATH,type HandoffCase,type HandoffKey} from '@/lib/gerencia/os-handoff-view.mjs';
+import {handoffBrief,handoffNextStep,HANDOFF_PATH,type HandoffCase,type HandoffKey} from '@/lib/gerencia/os-handoff-view.mjs';
 
 const EMPTY_REFERENCES={folio:null,oc:null};
 async function readCases(url:string):Promise<{readOnly:true;cases:HandoffCase[]}> {
@@ -50,19 +50,21 @@ export function OsHandoffWorkspace({initial}:{initial:HandoffKey|null}) {
 
 function HandoffCaseFile({model,scope}:{model:HandoffCase;scope:string}) {
   const [compare,setCompare]=useState(false);
-  const [copied,setCopied]=useState(false);
+  const [copiedBrief,setCopiedBrief]=useState<string|null>(null);
   const [draft,setDraft]=useState(false);
-  const brief=draft?handoffBrief(model):'';
+  const constancia=useOsHandoffConstancia(model.key,scope);
+  const next=handoffNextStep(model,constancia);
+  const brief=draft?handoffBrief(model,next):'';
   return <article aria-labelledby="traspasos-case-title" className="space-y-4 rounded-xl bg-card p-4 sm:p-5">
     <header className="space-y-1">
       <p className="text-xs font-medium text-muted-foreground">{model.chain}</p>
       <h2 className="text-xl font-semibold" id="traspasos-case-title">{model.title}</h2>
-      <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{model.state}</p>
+      <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{next.status}</p>
     </header>
-    <section className="space-y-1 rounded-lg bg-muted/45 p-3" aria-label="Siguiente responsable">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Siguiente responsable</p>
-      <h3 className="font-semibold">{model.nextOwner}</h3>
-      <p className="text-sm">{model.nextAction}</p>
+    <section className="space-y-1 rounded-lg bg-muted/45 p-3" aria-label={next.label}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{next.label}</p>
+      <h3 className="font-semibold">{next.owner}</h3>
+      <p className="text-sm">{next.action}</p>
     </section>
     <ol className="grid gap-3 lg:grid-cols-3" aria-label="Etapas del traspaso">
       {model.stages.map(stage=><li className="space-y-2 rounded-lg bg-muted/35 p-3" key={stage.area}>
@@ -78,7 +80,7 @@ function HandoffCaseFile({model,scope}:{model:HandoffCase;scope:string}) {
       <p className="text-sm">{model.closeProof}</p>
       <p className="text-xs text-muted-foreground">Esta ficha no confirma recepción, autoriza pagos ni cierra la Gantt.</p>
     </div>
-    <OsHandoffConstancia caseKey={model.key} scope={scope}/>
+    <OsHandoffConstancia caseKey={model.key} result={constancia}/>
     {model.canCompare&&<details className="rounded-lg bg-muted/35 p-3" onToggle={event=>{if(event.currentTarget.open)setCompare(true)}}>
       <summary className="cursor-pointer font-semibold">Consultar vale y OC en esta ficha</summary>
       <div className="mt-3">{compare&&<Com02CaseWorkspace initial={EMPTY_REFERENCES} invalidReference={false} embedded/>}</div>
@@ -87,8 +89,8 @@ function HandoffCaseFile({model,scope}:{model:HandoffCase;scope:string}) {
       <summary className="cursor-pointer font-semibold">Preparar resumen para el siguiente responsable</summary>
       {draft&&<div className="mt-3 space-y-2">
         <label className="grid gap-1 text-sm">Resumen interno<textarea readOnly rows={8} className="w-full resize-y rounded-md bg-background p-3" value={brief} onFocus={e=>e.currentTarget.select()}/></label>
-        <Button type="button" variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(brief);setCopied(true);}catch{setCopied(false);}}}>Copiar resumen</Button>
-        <p role="status" className="text-xs text-muted-foreground">{copied?'Resumen copiado. No se envió ningún mensaje.':'Puedes copiar el resumen desde el campo. No se envía automáticamente.'}</p>
+        <Button type="button" variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(brief);setCopiedBrief(brief);}catch{setCopiedBrief(null);}}}>Copiar resumen</Button>
+        <p role="status" className="text-xs text-muted-foreground">{copiedBrief===brief?'Resumen copiado. No se envió ningún mensaje.':'Puedes copiar el resumen desde el campo. No se envía automáticamente.'}</p>
       </div>}
     </details>
   </article>;

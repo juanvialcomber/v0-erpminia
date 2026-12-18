@@ -15,9 +15,13 @@ async function read(url:string):Promise<Result> {
   return data;
 }
 const date=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Santiago'});
-export function OsHandoffConstancia({caseKey,scope}:{caseKey:HandoffKey;scope:string}) {
+export function useOsHandoffConstancia(caseKey:HandoffKey,scope:string) {
   const url='/api/gerencia/traspasos/constancias?caso='+caseKey;
-  const {data,error,isValidating,mutate}=useSWR([url,scope] as const,([path])=>read(path),{shouldRetryOnError:false,revalidateOnMount:true});
+  return useSWR([url,scope] as const,([path])=>read(path),{shouldRetryOnError:false,revalidateOnMount:true});
+}
+
+export function OsHandoffConstancia({caseKey,result}:{caseKey:HandoffKey;result:ReturnType<typeof useOsHandoffConstancia>}) {
+  const {data,error,isValidating,mutate}=result;
   const request=useRef<{key:string;id:string}|null>(null);
   const [reference,setReference]=useState('');
   const [confirmed,setConfirmed]=useState(false);
