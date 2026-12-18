@@ -7,3 +7,4 @@ export type LaudusTraceInvoice = SourceInvoice & {
 };
 export function isLaudusOrderId(value: unknown): value is string;
 export function assembleLaudusOrderInvoices(orderId: string, linked: Origin[], origins: Origin[], invoices: SourceInvoice[], payments: SourcePayment[]): LaudusTraceInvoice[];
+export function exactInvoiceOrderIds(invoiceId: string, origins: Origin[]): string[];

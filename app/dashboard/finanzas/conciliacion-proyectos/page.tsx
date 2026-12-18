@@ -7,6 +7,7 @@ import {Button} from '@/components/ui/button';
 import {sourceLineDifference} from '@/lib/project-control/reconciliation-presentation.mjs';
 import {findReconciliationFolio,FOLIO_MAX_PAGES,RECONCILIATION_PAGE_SIZE} from '@/lib/project-control/reconciliation-folio-lookup.mjs';
 
+import {isLaudusOrderId} from '@/lib/finance/laudus-order-trace.mjs';
 import {readReconciliationScope,reconciliationScopeSearch} from '@/lib/project-control/reconciliation-view-scope.mjs';
 
 const sources=[['accounting','Asientos contables'],['invoice','Facturas'],['order','Órdenes de compra'],['asset_cost','Costos de activos']] as const;
@@ -72,6 +73,11 @@ function Details({row,kind}:{row:Evidence;kind:Kind}){
     ['Activo',row.asset_code],['Referencia de origen',row.source_reference],['Huella fuente',row.source_payload_hash],
   ];
   return <div className="space-y-3">
+    {(kind==='invoice'||kind==='order')&&isLaudusOrderId(row.external_id)&&row.status!=='duplicate_identity'&&row.status!=='identity_missing'?
+      <Link href={'/dashboard/finanzas/compras?'+(kind==='invoice'?'facturaId':'laudusId')+'='+encodeURIComponent(row.external_id)+'#consulta-laudus'}
+        className="inline-flex min-h-11 items-center gap-2 rounded-md bg-muted px-3 text-sm font-medium outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-primary">
+        {kind==='invoice'?'Ver órdenes vinculadas en Compras':'Abrir ficha de esta OC'} <ArrowRight aria-hidden="true" className="size-4"/>
+      </Link>:null}
     <p className="text-sm text-muted-foreground">{kind==='accounting'?'La diferencia debe/haber de una línea no determina por sí sola si es un costo, activo o gasto.':'El monto de origen es evidencia, no costo real ni compromiso abierto.'}</p>
     <dl className="grid gap-3 sm:grid-cols-2">{items.filter(([,v])=>v!=null&&v!=='').map(([k,v])=><div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="break-all text-sm">{v}</dd></div>)}</dl>
     {row.last_review&&<div className="rounded-md bg-background p-3 text-sm"><p className="font-medium">Última revisión · r{row.last_review.revision}</p><p>{row.last_review.review_reference}</p><p className="mt-1 text-xs text-muted-foreground">{row.last_review.reviewed_at.slice(0,10)} · {row.last_review.source_document_id?'Con respaldo identificado':'Sin respaldo adjunto'}</p></div>}
