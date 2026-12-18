@@ -6,6 +6,7 @@ import useSWR from 'swr';
 import { ArrowLeft, FileSpreadsheet, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RPR_CASE_CODE, rprInternalRequests, type RprInternalRequest, type RprLaudusTrace, type RprWorkbookExcerpt } from '@/lib/legal/rpr-contract-dossier.mjs';
+import type { RprRetentionIndication } from '@/lib/legal/rpr-retention-indication.mjs';
 import type { WorkbookCase } from '@/lib/project-control/canonical-workbook-review.mjs';
 
 type Dossier = {
@@ -15,6 +16,7 @@ type Dossier = {
   dossier: WorkbookCase;
   trace: RprLaudusTrace;
   excerpt: RprWorkbookExcerpt | null;
+  retentionIndication?: RprRetentionIndication;
 };
 
 async function loadDossier(url: string): Promise<Dossier> {
@@ -72,6 +74,12 @@ function CopyableDraft({ text }: { text: string }) {
     </div>
   </>;
 }
+
+const RETENTION_COPY: Record<RprRetentionIndication,string> = {
+  matches: 'Coincide numéricamente con el saldo parcial de Laudus si la celda C83 está expresada en pesos chilenos y se redondea al peso.',
+  differs: 'No coincide con el saldo parcial de Laudus bajo el supuesto de que C83 está expresada en pesos chilenos.',
+  unavailable: 'No hay una comparación verificable para esta factura y su saldo parcial en pesos chilenos.',
+};
 
 const percentText=(value:number)=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:2}).format(value)+'%';
 
@@ -142,6 +150,11 @@ export default function RprLegalDossier() {
                 <p className="text-xs leading-relaxed text-muted-foreground">El vínculo no demuestra conformidad, imputación contable ni conciliación bancaria.</p>
               </article>
             </div>
+          </section>
+          <section aria-labelledby="rpr-retention" className="space-y-1.5 rounded-lg bg-muted/40 p-4">
+            <h2 id="rpr-retention" className="text-sm font-semibold">Indicio de retención</h2>
+            <p className="text-sm leading-relaxed">{RETENTION_COPY[data.retentionIndication ?? 'unavailable']}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">Falta validar la moneda de la planilla y la cláusula firmada. La comparación no confirma la retención ni acredita un pago conciliado.</p>
           </section>
           <section aria-labelledby="rpr-owners" className="space-y-2">
             <h2 id="rpr-owners" className="text-sm font-semibold">Quién valida qué</h2>
