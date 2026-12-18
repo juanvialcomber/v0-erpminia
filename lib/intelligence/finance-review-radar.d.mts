@@ -1,8 +1,10 @@
 export const FINANCE_RADAR_PROMPT:string;
+export const FINANCE_LAUDUS_CRITICAL_TITLE:string;
 export function isFinanceRadarQuestion(question:unknown):boolean;
 type Bucket='overdue'|'today'|'week'|'month'|'later'|'undated';
 export type FinanceRadar={state:'unavailable'}|{
  state:'available';cutoff:string;sync:string|null;testExcluded:number;invalidDueCount:number;unknownCurrencyCount:number;
+ currencyCases:Array<{id:string;folio:string}>;
  review:Array<{id:string;date:string|null;folio:string;supplier:string;bucket:Bucket;amount:string}>;
  currencies:Array<{currency:string;buckets:Record<Bucket,{count:number;amount:string}>}>;
 };

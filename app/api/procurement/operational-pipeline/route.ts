@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { confirmedInvoiceCurrency, INVOICE_CURRENCY_REQUIRED, INVOICE_CURRENCY_MISMATCH, isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
@@ -144,6 +145,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ receiptId: data });
     }
     if (action === 'create_supplier_invoice') {
+      const invoiceCurrency = confirmedInvoiceCurrency(body.currency);
+      if (!invoiceCurrency) return NextResponse.json({ error: INVOICE_CURRENCY_REQUIRED }, { status: 400 });
+      if (!body.orderId) return NextResponse.json({ error: 'Selecciona una OC.' }, { status: 400 });
+      const { data: currencyOrder, error: currencyOrderError } = await context.supabase
+        .from('procurement_operational_orders').select('currency,supplier_id')
+        .eq('organization_id', context.organizationId).eq('id', body.orderId).maybeSingle();
+      if (currencyOrderError) throw currencyOrderError;
+      if (!currencyOrder) return NextResponse.json({ error: 'OC no encontrada.' }, { status: 404 });
+      if (invoiceCurrency !== currencyOrder.currency) return NextResponse.json({ error: INVOICE_CURRENCY_MISMATCH }, { status: 409 });
       const { data: rejected, error: rejectedError } = await context.supabase
         .from('procurement_supplier_invoices')
         .select('id,rejected_for_correction_at')
@@ -209,6 +219,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
     if (action === 'approve_supplier_invoice_payment') {
+      if (!body.invoiceId) return NextResponse.json({ error: 'Selecciona una factura.' }, { status: 400 });
+      const { data: invoice, error: invoiceError } = await context.supabase
+        .from('procurement_supplier_invoices').select('currency')
+        .eq('organization_id', context.organizationId).eq('id', body.invoiceId).maybeSingle();
+      if (invoiceError) throw invoiceError;
+      if (!invoice) return NextResponse.json({ error: 'Factura no encontrada.' }, { status: 404 });
+      if (!isInvoiceCurrency(invoice.currency)) return NextResponse.json({ error: INVOICE_CURRENCY_REQUIRED }, { status: 409 });
       const { data, error } = await context.supabase.rpc('approve_supplier_invoice_for_payment_v1', {
         p_invoice_id: body.invoiceId,
         p_notes: body.notes ?? null,

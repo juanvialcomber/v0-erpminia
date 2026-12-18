@@ -38,7 +38,7 @@ export async function readFinanceReviewRadar(context:OrganizationSuccessContext)
   }catch{
     // Never convert incomplete source coverage into observed exposure.
   }
-  const refs=radar.state==='available'?radar.review.map(row=>verifyFinanceRadarLink({
+  const refs=radar.state==='available'?[...radar.currencyCases,...radar.review].map(row=>verifyFinanceRadarLink({
     source:'motil_finance_radar_invoice',href:financeRadarHref(row.id),
   })).filter((ref):ref is NonNullable<typeof ref>=>ref!==null):[];
   return {answer:renderFinanceReviewRadar(radar),evidenceRefs:refs,model:null,

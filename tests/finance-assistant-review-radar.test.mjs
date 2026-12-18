@@ -47,7 +47,10 @@ test('unknown currency is counted separately and never silently treated as CLP o
  assert.equal(a.unknownCurrencyCount,1);
  assert.equal(a.currencies[0].buckets.today.amount,'CLP 10');
  const report=renderFinanceReviewRadar(a);
- assert.match(report,/1 factura excluida/);
+ assert.match(report,/Inconsistencias graves de Laudus/);
+ assert.match(report,/1 factura con saldo abierto/);
+ assert.match(report,/no se registra la factura por Compras/);
+ assert.deepEqual(a.currencyCases,[{id:'2',folio:'F2'}]);
  assert.doesNotMatch(report,/999/);
  const blocked=buildFinanceReviewRadar(cutoff,[row('3',null,'500',null)],1,null);
  assert.match(renderFinanceReviewRadar(blocked),/Hay saldos abiertos, pero ninguno tiene moneda verificable/);
@@ -56,6 +59,8 @@ test('natural radar questions are accepted but single invoices stay in case-spec
  assert.equal(isFinanceRadarQuestion(FINANCE_RADAR_PROMPT),true);
  assert.equal(isFinanceRadarQuestion('¿Qué facturas vencidas reviso hoy?'),true);
  assert.equal(isFinanceRadarQuestion('Radar de tesorería'),true);
+ assert.equal(isFinanceRadarQuestion("¿Cuáles son las inconsistencias graves de Laudus?"),true);
+ assert.equal(isFinanceRadarQuestion("Inconsistencias de inventario en MOTIL"),false);
  assert.equal(isFinanceRadarQuestion('Ver factura 55 de RPR y vencimientos hoy'),false);
  assert.equal(isFinanceRadarQuestion('Resumen de costos sin fecha'),false);
 });
@@ -72,4 +77,17 @@ test('reader verifies exact bounded pages and runtime keeps the mutation gate fi
  assert.match(reader,/result.count===expected&&result.data\?\.length===Math.min/);
  assert.doesNotMatch(reader,/\.(insert|update|delete|rpc)\(|api\.openai/);
  assert.ok(runtime.indexOf('route.requiresExplicitAuthorization')<runtime.indexOf("args.allowedDomains.includes('finance') && isFinanceRadarQuestion"));
+});
+
+test('grave section precedes normal review and samples no more than three exact, non-UAT IDs',()=>{
+ const rows=[...['1','2','3','4'].map(id=>row(id,cutoff,'999','XXX')),row('5',cutoff,'41','CLP'),row('6',cutoff,'999',null,{doc_number:'UAT-6'})];
+ const radar=buildFinanceReviewRadar(cutoff,rows,rows.length,null);
+ assert.equal(radar.unknownCurrencyCount,4);
+ assert.deepEqual(radar.currencyCases.map(x=>x.id),['1','2','3']);
+ assert.deepEqual(radar.review.map(x=>x.id),['5']);
+ const report=renderFinanceReviewRadar(radar);
+ assert.match(report,/^Inconsistencias graves de Laudus/);
+ assert.match(report,/documento original, corrige el dato en origen o integración/);
+ assert.doesNotMatch(report,/999|ID Laudus 4|UAT-6/);
+ assert.doesNotMatch(renderFinanceReviewRadar(buildFinanceReviewRadar(cutoff,[rows[4]],1,null)),/Inconsistencias graves/);
 });

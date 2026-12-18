@@ -16,3 +16,9 @@ La ampliación a otro módulo debe definir la pregunta, su fuente autorizada, c�
 La pregunta «¿Qué vencimientos de Laudus debe revisar Finanzas hoy?» consulta saldos abiertos observados, con jornada Chile y última sincronización informada separadas. La cobertura debe ser completa dentro del límite operativo; una página incompleta, duplicada o inconsistente no produce totales.
 
 Presenta monedas por separado, con montos decimales exactos. Clasifica fechas vencidas, de hoy, próximos siete días desde mañana, días 8–30, posteriores y no verificables, sin superponer tramos. Los registros de prueba rotulados se excluyen. Una factura sin moneda verificable se informa en un conteo aparte y no se asume como CLP. Hasta tres facturas CLP ilustran señales distintas de revisión y enlazan por ID Laudus. No es una orden de pago, un saldo bancario ni una predicción estadística.
+
+### Inconsistencias graves de Laudus y control en MOTIL
+
+Si hay saldos abiertos sin moneda utilizable en la consulta, se muestran **antes de los vencimientos**, con el conteo, una muestra enlazada por ID exacto y la corrección requerida. Se conservan como observaciones de origen, no se asumen en CLP ni participan en los importes. El aviso no atribuye la causa al documento si el problema puede estar en la integración. Sin cobertura completa no hay total ni se reporta cero.
+
+Para registrar una factura operativa, ambas pantallas de Compras exigen ingresar el código que figura en el original, sin preseleccionarlo. El servidor lo compara contra la OC de la organización; si falta o difiere, rechaza antes de registrar. La aprobación por el flujo de Compras rechaza también una factura sin código utilizable. Esto no cambia los registros históricos ni sus montos; el control actúa en los flujos de aplicación indicados y no es una migración SQL.

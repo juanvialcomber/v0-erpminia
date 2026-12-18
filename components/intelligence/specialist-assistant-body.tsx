@@ -3,7 +3,7 @@
 import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Database, FileDown, GitBranch, RotateCcw, Send, ClipboardList } from 'lucide-react';
 import Link from 'next/link';
-import {verifyFinanceRadarLink} from '@/lib/intelligence/finance-review-radar.mjs';
+import {FINANCE_LAUDUS_CRITICAL_TITLE,verifyFinanceRadarLink} from '@/lib/intelligence/finance-review-radar.mjs';
 import {verifiedAssistantPilotLink} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import { isDanielMasterEvidenceHref } from '@/lib/finance/daniel-master';
 import { Button } from '@/components/ui/button';
@@ -388,6 +388,8 @@ export function SpecialistAssistantBody({
         <div className="space-y-4">
           {messages.map((item, index) => {
             const evidenceRefs = uniqueEvidenceRefs(item.source_refs || []);
+            const criticalPrefix = FINANCE_LAUDUS_CRITICAL_TITLE + '\n\n';
+            const criticalFinance = item.role === 'assistant' && endpoint === '/api/finance/assistant' && item.content.startsWith(criticalPrefix);
             const handoff = item.id ? handoffByMessage[item.id] : null;
             const canCreateExecutiveHandoff = item.role === 'assistant'
               && Boolean(item.id)
@@ -396,7 +398,8 @@ export function SpecialistAssistantBody({
               && DIRECT_EXECUTIVE_HANDOFF_ENDPOINTS.has(endpoint);
             return (
               <article key={item.id || `${item.role}-${index}`} className={item.role === 'user' ? 'ml-8 rounded-lg bg-primary px-3 py-2.5 text-sm text-primary-foreground' : 'mr-4 rounded-lg border border-border bg-card px-3 py-3 text-sm text-foreground'}>
-                <p className="whitespace-pre-wrap leading-relaxed">{item.content}</p>
+                {criticalFinance && <h3 className="mb-3 rounded-md bg-destructive/10 px-3 py-2 font-semibold text-destructive">{FINANCE_LAUDUS_CRITICAL_TITLE}</h3>}
+                <p className="whitespace-pre-wrap leading-relaxed">{criticalFinance ? item.content.slice(criticalPrefix.length) : item.content}</p>
                 {item.role === 'assistant' && evidenceRefs.length > 0 ? (
                   <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border pt-2 text-[10px] text-muted-foreground">
                     {evidenceRefs.slice(0, 8).map((ref) => {

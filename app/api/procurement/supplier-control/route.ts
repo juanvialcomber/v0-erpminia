@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { confirmedInvoiceCurrency, INVOICE_CURRENCY_REQUIRED, INVOICE_CURRENCY_MISMATCH } from '@/lib/procurement/invoice-currency.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
@@ -135,6 +136,16 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'create_invoice') {
+      const invoiceCurrency = confirmedInvoiceCurrency(body.currency);
+      if (!invoiceCurrency) return NextResponse.json({ error: INVOICE_CURRENCY_REQUIRED }, { status: 400 });
+      if (!body.orderId) return NextResponse.json({ error: 'Selecciona una OC.' }, { status: 400 });
+      const { data: currencyOrder, error: currencyOrderError } = await context.supabase
+        .from('procurement_operational_orders').select('currency,supplier_id')
+        .eq('organization_id', context.organizationId).eq('id', body.orderId).maybeSingle();
+      if (currencyOrderError) throw currencyOrderError;
+      if (!currencyOrder) return NextResponse.json({ error: 'OC no encontrada.' }, { status: 404 });
+      if (invoiceCurrency !== currencyOrder.currency) return NextResponse.json({ error: INVOICE_CURRENCY_MISMATCH }, { status: 409 });
+      if (body.supplierId !== currencyOrder.supplier_id) return NextResponse.json({ error: 'El proveedor no corresponde a la OC.' }, { status: 409 });
       const sourceLines: InputLine[] = Array.isArray(body.lines) ? body.lines : [];
       if (!body.orderId || !body.supplierId || !String(body.invoiceNumber || '').trim() || !body.invoiceDate || sourceLines.length === 0) {
         return NextResponse.json({ error: 'Completa la factura y agrega al menos un producto.' }, { status: 400 });
@@ -161,7 +172,7 @@ export async function POST(request: NextRequest) {
         supplier_id: body.supplierId,
         order_id: body.orderId,
         invoice_date: body.invoiceDate,
-        currency: body.currency || 'CLP',
+        currency: invoiceCurrency,
         net_amount: calculatedNet,
         tax_amount: taxAmount,
         total_amount: totalAmount,
