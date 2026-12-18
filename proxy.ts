@@ -250,7 +250,7 @@ function financeManagerAllowed(path: string, method: string): boolean {
   if (['/api/gerencia/traspasos','/api/gerencia/traspasos/constancias','/api/finance/laudus-order-trace','/api/finance/laudus-invoice-lines','/api/finance/laudus-invoice-payments'].includes(path)) return readOnly;
   // Route-level finance permissions and organization checks govern review decisions.
   if (path === '/api/integrations/laudus/finance-reconciliation-review') return readOnly || method === 'POST';
-  if (path === '/api/finance/invoice-reconciliation' || path === '/api/finance/purchase-trace' || path === '/api/finance/purchase-order-evidence' || path === '/api/project-control/portfolio') return readOnly;
+  if (path === '/api/finance/invoice-reconciliation' || path === '/api/finance/purchase-trace' || path === '/api/finance/purchase-order-evidence' || path === '/api/project-control/portfolio' || path === '/api/project-control/progress-evidence') return readOnly;
   if (path === '/api/project-control/monthly-close') return readOnly || method === 'POST';
   if (path === '/api/project-control/reconciliation') return readOnly || method === 'POST';
   if (path === '/api/project-control/budgets') return readOnly || method === 'POST';
