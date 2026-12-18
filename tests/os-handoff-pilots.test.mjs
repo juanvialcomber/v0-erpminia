@@ -49,5 +49,5 @@ test('the client receives scoped case data from a no-store GET; the proxy adds o
   assert.doesNotMatch(api,/export (async )?function (POST|PATCH|PUT|DELETE)/);
   assert.doesNotMatch(ui,/os-handoff-pilots\.mjs/);
   assert.match(ui,/model\.canCompare&&<details/);
-  assert.match(proxy,/\['\/api\/gerencia\/traspasos','\/api\/finance\/laudus-order-trace','\/api\/finance\/laudus-invoice-lines','\/api\/finance\/laudus-invoice-payments'\]\.includes\(path\)\) return readOnly/);
+  assert.match(proxy,/\['\/api\/gerencia\/traspasos','\/api\/gerencia\/traspasos\/constancias','\/api\/finance\/laudus-order-trace','\/api\/finance\/laudus-invoice-lines','\/api\/finance\/laudus-invoice-payments'\]\.includes\(path\)\) return readOnly/);
 });

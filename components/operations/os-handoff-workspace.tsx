@@ -5,6 +5,7 @@ import Link from 'next/link';
 import useSWR from 'swr';
 import {Button} from '@/components/ui/button';
 import {useModuleAccess} from '@/hooks/use-module-access';
+import {OsHandoffConstancia} from '@/components/operations/os-handoff-constancia';
 import {Com02CaseWorkspace} from '@/components/operations/com02-case-workspace';
 import {handoffBrief,HANDOFF_PATH,type HandoffCase,type HandoffKey} from '@/lib/gerencia/os-handoff-view.mjs';
 
@@ -43,11 +44,11 @@ export function OsHandoffWorkspace({initial}:{initial:HandoffKey|null}) {
       </Link>)}
     </nav>}
     {!pending&&!error&&cases.length>0&&!current&&<p className="text-sm text-muted-foreground">Este recorrido no está disponible para tu perfil. Selecciona uno de los visibles.</p>}
-    {current&&<HandoffCaseFile key={current.key} model={current}/>}
+    {current&&<HandoffCaseFile key={current.key} model={current} scope={String(access.userId)+':'+String(access.organizationId)}/>}
   </section>;
 }
 
-function HandoffCaseFile({model}:{model:HandoffCase}) {
+function HandoffCaseFile({model,scope}:{model:HandoffCase;scope:string}) {
   const [compare,setCompare]=useState(false);
   const [copied,setCopied]=useState(false);
   const [draft,setDraft]=useState(false);
@@ -77,6 +78,7 @@ function HandoffCaseFile({model}:{model:HandoffCase}) {
       <p className="text-sm">{model.closeProof}</p>
       <p className="text-xs text-muted-foreground">Esta ficha no confirma recepción, autoriza pagos ni cierra la Gantt.</p>
     </div>
+    <OsHandoffConstancia caseKey={model.key} scope={scope}/>
     {model.canCompare&&<details className="rounded-lg bg-muted/35 p-3" onToggle={event=>{if(event.currentTarget.open)setCompare(true)}}>
       <summary className="cursor-pointer font-semibold">Consultar vale y OC en esta ficha</summary>
       <div className="mt-3">{compare&&<Com02CaseWorkspace initial={EMPTY_REFERENCES} invalidReference={false} embedded/>}</div>
