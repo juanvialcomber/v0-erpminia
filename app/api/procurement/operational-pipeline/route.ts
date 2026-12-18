@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { uuid } from '@/lib/bodega/voucher-input.mjs';
 import { confirmedInvoiceCurrency, INVOICE_CURRENCY_REQUIRED, INVOICE_CURRENCY_MISMATCH, isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
+import { scopedIntakeCount } from '@/lib/procurement/scoped-operational-evidence';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
@@ -16,6 +17,15 @@ export async function GET(request: NextRequest) {
 
   if (access.organizationId !== context.organizationId || access.user.id !== context.userId)
     return NextResponse.json({error:'Organización no disponible.'},{status:403});
+  if (request.nextUrl.searchParams.get('scope') === 'resumen-gerencia') {
+    const headers = {'Cache-Control':'private, no-store'};
+    const { count, error } = await scopedIntakeCount(context.supabase, context.organizationId)
+      .in('status', ['draft','submitted','quoted']);
+    if (error || count == null)
+      return NextResponse.json({error:'No se pudo comprobar el total de solicitudes operativas.'},{status:503,headers});
+    return NextResponse.json({source:'motil_procurement_intake',active:count,generatedAt:new Date().toISOString()},{headers});
+  }
+
   const focus=request.nextUrl.searchParams.get('invoiceId');
   if (focus!==null) {
     const headers={'Cache-Control':'private, no-store'};

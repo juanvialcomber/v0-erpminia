@@ -5,5 +5,6 @@ export type GeneralManagementCommitments={scope?:string;feature_available?:boole
 export const GENERAL_MANAGEMENT_HREF:string;
 export function isGeneralManagerCargo(cargo?:string|null):boolean;
 export function generalManagementMode(access?:GeneralManagementAccess):'general_manager'|'admin_review'|null;
-export function generalManagementAreaLinks(canView:(module:string)=>boolean,isAdmin:boolean):Array<{label:string;detail:string;href:string}>;
+export type ManagementModule = {key:string;label:string;detail:string;href:string};
+export function generalManagementAreaLinks(canView:(module:string)=>boolean):ManagementModule[];
 export function buildGeneralManagementAgenda(input:{inbox:GeneralManagementInbox|null;commitments:GeneralManagementCommitments|null;cargoId:string|null;userId:string|null;day:string;now:number}):{rows:GeneralManagementCard[];inboxState:'unavailable'|'partial'|'available';commitmentState:'unavailable'|'partial'|'available';generatedAt:string|null};

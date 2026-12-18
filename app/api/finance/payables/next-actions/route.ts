@@ -53,6 +53,13 @@ export async function GET(request:NextRequest) {
       ))),
     ]);
     const rows=buildMotilPaymentHandoff(invoices,matchPages.flat(),exceptionPages.flat());
+    if(request.nextUrl.searchParams.get('scope')==='resumen-gerencia'){
+      const awaitingApproval=rows.filter(row=>row.stage==='approval').length;
+      return NextResponse.json({
+        source:'motil_invoice_handoff', total:rows.length, awaitingApproval,
+        awaitingEvidenceOrCorrection:rows.length-awaitingApproval, generatedAt:new Date().toISOString(),
+      },{headers});
+    }
     return NextResponse.json({rows,total:rows.length,readOnly:true},{headers});
   } catch {
     return NextResponse.json({error:'No se pudo verificar la bandeja de facturas MOTIL.'},{status:503,headers});

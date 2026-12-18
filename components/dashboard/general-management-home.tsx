@@ -7,6 +7,7 @@ import {ArrowRight,RefreshCw} from 'lucide-react';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
 import {StatePanel} from '@/components/ui/state-panel';
+import {ManagementModuleSummary} from './management-module-summary';
 import {buildGeneralManagementAgenda,generalManagementAreaLinks,generalManagementMode,type GeneralManagementCard,type GeneralManagementCommitments,type GeneralManagementInbox} from '@/lib/dashboard/general-management.mjs';
 
 const chileClock=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'});
@@ -35,7 +36,7 @@ function DecisionCard({row}:{row:GeneralManagementCard}) {
       <p className={'text-xs '+(row.overdue?'font-medium text-destructive':'text-muted-foreground')}>
         {deadline?(row.overdue?'Vencida desde ':'Plazo: ')+deadline:'Sin plazo registrado'}
       </p>
-      <Link href={row.href} prefetch={false} aria-label={'Abrir: '+row.title} className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline">
+      <Link href={row.href} prefetch={false} aria-label={'Abrir: '+row.title} className="inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         Abrir antecedente <ArrowRight aria-hidden="true" className="h-4 w-4"/>
       </Link>
     </div>
@@ -62,7 +63,7 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const now=new Date();
   const agenda=buildGeneralManagementAgenda({inbox:inbox.error?null:inbox.data??null,commitments:commitments.error?null:commitments.data??null,
     cargoId:access.cargoId,userId:access.userId,day:chileDay.format(now),now:now.getTime()});
-  const links=generalManagementAreaLinks(access.canView,access.isAdmin);
+  const links=generalManagementAreaLinks(access.canView);
   const loading=inbox.isLoading||commitments.isLoading;
   const complete=agenda.inboxState==='available'&&agenda.commitmentState==='available';
   const alerts=[!inbox.isLoading&&agenda.inboxState!=='available'?'bandeja del cargo':null,
@@ -73,20 +74,24 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
     <header className="flex flex-col gap-4 rounded-lg bg-muted/40 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
       <div>
         <p className="text-xs font-medium text-primary">MOTIL · Dirección</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Gerencia General</h1>
-        <p className="mt-2 max-w-xl text-sm text-muted-foreground">Revisa lo que requiere tu intervención y abre el antecedente en su módulo.</p>
+        <h1 className="mt-1 font-heading text-2xl font-light tracking-tight sm:text-3xl">Gerencia General</h1>
+        <p className="mt-2 max-w-xl text-sm text-muted-foreground">Consulta el estado de los módulos y abre el flujo donde se resuelve cada tema.</p>
         {mode==='admin_review'&&<p className="mt-2 text-xs text-muted-foreground">Vista de administración: la agenda corresponde a tu cuenta. No representa los pendientes de otro cargo.</p>}
       </div>
-      <Button size="sm" variant="outline" type="button" onClick={()=>void Promise.all([inbox.mutate(),commitments.mutate()])} disabled={refreshing} className="self-start sm:self-auto">
-        <RefreshCw aria-hidden="true" className="h-4 w-4"/> {refreshing?'Actualizando…':'Actualizar'}
-      </Button>
     </header>
+
+    <ManagementModuleSummary modules={links} session={sessionKey}/>
 
     <section aria-labelledby="gerencia-intervencion" className="space-y-3 rounded-lg bg-muted/40 p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div><h2 id="gerencia-intervencion" className="text-lg font-semibold">{mode==='admin_review'?'Agenda de mi cuenta':'Requiere mi intervención'}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Primero las decisiones críticas, luego las vencidas.</p></div>
-        {complete&&!loading?<span className="text-sm font-medium tabular-nums">{agenda.rows.length} {agenda.rows.length===1?'pendiente':'pendientes'}</span>:null}
+          <p className="mt-1 text-sm text-muted-foreground">Asignaciones y escalaciones a tu cargo, primero las críticas.</p></div>
+        <div className="flex flex-wrap items-center gap-3">
+          {complete&&!loading?<span className="text-sm font-medium tabular-nums">{agenda.rows.length} {agenda.rows.length===1?'pendiente':'pendientes'}</span>:null}
+      <Button size="sm" variant="outline" type="button" onClick={()=>void Promise.all([inbox.mutate(),commitments.mutate()])} disabled={refreshing} className="self-start">
+        <RefreshCw aria-hidden="true" className="h-4 w-4"/> {refreshing?'Actualizando…':'Actualizar agenda'}
+      </Button>
+        </div>
       </div>
       {alerts.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Lectura incompleta: {alerts.join(' y ')}. Solo se muestran antecedentes comprobados; no significa que no haya pendientes.</p>:null}
       {loading&&!agenda.rows.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Consultando la agenda…</p>:null}
@@ -99,20 +104,8 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
         </button>:null}
         <Link href="/dashboard/acciones" className="inline-flex min-h-9 items-center gap-1 font-medium underline underline-offset-4">Abrir bandeja de acciones <ArrowRight aria-hidden="true" className="h-4 w-4"/></Link>
       </div>
-      {agenda.generatedAt?<p className="text-xs text-muted-foreground">Bandeja del cargo consultada: {chileClock.format(new Date(agenda.generatedAt))} (Chile).</p>:null}
+      {agenda.generatedAt?<p className="text-xs text-muted-foreground">Agenda personal consultada: {chileClock.format(new Date(agenda.generatedAt))} (Chile).</p>:null}
     </section>
 
-    {links.length>0&&<section aria-labelledby="gerencia-seguimiento" className="space-y-3">
-      <div><h2 id="gerencia-seguimiento" className="text-lg font-semibold">Seguimiento por área</h2>
-        <p className="mt-1 text-sm text-muted-foreground">El detalle, los indicadores y las acciones se mantienen en cada módulo.</p></div>
-      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {links.map(link=><li key={link.href} className="min-w-0">
-          <Link href={link.href} prefetch={false} className="flex h-full min-h-16 items-center justify-between gap-3 rounded-md bg-muted/40 p-3 hover:bg-muted/65">
-            <span><span className="block font-medium">{link.label}</span><span className="mt-1 block text-xs text-muted-foreground">{link.detail}</span></span>
-            <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground"/>
-          </Link>
-        </li>)}
-      </ul>
-    </section>}
   </main>;
 }
