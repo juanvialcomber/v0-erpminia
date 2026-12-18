@@ -127,6 +127,7 @@ export default function GanttProgressPage() {
   const { user, loading, role } = useAuth();
   const [reviews, setReviews] = useState<AcceptanceReview[]>([]);
   const [latestUnitReviews,setLatestUnitReviews]=useState<AcceptanceReview[]|null>(null);
+  const [unavailableUnitKeys,setUnavailableUnitKeys]=useState<string[]>([]);
   const [milestoneReviews, setMilestoneReviews] = useState<MinasGanttReview[] | null>(null);
   const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
@@ -156,7 +157,10 @@ export default function GanttProgressPage() {
         if (!response.ok) throw new Error(payload.error || 'No fue posible cargar el Gantt.');
         if (!active) return;
         setReviews(Array.isArray(payload.reviews) ? payload.reviews : []);
-        setLatestUnitReviews(Array.isArray(payload.latestUnitReviews)?payload.latestUnitReviews:null);
+        const coverage=payload.latestUnitCoverage;
+        const validCoverage=Array.isArray(coverage?.reviews)&&Array.isArray(coverage?.unavailableUnitKeys);
+        setLatestUnitReviews(validCoverage?coverage.reviews:Array.isArray(payload.latestUnitReviews)?payload.latestUnitReviews:null);
+        setUnavailableUnitKeys(validCoverage?coverage.unavailableUnitKeys:[]);
         setOperationalEvidence(payload.operationalEvidence ?? null);
         setMilestoneReviews(Array.isArray(payload.milestoneReviews) ? payload.milestoneReviews : null);
         setReviewableUnitKeys(Array.isArray(payload.reviewableUnitKeys) ? payload.reviewableUnitKeys : []);
@@ -168,9 +172,9 @@ export default function GanttProgressPage() {
 
   const latestByUnit = useMemo(() => {
     const latest = new Map<string, AcceptanceReview>();
-    for (const review of latestUnitReviews??[]) if (!latest.has(review.unit_key)) latest.set(review.unit_key, review);
+    for (const review of latestUnitReviews??[]) if (!unavailableUnitKeys.includes(review.unit_key)&&!latest.has(review.unit_key)) latest.set(review.unit_key, review);
     return latest;
-  }, [latestUnitReviews]);
+  }, [latestUnitReviews,unavailableUnitKeys]);
   const displayUnits = useMemo(() => ganttUnits.map((unit): GanttUnit => {
     const latest = latestByUnit.get(unit.key);
     if (!latest) return unit;
@@ -201,6 +205,7 @@ export default function GanttProgressPage() {
       } else {
         setReviews(current => [payload.review, ...current]);
         setLatestUnitReviews(current=>current?[payload.review,...current.filter(r=>r.unit_key!==payload.review.unit_key)]:null);
+        setUnavailableUnitKeys(current=>current.filter(key=>key!==payload.review.unit_key));
       }
       form.reset();
       setFormSuccess('Revisión guardada en el historial.');
@@ -231,7 +236,7 @@ export default function GanttProgressPage() {
       <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
       <OperationalExceptions areas={operationalEvidence?.reviewAreas} day={operationalEvidence?.day} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <GanttManagementPerformance/>
-      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} reviewable={reviewableUnitKeys} day={operationalEvidence?.day}/>
+      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} unavailableUnitKeys={unavailableUnitKeys} reviewable={reviewableUnitKeys} day={operationalEvidence?.day} sourceAreas={operationalEvidence?.reviewAreas}/>
       <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 
