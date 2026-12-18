@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
+import { ArrowRight, Plus, Search } from 'lucide-react';
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { MopEngineeringAssistant } from '@/components/engineering/mop-assistant';
 import { Button } from '@/components/ui/button';
@@ -48,7 +50,7 @@ const EMPTY_FORM: DraftForm = {
   source_reference: '',
 };
 
-const fieldClass = 'min-h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring';
+const fieldClass = 'min-h-10 w-full rounded-md bg-muted/60 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring';
 const labelClass = 'grid gap-1.5 text-sm font-medium text-foreground';
 
 const fetcher = async (url: string): Promise<Discovery> => {
@@ -58,8 +60,25 @@ const fetcher = async (url: string): Promise<Discovery> => {
   return result;
 };
 
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium' }).format(new Date(value));
+type ProgressSnapshot = { area: 'engineering'; projects: Array<{id: string; physical_progress_pct: number | null}> };
+const filters = [['all','Todas'],['source','Sin referencia'],['date','Sin fecha']] as const;
+type Filter = typeof filters[number][0];
+const sourceDate = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'UTC' });
+const updateDate = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'America/Santiago' });
+const normalized = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const progressFetcher = async (url: string): Promise<ProgressSnapshot> => {
+  const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
+  if (!response.ok) throw new Error('No se pudo consultar el avance físico');
+  const result = await response.json();
+  if (result?.area !== 'engineering' || !Array.isArray(result.projects)) throw new Error('Avance físico no verificable');
+  return result;
+};
+function formatDate(value: string, isTarget=false) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Fecha no verificable' : (isTarget?sourceDate:updateDate).format(date);
+}
+function recordedProgress(value: number|null|undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
 }
 
 export default function IngenieriaProyectosPage() {
@@ -69,8 +88,30 @@ export default function IngenieriaProyectosPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
-  const projects = data?.portfolio.projects ?? [];
-  const sortedProjects = useMemo(() => [...projects].sort((a, b) => b.updated_at.localeCompare(a.updated_at)), [projects]);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const intakeHeading = useRef<HTMLHeadingElement>(null);
+  const { data: progress, error: progressError } = useSWR<ProgressSnapshot>(data ? '/api/project-control/portfolio?year=2027' : null, progressFetcher);
+  const projects = [...(data?.portfolio.projects ?? [])].sort((a,b)=>b.updated_at.localeCompare(a.updated_at));
+  const progressById = new Map(progress?.projects.map(project => [project.id, project.physical_progress_pct]));
+  const queryKey = normalized(query.trim());
+  const missingSource = projects.filter(project => !project.source_reference?.trim()).length;
+  const missingDate = projects.filter(project => !project.target_date).length;
+  const withProgress = projects.filter(project => recordedProgress(progressById.get(project.id))).length;
+  const visible = projects.filter(project =>
+    (!queryKey || normalized([project.project_name, project.requesting_area, project.location ?? ''].join(' ')).includes(queryKey)) &&
+    (filter === 'all' || (filter === 'source' ? !project.source_reference?.trim() : !project.target_date)));
+  const progressLabel = (id: string) => {
+    const value = progressById.get(id);
+    if (recordedProgress(value)) return value.toLocaleString('es-CL') + '% registrado';
+    if (progressError || (progress && !progressById.has(id))) return 'Avance no disponible';
+    return progress ? 'Avance sin registro' : 'Consultando avance…';
+  };
+
+  function showIntake() {
+    intakeHeading.current?.focus({ preventScroll: true });
+    intakeHeading.current?.scrollIntoView({ block: 'start' });
+  }
 
   function change<K extends keyof DraftForm>(key: K, value: DraftForm[K]) {
     setForm(current => ({ ...current, [key]: value }));
@@ -88,8 +129,9 @@ export default function IngenieriaProyectosPage() {
       target_date: project.target_date || '',
       source_reference: project.source_reference || '',
     });
+    setSaveError('');
     setSaved(false);
-    document.getElementById('project-intake-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showIntake();
   }
 
   function resetForm() {
@@ -125,34 +167,83 @@ export default function IngenieriaProyectosPage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl space-y-5 pb-10">
-      <PageHeader>
-        <PageHeaderContent>
-          <PageHeaderEyebrow>Ingeniería y Proyectos</PageHeaderEyebrow>
-          <PageHeaderTitle>Cartera</PageHeaderTitle>
-          <PageHeaderDescription>Registra los proyectos que el equipo levantará y completa sus antecedentes por etapas.</PageHeaderDescription>
-        </PageHeaderContent>
-      </PageHeader>
+    <main className="mx-auto max-w-[1360px] space-y-5 px-2 pb-10 pt-2 sm:space-y-6 sm:px-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <PageHeader className="border-0 pb-0">
+          <PageHeaderContent>
+            <PageHeaderEyebrow>Ingeniería y Proyectos / Cartera</PageHeaderEyebrow>
+            <PageHeaderTitle className="font-heading text-[clamp(1.75rem,3vw,2.5rem)] font-light tracking-tight">Proyectos de Ingeniería</PageHeaderTitle>
+            <PageHeaderDescription>Revisa el último avance físico registrado y encuentra los antecedentes que faltan en cada ficha.</PageHeaderDescription>
+          </PageHeaderContent>
+        </PageHeader>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="lg" variant="ghost" className="h-11 bg-muted/70">
+            <Link href="/dashboard/ingenieria/proyectos/cierre-mensual">Revisión mensual <ArrowRight aria-hidden="true"/></Link>
+          </Button>
+          {data ? <Button type="button" size="lg" className="h-11" onClick={showIntake}><Plus aria-hidden="true"/>{editingId ? 'Ir a la edición' : 'Nueva ficha'}</Button> : null}
+        </div>
+      </div>
+
+      {isLoading ? <StatePanel title="Cargando cartera" description="Verificando el acceso de Ingeniería." className="min-h-0 py-4" /> : null}
+      {error ? <StatePanel tone="error" title="No fue posible cargar la cartera" description={error.message} actions={<Button variant="ghost" onClick={() => void mutate()}>Reintentar</Button>} className="min-h-0 py-4" /> : null}
+
+      {data ? <>
+        <dl aria-label="Estado de las fichas consultadas" className="grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-muted sm:grid-cols-4">
+          {[
+            ['Borradores consultados', projects.length],
+            ['Sin fecha objetivo', missingDate],
+            ['Sin referencia de origen', missingSource],
+            ['Con avance registrado', progress ? withProgress : '—'],
+          ].map(([label, value]) => <div key={label} className="flex min-w-0 flex-col-reverse justify-end gap-1 bg-card px-3 py-3 sm:px-5 sm:py-4">
+            <dt className="text-xs leading-5 text-muted-foreground">{label}</dt>
+            <dd className="font-heading text-2xl font-medium tabular-nums sm:text-3xl">{value}</dd>
+          </div>)}
+        </dl>
+        <section aria-labelledby="engineering-projects-queue" className="space-y-3 rounded-xl bg-card p-3 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="engineering-projects-queue" className="font-heading text-base font-medium">Fichas guardadas</h2>
+              <p className="mt-1 text-xs text-muted-foreground">Cada ficha es un borrador: no aprueba alcance, presupuesto ni programa.</p>
+            </div>
+            <label className="flex min-w-0 grow items-center gap-2 rounded-md bg-muted/60 px-3 focus-within:ring-2 focus-within:ring-ring sm:max-w-72">
+              <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true"/>
+              <span className="sr-only">Buscar proyecto, área o ubicación</span>
+              <input type="search" className="h-11 w-full min-w-0 bg-transparent text-sm outline-none" value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar proyecto, área o ubicación"/>
+            </label>
+          </div>
+          <div role="group" aria-label="Filtrar fichas" className="flex flex-wrap items-center gap-1">
+            {filters.map(([value,label]) => <Button type="button" key={value} variant="ghost" className={filter === value ? 'h-11 bg-primary/12' : 'h-11 text-muted-foreground'} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</Button>)}
+          </div>
+          <p className="text-xs text-muted-foreground" role="status">{visible.length} de {projects.length} fichas consultadas</p>
+          {data.portfolio.total>projects.length ? <p className="text-xs text-muted-foreground">La consulta muestra {projects.length} de {data.portfolio.total} fichas; los indicadores se limitan a las consultadas.</p> : null}
+          {progressError ? <p className="text-xs text-muted-foreground">El último avance físico no está disponible en esta consulta.</p> : null}
+          {visible.length ? <ul className="grid gap-1 rounded-lg bg-muted/30 p-1.5">
+            {visible.map(project => <li key={project.id} className="grid min-w-0 gap-2 rounded-md bg-background/50 p-3 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto] sm:items-start">
+              <div className="min-w-0">
+                <h3 className="break-words text-sm font-medium leading-snug">{project.project_name}</h3>
+                <p className="mt-1 break-words text-xs text-muted-foreground">{project.requesting_area}{project.location ? ' · ' + project.location : ''}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Borrador · actualizado {formatDate(project.updated_at)}</p>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <p className="break-words text-xs text-foreground">{project.target_date ? 'Fecha objetivo: ' + formatDate(project.target_date,true) : 'Sin fecha objetivo'} · {progressLabel(project.id)}</p>
+                <p className="break-words text-xs text-muted-foreground">{project.source_reference?.trim() ? 'Con referencia de origen' : 'Sin referencia de origen'}</p>
+              </div>
+              <Button type="button" size="sm" variant="ghost" className="h-11 justify-self-start bg-muted/80 sm:justify-self-end" aria-label={'Continuar ficha: '+project.project_name} onClick={() => edit(project)}>
+                Continuar <ArrowRight aria-hidden="true"/>
+              </Button>
+            </li>)}
+          </ul> : <p className="rounded-lg bg-muted/45 p-4 text-sm text-muted-foreground">{projects.length ? 'No hay fichas para esta búsqueda o filtro.' : 'Aún no hay fichas de proyecto. Registra la primera con su antecedente de origen.'}</p>}
+        </section>
+      </> : null}
 
       <SharedProjectPortfolio />
 
-      <section className="flex flex-wrap items-center justify-between gap-3 border-y py-3" aria-label="Estado de la cartera">
-        <div>
-          <p className="text-sm font-medium">Fichas de proyecto</p>
-          <p className="text-xs text-muted-foreground">{data ? String(data.portfolio.total) + ' borradores guardados' : 'El inventario se irá completando con Ingeniería.'}</p>
-        </div>
-        <p className="text-xs text-muted-foreground">Cada ficha parte como borrador; no aprueba alcance, presupuesto ni programa.</p>
-      </section>
-
-      {isLoading ? <StatePanel title="Cargando cartera" description="Verificando el acceso de Ingeniería." className="min-h-0 py-4" /> : null}
-      {error ? <StatePanel tone="error" title="No fue posible cargar la cartera" description={error.message} actions={<Button variant="outline" onClick={() => void mutate()}>Reintentar</Button>} className="min-h-0 py-4" /> : null}
-
       {data ? (
-        <section id="project-intake-form" className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,.85fr)]">
-          <form onSubmit={save} className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+        <section id="project-intake-form" aria-labelledby="engineering-intake-title" className="max-w-3xl">
+          <form onSubmit={save} className="space-y-4 rounded-xl bg-card p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold">{editingId ? 'Continuar ficha' : 'Iniciar ficha de proyecto'}</h2>
+                <h2 ref={intakeHeading} id="engineering-intake-title" tabIndex={-1} className="scroll-mt-20 font-heading text-base font-medium focus-visible:outline-2 focus-visible:outline-primary">{editingId ? 'Continuar ficha' : 'Iniciar ficha de proyecto'}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">Completa lo conocido. Los datos faltantes se pueden agregar después.</p>
               </div>
               {editingId ? <Button type="button" variant="ghost" size="sm" onClick={resetForm}>Cancelar</Button> : null}
@@ -194,47 +285,18 @@ export default function IngenieriaProyectosPage() {
             </label>
 
             {saveError ? <p role="alert" className="text-sm text-destructive">{saveError}</p> : null}
-            {saved ? <p role="status" className="text-sm text-emerald-700">Borrador guardado.</p> : null}
-            <div className="flex flex-wrap items-center gap-2 border-t pt-4">
+            {saved ? <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">Borrador guardado.</p> : null}
+            <div className="flex flex-wrap items-center gap-2 pt-2">
               <Button type="submit" disabled={saving}>{saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Guardar borrador'}</Button>
               {!editingId && Object.values(form).some(Boolean) ? <Button type="button" variant="outline" onClick={resetForm}>Limpiar</Button> : null}
             </div>
           </form>
 
-          <section aria-label="Fichas guardadas" className="space-y-3">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold">Fichas guardadas</h2>
-                <p className="text-sm text-muted-foreground">Borradores de levantamiento</p>
-              </div>
-              <span className="text-sm tabular-nums text-muted-foreground">{sortedProjects.length}</span>
-            </div>
-            {sortedProjects.length ? (
-              <ul className="divide-y rounded-lg border bg-card">
-                {sortedProjects.map(project => (
-                  <li key={project.id} className="flex items-start justify-between gap-4 p-4">
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-medium">{project.project_name}</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">{project.requesting_area}{project.location ? ' · ' + project.location : ''}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Borrador · actualizado {formatDate(project.updated_at)}</p>
-                    </div>
-                    <Button type="button" size="sm" variant="outline" onClick={() => edit(project)}>Continuar</Button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="rounded-lg border border-dashed p-5">
-                <p className="text-sm font-medium">Aún no hay fichas de proyecto</p>
-                <p className="mt-1 text-sm text-muted-foreground">Empieza con un proyecto actual y registra la fuente que respalda la información.</p>
-              </div>
-            )}
-            <p className="text-xs leading-5 text-muted-foreground">Las fichas quedan en borrador hasta validar cartera, responsables y circuito de aprobación con La Patagua.</p>
-          </section>
         </section>
       ) : null}
 
       {data ? (
-        <details className="rounded-lg border bg-card px-4 py-3">
+        <details className="rounded-xl bg-muted/45 px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium">Asistente técnico y Manual de Carreteras</summary>
           <div className="pt-4">
             <MopEngineeringAssistant />

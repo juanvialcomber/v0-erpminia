@@ -1,9 +1,10 @@
 'use client';
 import Link from 'next/link';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowRight,CheckCircle2,AlertCircle,LockKeyhole,RefreshCw} from 'lucide-react';
+import {ArrowRight,CheckCircle2,AlertCircle,LockKeyhole,RefreshCw,Search,SlidersHorizontal,ChevronRight} from 'lucide-react';
 import {Sheet,SheetContent,SheetDescription,SheetHeader,SheetTitle} from '@/components/ui/sheet';
 import {Button} from '@/components/ui/button';
+import {sourceLineDifference} from '@/lib/project-control/reconciliation-presentation.mjs';
 
 const sources=[['accounting','Asientos contables'],['invoice','Facturas'],['order','Órdenes de compra'],['asset_cost','Costos de activos']] as const;
 type Kind=typeof sources[number][0];
@@ -18,6 +19,7 @@ const status:Record<string,string>={
 const reviewLabel:Record<string,string>={pending:'Pendiente',observed:'Observación registrada',returned:'Excepción por resolver',stale:'Fuente o respaldo modificado'};
 const field='mt-1.5 block w-full min-h-10 rounded-md bg-muted/70 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
 const panel='rounded-lg bg-muted/45 p-4 sm:p-5';
+const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const fmt=(v?:string|null,currency?:string|null)=>{
   if(v==null||! /^-?\d+(\.\d+)?$/.test(v))return 'No disponible';
   const [whole,fraction]=v.split('.');
@@ -38,13 +40,28 @@ function Proposal({row}:{row:Evidence}){
     {candidates.length===0?<p className="text-sm text-muted-foreground">Sin propuesta verificable</p>:<><p className="break-words text-sm font-medium">{candidates.map(p=>p.name).join(' / ')}</p><p className="mt-1 text-xs text-muted-foreground">{candidates.length>1?'Centro compartido · requiere revisión':'Propuesta, no imputación'}{row.candidate.budget_version!=null?' · V'+row.candidate.budget_version:''}</p></>}
   </div>;
 }
+function AmountComparison({row}:{row:Evidence}){
+  const difference=sourceLineDifference(row.nominal_lines,row.source_net);
+  if(difference===null)return null;
+  return <section aria-label="Comparación del neto" className="space-y-2 rounded-lg bg-muted/65 p-4">
+    <h3 className="font-heading text-sm font-medium">Neto de origen y detalle</h3>
+    <dl className="grid grid-cols-2 gap-3">
+      <div><dt className="text-xs text-muted-foreground">Neto documental</dt><dd className="mt-1 break-all text-sm font-medium tabular-nums">{fmt(row.source_net,row.currency)}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">Suma de partidas</dt><dd className="mt-1 break-all text-sm font-medium tabular-nums">{fmt(row.nominal_lines,row.currency)}</dd></div>
+    </dl>
+    <p className={`rounded-md px-2.5 py-1.5 text-xs ${difference==='0'?'bg-background/80':'bg-amber-100 text-amber-950 dark:bg-amber-400/15 dark:text-amber-200'}`}>Diferencia (partidas − neto): <strong className="tabular-nums">{fmt(difference,row.currency)}</strong></p>
+    <p className="text-xs leading-5 text-muted-foreground">Comparación del documento, no un ajuste contable.</p>
+  </section>;
+}
 function Details({row,kind}:{row:Evidence;kind:Kind}){
+  const comparisonAvailable=sourceLineDifference(row.nominal_lines,row.source_net)!==null;
+  const amountFallback:[string,string|null][]=comparisonAvailable?[]:[['Neto documental',row.source_net==null?null:fmt(row.source_net,row.currency)],['Neto de partidas',row.nominal_lines==null?null:fmt(row.nominal_lines,row.currency)]];
   const items:[string,string|undefined|null][]=[
     ['Registro nativo',row.external_id],['Identificador de fuente',row.source_id],['Registro MOTIL',row.record_key],['Partida',row.line_key||null],
     ['Proveedor',row.supplier],['RUT normalizado',row.supplier_rut],['Cuenta',row.account_number&&[row.account_number,row.account_name].filter(Boolean).join(' · ')],
     ['Documento libre (no es un enlace)',row.document_hint],['Centro canónico',[row.center_code,row.center_name].filter(Boolean).join(' · ')],
     ['Líneas de origen',row.line_count?.toString()??row.journal_line_count?.toString()],['Debe',row.debit==null?null:fmt(row.debit,row.currency)],['Haber',row.credit==null?null:fmt(row.credit,row.currency)],
-    ['Neto documental',row.source_net==null?null:fmt(row.source_net,row.currency)],['Neto de partidas',row.nominal_lines==null?null:fmt(row.nominal_lines,row.currency)],
+    ...amountFallback,
     ['Debe asiento',row.journal_debit==null?null:fmt(row.journal_debit,'CLP')],['Haber asiento',row.journal_credit==null?null:fmt(row.journal_credit,'CLP')],
     ['Traza nativa',row.trace_status?label(row.trace_status):null],['Ítems cubiertos',row.covered_items==null?null:String(row.covered_items)+' / '+String(row.line_count??'—')],
     ['OC nativa',row.order_evidence?.external_id],['Estado OC',row.order_evidence?label(row.order_evidence.status):null],['OC canónica',row.canonical_order_id??row.order_evidence?.canonical_order_id],
@@ -60,13 +77,16 @@ function Details({row,kind}:{row:Evidence;kind:Kind}){
 export default function Reconciliation(){
   const [ready,setReady]=useState(false),[month,setMonth]=useState(''),[kind,setKind]=useState<Kind>('accounting'),[project,setProject]=useState(''),[filter,setFilter]=useState('all'),[offset,setOffset]=useState(0),[reload,setReload]=useState(0);
   const [data,setData]=useState<Workspace|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
+  const [pageQuery,setPageQuery]=useState('');
+  const reviewFilter=useRef<HTMLSelectElement>(null);
   const lastTrigger=useRef<HTMLButtonElement|null>(null);
   const [selected,setSelected]=useState<Evidence|null>(null),[decision,setDecision]=useState('returned'),[reference,setReference]=useState(''),[document,setDocument]=useState(''),[busy,setBusy]=useState(false);
   useEffect(()=>{
-    const q=new URLSearchParams(window.location.search),m=q.get('period'),p=q.get('project');
+    const q=new URLSearchParams(window.location.search),m=q.get('period'),p=q.get('project'),source=q.get('fuente');
     const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Santiago',year:'numeric',month:'2-digit'}).format(new Date());
     setMonth(m&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m)?m:current);
     if(p&&/^[a-f0-9-]{36}$/i.test(p))setProject(p);
+    if(sources.some(([key])=>key===source))setKind(source as Kind);
     setReady(true);
   },[]);
   useEffect(()=>{
@@ -92,26 +112,35 @@ export default function Reconciliation(){
   }
   const consistent=(data?.status_counts.document_consistent??0)+(data?.status_counts.journal_line_consistent??0);
   const pending=(data?.review_counts.pending??0)+(data?.review_counts.returned??0)+(data?.review_counts.stale??0);
+  const query=normalize(pageQuery.trim());
+  const visibleRows=data?.rows.filter(row=>!query||[row.folio,row.external_id,row.supplier,row.account_name,row.asset_code].some(value=>value&&normalize(value).includes(query)))??[];
+  function focusPending(){
+    setFilter('pending');setOffset(0);setPageQuery('');
+    reviewFilter.current?.focus({preventScroll:true});
+    reviewFilter.current?.scrollIntoView({block:'nearest'});
+  }
   return <main className="mx-auto w-full max-w-[1600px] space-y-6 pb-12">
-    <header className="space-y-2">
-      <Link href="/dashboard/finanzas" className="text-sm text-muted-foreground hover:text-foreground">Finanzas</Link>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0"><h1 className="font-heading text-2xl font-normal tracking-tight sm:text-3xl">Conciliación por proyecto</h1><p className="mt-1 text-sm text-muted-foreground">Compara costos, facturas y órdenes de compra antes del cierre.</p></div>
-        <Link href="/dashboard/finanzas/cierre-mensual" className="inline-flex min-h-10 items-center gap-2 text-sm font-medium hover:text-primary focus-visible:ring-2 focus-visible:ring-primary">Cierre mensual <ArrowRight aria-hidden="true" className="size-4"/></Link>
+    <header className="space-y-3">
+      <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground"><Link href="/dashboard/finanzas" className="rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary">Finanzas</Link> / Control de proyectos</p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0"><h1 className="font-heading text-[clamp(1.7rem,3vw,2.45rem)] font-light leading-tight tracking-tight">Conciliación por proyecto</h1><p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">Compara las fuentes, identifica qué no cuadra y revisa el respaldo antes de registrar una observación.</p></div>
+        <Link href="/dashboard/finanzas/cierre-mensual" className="inline-flex min-h-11 items-center gap-2 rounded-md bg-muted/60 px-3 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary">Cierre mensual <ArrowRight aria-hidden="true" className="size-4"/></Link>
       </div>
-      <div className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2.5 text-sm"><LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary"/><p><span className="font-medium">Solo propuestas.</span> <span className="text-muted-foreground">Sin imputación definitiva. No se suman documentos ni se modifica el cierre oficial.</span></p></div>
+      <div className="flex items-start gap-2 rounded-md bg-muted/45 px-3 py-2.5 text-xs leading-5"><LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary"/><p><span className="font-semibold">Solo propuestas.</span> <span className="text-muted-foreground">Sin imputación definitiva ni cambios en el cierre oficial.</span></p></div>
     </header>
 
-    <section aria-label="Filtros" className="space-y-3">
-      <div className="grid items-end gap-3 sm:grid-cols-[minmax(9rem,.7fr)_minmax(0,1.3fr)_minmax(0,1fr)_auto]">
-        <label className="text-sm font-medium min-w-0">Período<input type="month" min="2019-01" max="2100-12" value={month} disabled={busy} className={field} onChange={e=>{if(e.target.value){setMonth(e.target.value);setOffset(0)}}}/></label>
-        <label className="text-sm font-medium min-w-0">Proyecto sugerido<select className={field} value={project} disabled={busy} onChange={e=>{setProject(e.target.value);setOffset(0)}}><option value="">Todos los registros</option>{project&&!data?.projects.some(p=>p.id===project)&&<option value={project}>Proyecto seleccionado</option>}{data?.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <label className="text-sm font-medium min-w-0">Estado de revisión<select className={field} value={filter} disabled={busy} onChange={e=>{setFilter(e.target.value);setOffset(0)}}><option value="all">Todos</option><option value="pending">Pendientes y excepciones</option><option value="eligible">Coincidencias por revisar</option><option value="stale">Fuente modificada</option><option value="reviewed">Con observación</option></select></label>
-        <Button type="button" variant="ghost" disabled={loading||busy} onClick={()=>setReload(n=>n+1)} className="justify-self-start gap-2"><RefreshCw aria-hidden="true" className="size-4"/>Actualizar</Button>
-      </div>
-      <nav className="grid grid-cols-2 gap-1 rounded-lg bg-muted/50 p-1 sm:grid-cols-4" aria-label="Fuentes de conciliación">
-        {sources.map(([key,name])=><button key={key} type="button" disabled={busy} aria-pressed={kind===key} onClick={()=>{setKind(key);setOffset(0)}} className={`min-h-11 rounded-md px-2 py-2 text-sm leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${kind===key?'bg-background text-foreground font-semibold shadow-sm':'text-muted-foreground hover:bg-background/60 hover:text-foreground'}`}>{name}</button>)}
+    <section aria-label="Filtros" className="space-y-3 rounded-xl bg-card p-3 sm:p-4">
+      <nav className="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 sm:grid-cols-4" aria-label="Fuentes de conciliación">
+        {sources.map(([key,name])=><button key={key} type="button" disabled={busy} aria-pressed={kind===key} onClick={()=>{setKind(key);setOffset(0);setPageQuery('')}} className={`min-h-11 rounded-md px-2 py-2 text-sm leading-tight outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${kind===key?'bg-card text-foreground font-semibold':'text-muted-foreground hover:bg-card/60 hover:text-foreground'}`}>{name}</button>)}
       </nav>
+      <div className="flex items-center justify-between gap-2 pt-1"><p className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground"><SlidersHorizontal className="size-4" aria-hidden="true"/> Alcance de revisión</p>
+        <Button type="button" size="sm" variant="ghost" disabled={loading||busy} onClick={()=>setReload(n=>n+1)} className="min-h-10 gap-2"><RefreshCw aria-hidden="true" className="size-4"/>Actualizar</Button>
+      </div>
+      <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,.65fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
+        <label className="min-w-0 text-xs font-medium">Período<input type="month" min="2019-01" max="2100-12" value={month} disabled={busy} className={field} onChange={e=>{if(e.target.value){setMonth(e.target.value);setOffset(0);setPageQuery('')}}}/></label>
+        <label className="min-w-0 text-xs font-medium">Proyecto sugerido<select className={field} value={project} disabled={busy} onChange={e=>{setProject(e.target.value);setOffset(0);setPageQuery('')}}><option value="">Todos los registros</option>{project&&!data?.projects.some(p=>p.id===project)&&<option value={project}>Proyecto seleccionado</option>}{data?.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label className="min-w-0 text-xs font-medium">Estado de revisión<select ref={reviewFilter} className={field+' scroll-mt-20'} value={filter} disabled={busy} onChange={e=>{setFilter(e.target.value);setOffset(0);setPageQuery('')}}><option value="all">Todos</option><option value="pending">Pendientes y excepciones</option><option value="eligible">Coincidencias por revisar</option><option value="stale">Fuente modificada</option><option value="reviewed">Con observación</option></select></label>
+      </div>
     </section>
 
     <div aria-live="polite" className="space-y-2">
@@ -121,25 +150,32 @@ export default function Reconciliation(){
     </div>
 
     {!loading&&data&&<>
-      <section aria-label="Resumen del diagnóstico" className="grid grid-cols-1 gap-1 rounded-lg bg-muted/45 p-1 sm:grid-cols-3">
-        {[['Registros evaluados',data.scope_total,'En el alcance seleccionado'],['Coincidencias de origen',consistent,'No implican una imputación'],['Pendientes de revisión',pending,'Incluye excepciones y cambios']].map(([name,n,hint],i)=><div key={name} className="min-w-0 rounded-md bg-background/70 p-4 sm:p-5"><p className="text-sm font-medium">{name}</p><p className={`mt-1 text-3xl font-normal tracking-tight tabular-nums ${i===2&&Number(n)>0?'text-primary':'text-foreground'}`}>{count(Number(n))}</p><p className="mt-1 text-xs text-muted-foreground">{hint}</p></div>)}
+      <section aria-label="Resumen del diagnóstico" className="grid gap-1 overflow-hidden rounded-xl bg-muted/55 p-1 sm:grid-cols-3">
+        {[['Registros evaluados',data.scope_total,'En el alcance seleccionado'],['Coincidencias de origen',consistent,'No implican una imputación'],['Pendientes de revisión',pending,'Incluye excepciones y cambios']].map(([name,n,hint],i)=><div key={name} className={`min-w-0 rounded-lg p-3 sm:p-4 ${i===2&&Number(n)>0?'bg-amber-100 text-amber-950 dark:bg-amber-400/15 dark:text-amber-200':'bg-card'}`}>
+          <p className="text-xs font-medium">{name}</p><p className="mt-1 font-heading text-2xl font-medium tracking-tight tabular-nums sm:text-3xl">{count(Number(n))}</p><p className="mt-1 text-xs opacity-80">{hint}</p>
+          {i===2&&Number(n)>0&&filter!=='pending'?<Button type="button" size="sm" variant="ghost" className="mt-2 h-10 gap-1.5 bg-amber-950/10 text-amber-950 hover:bg-amber-950/15 hover:text-amber-950 dark:bg-amber-100/10 dark:text-amber-100 dark:hover:bg-amber-100/15 dark:hover:text-amber-100" onClick={focusPending}>Ver pendientes <ChevronRight aria-hidden="true" className="size-3"/></Button>:null}
+        </div>)}
       </section>
 
       <section className="space-y-3" aria-label="Bandeja de conciliación">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div><h2 className="font-heading text-lg font-medium tracking-tight">Registros de origen</h2><p className="mt-1 text-xs text-muted-foreground">{project?count(data.unscoped_total-data.scope_total)+' registros fuera de este filtro de propuestas. Selecciona todos para revisar las excepciones sin proyecto.':'Montos de origen, no costos confirmados.'}</p></div>
-          <p className="text-sm tabular-nums text-muted-foreground">{data.total?offset+1:0}–{Math.min(offset+data.rows.length,data.total)} de {count(data.total)}</p>
+          <label className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md bg-muted/65 px-3 text-sm focus-within:ring-2 focus-within:ring-primary sm:w-64">
+            <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground"/><span className="sr-only">Buscar en esta página</span><input type="search" value={pageQuery} onChange={e=>setPageQuery(e.target.value)} className="w-full min-w-0 bg-transparent outline-none placeholder:text-muted-foreground" placeholder="Folio o proveedor en esta página"/>
+          </label>
         </div>
+        <p aria-live="polite" className="text-xs tabular-nums text-muted-foreground">{data.total?offset+1:0}–{Math.min(offset+data.rows.length,data.total)} de {count(data.total)}{query?' · '+count(visibleRows.length)+' en la búsqueda de esta página':''}</p>
         <details className="rounded-md bg-muted/45 px-3 py-2.5">
           <summary className="cursor-pointer text-sm font-medium focus-visible:ring-2 focus-visible:ring-primary">Desglose del diagnóstico · {Object.keys(data.status_counts).length} estados</summary>
           <dl className="mt-3 grid gap-1 sm:grid-cols-2 xl:grid-cols-3">{Object.entries(data.status_counts).sort((a,b)=>b[1]-a[1]).map(([key,n])=><div key={key} className="flex items-start justify-between gap-3 rounded-md bg-background/70 px-3 py-2 text-sm"><dt>{label(key)}</dt><dd className="tabular-nums">{count(n)}</dd></div>)}</dl>
         </details>
         {!data.rows.length?<div className={panel+' py-8'}><p className="text-sm font-medium">No hay registros para esta selección.</p><p className="mt-1 text-sm text-muted-foreground">El resultado no equivale a costo cero. Prueba otro período, fuente o proyecto.</p>{(project||filter!=='all')&&<Button size="sm" variant="ghost" className="mt-3" onClick={()=>{setProject('');setFilter('all');setOffset(0)}}>Limpiar filtros</Button>}</div>:
+          visibleRows.length===0?<div className={panel+' py-6'}><p className="text-sm font-medium">No hay coincidencias en esta página.</p><p className="mt-1 text-xs text-muted-foreground">Puedes cambiar de página o limpiar la búsqueda; el período sigue intacto.</p><Button type="button" variant="ghost" size="sm" className="mt-2" onClick={()=>setPageQuery('')}>Limpiar búsqueda</Button></div>:
           <div className="rounded-lg bg-muted/45 p-1">
             <table className="w-full table-fixed text-left">
               <thead className="sr-only md:not-sr-only"><tr className="text-xs font-medium text-muted-foreground"><th scope="col" className="w-[28%] px-3 py-3">Documento / asiento</th><th scope="col" className="w-[18%] px-2 py-3">Monto de origen</th><th scope="col" className="w-[26%] px-2 py-3">Diagnóstico</th><th scope="col" className="w-[22%] px-2 py-3">Proyecto sugerido</th><th scope="col" className="w-[6%] py-3"><span className="sr-only">Acción</span></th></tr></thead>
               <tbody className="block space-y-1 md:table-row-group md:space-y-0">
-                {data.rows.map((row,i)=><tr key={row.record_key+':'+row.line_key} className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 rounded-md p-3 md:table-row md:p-0 ${i%2===0?'bg-background/80':'bg-background/40'} hover:bg-background`}>
+                {visibleRows.map((row,i)=><tr key={row.record_key+':'+row.line_key} className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-3 rounded-md p-3 md:table-row md:p-0 ${i%2===0?'bg-background/80':'bg-background/40'} hover:bg-background`}>
                   <td className="block min-w-0 align-top md:table-cell md:px-3 md:py-3.5"><p className="break-words text-sm font-medium">{row.folio||row.external_id}{row.line_key?' · '+row.line_key:''}</p><p className="mt-1 break-words text-xs leading-snug text-muted-foreground">{row.source_date} · {row.supplier||row.account_name||row.asset_code||'Origen'}</p></td>
                   <td className="block min-w-0 text-right align-top md:table-cell md:px-2 md:py-3.5 md:text-left"><span className="block text-[11px] text-muted-foreground md:hidden">Monto de origen</span><p className="break-all text-sm font-medium tabular-nums">{fmt(row.source_total,row.currency)}</p></td>
                   <td className="col-span-2 block min-w-0 align-top md:table-cell md:px-2 md:py-3.5"><SourceStatus row={row}/></td>
@@ -156,8 +192,9 @@ export default function Reconciliation(){
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl border-0 motion-reduce:animate-none" onCloseAutoFocus={e=>{e.preventDefault();lastTrigger.current?.focus()}} onEscapeKeyDown={e=>{if(busy)e.preventDefault()}} onInteractOutside={e=>{if(busy)e.preventDefault()}}>
           {selected&&<>
             <SheetHeader className="px-5 pb-0 pt-6 pr-12 sm:px-6">
-              <SheetTitle className="font-heading text-xl font-medium leading-snug">Revisión de origen</SheetTitle>
-              <SheetDescription>{selected.source_date} · {selected.folio||selected.external_id}{selected.line_key?' · partida '+selected.line_key:''}</SheetDescription>
+              <p className="text-[11px] font-medium uppercase tracking-[0.13em] text-muted-foreground">Conciliación · {sources.find(([key])=>key===kind)?.[1]}</p>
+              <SheetTitle className="font-heading text-xl font-medium leading-snug">Revisión de origen · {selected.folio||selected.external_id}</SheetTitle>
+              <SheetDescription>{selected.source_date}{selected.line_key?' · partida '+selected.line_key:''}</SheetDescription>
             </SheetHeader>
             <div className="min-w-0 space-y-5 px-5 pb-8 sm:px-6">
               <div className={panel+' space-y-3'}>
@@ -165,6 +202,8 @@ export default function Reconciliation(){
                 <div><p className="text-xs text-muted-foreground">Monto de origen</p><p className="mt-1 text-2xl font-medium tabular-nums break-all">{fmt(selected.source_total,selected.currency)}</p></div>
                 <div><p className="mb-1 text-xs text-muted-foreground">Proyecto sugerido</p><Proposal row={selected}/></div>
               </div>
+              <AmountComparison row={selected}/>
+              {selected.trace_status?<div className="rounded-md bg-muted/70 p-4"><p className="text-xs font-medium text-muted-foreground">Traza nativa</p><p className="mt-1 text-sm font-medium">{label(selected.trace_status)}</p>{selected.covered_items!=null?<p className="mt-1 text-xs text-muted-foreground">Ítems cubiertos: {selected.covered_items} de {selected.line_count??'sin total verificado'}</p>:null}</div>:null}
               {data.can_edit? <form className="space-y-3" onSubmit={e=>{e.preventDefault();void save()}}>
                 <h3 className="font-heading text-base font-medium">Observación de Finanzas</h3>
                 <label className="block text-sm font-medium">Acción<select className={field} value={decision} disabled={busy} onChange={e=>setDecision(e.target.value)}><option value="observed">Registrar observación</option><option value="returned">Marcar excepción por resolver</option></select></label>
