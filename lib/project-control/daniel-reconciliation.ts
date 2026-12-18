@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { inspectInvestmentAccumulation } from './daniel-investment-accumulation.mjs';
 
 /** Read-only source reconciliation. Suggestions do not allocate budgets or promote projects. */
 export const INVESTMENT_SHEET = 'INVERSIONES DEL MES';
@@ -24,7 +25,7 @@ export type PortfolioProject = {
 
 export type InvestmentRow = {
   source_row: number;
-  source_values: { cells?: Record<string, { value?: unknown; formula?: unknown }> };
+  source_values: { cells?: Record<string, { value?: unknown; formula?: unknown; cached?: unknown }> };
 };
 
 type CandidateBasis = 'correspondencia nominal' | 'alcance a revisar';
@@ -67,7 +68,8 @@ export function reconcileInvestmentRows(rows: InvestmentRow[], projects: Portfol
   // Each expected cell appears in the response, including missing/duplicate cells.
   for (let row = FIRST_INVESTMENT_ROW; row <= LAST_INVESTMENT_ROW; row++) {
     const source = rows.filter(item => item.source_row === row);
-    const cell = source.length === 1 ? source[0].source_values?.cells?.['A' + row] : null;
+    const cells = source.length === 1 ? source[0].source_values?.cells : undefined;
+    const cell = cells?.['A' + row];
     const label = cell && !cell.formula && typeof cell.value === 'string' && cell.value.trim() ? cell.value.trim() : null;
     const key = label ? normalize(label) : '';
     const rule = label && key ? rules.find(item => item.labelHash === normalizedLabelHash(label)) : undefined;
@@ -79,6 +81,7 @@ export function reconcileInvestmentRows(rows: InvestmentRow[], projects: Portfol
     const matchingProjects = key ? projects.filter(project => projectTitle(project.project_name) === key) : [];
     result.push({
       row, cell: 'A' + row, label,
+      accumulation: inspectInvestmentAccumulation(row, cells?.['B' + row], Boolean(label)),
       evidence: label ? 'reported' as const : 'missing_or_ambiguous' as const,
       center,
       projectCandidates: matchingProjects.map(project => ({id:project.id, name:project.project_name, contractCount:project.contract_count})),
