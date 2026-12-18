@@ -58,3 +58,16 @@ test('samples reuse exact state counts and preserve the independent source ident
   assert.match(component, /Sin filas de este estado/);
   assert.match(component, /Ajuste, no pago/);
 });
+
+test('COM-02 excludes UAT from operational totals and verified sample IDs', () => {
+  const scope=fs.readFileSync('lib/procurement/scoped-operational-evidence.ts','utf8');
+  assert.match(scope,/procurement_intake_requests!inner/);
+  assert.match(scope,/procurement_operational_orders!inner/);
+  assert.match(scope,/\.eq\('order.intake.organization_id', org\)/);
+  assert.match(scope,/\.eq\('intake.evidence_scope', 'operational'\)/);
+  assert.match(scope,/result.count !== result.data.length/);
+  assert.match(route,/if \(!confirmedOrderIds.length\) return \{ status, count:0, sample:null \}/);
+  assert.match(route,/\.in\('order_id',ids\)/);
+  assert.match(route,/scopedReceiptCount\(db,org,'uat'\)/);
+  assert.match(component,/recepciones de prueba UAT quedan fuera/);
+});
