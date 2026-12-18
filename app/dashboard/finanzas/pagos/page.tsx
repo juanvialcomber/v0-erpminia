@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import {invoiceDossierHref} from '@/lib/finance/native-invoice-decision.mjs';
 import { isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
 import { buildPaymentPlan } from '@/lib/finance/payment-plan';
 import {ServiceConformitySignal} from '@/components/procurement/service-conformity-workspace';
@@ -38,7 +39,8 @@ const localDate = () => {
   return `${part('year')}-${part('month')}-${part('day')}`;
 };
 
-type Payable = { id:string; invoice_number:string; supplier_name:string; approved_amount:number; paid_amount:number; outstanding_amount:number; due_date?:string|null; days_to_due?:number|null; status:string; currency:string };
+type Payable = {
+  invoice_id?:string; id:string; invoice_number:string; supplier_name:string; approved_amount:number; paid_amount:number; outstanding_amount:number; due_date?:string|null; days_to_due?:number|null; status:string; currency:string };
 type Payment = { id:string; payable_id:string; amount:number; currency:string; payment_date:string; payment_reference?:string|null; notes?:string|null; reconciled_at?:string|null; reconciliation_reference?:string|null; reconciliation_notes?:string|null };
 type ObservedPayable = { purchase_invoice_external_id:string; doc_number?:string|null; supplier_name?:string|null; issued_date?:string|null; due_date?:string|null; total_amount:number; currency:string; paid_amount:number; outstanding_amount:number; payment_count:number; last_payment_at?:string|null; payment_status:string };
 type ObservedPayables = { source:string; readOnly:boolean; openItems:number; openAmountClp:number; partiallyPaidItems:number; unpaidItems:number; items:ObservedPayable[]; semantics:string };
@@ -232,7 +234,10 @@ export default function PayablesPage() {
           <><p className="text-xs text-muted-foreground">{handoff.total} expedientes que requieren intervención</p>
           <ul className="space-y-2">{handoff.rows.slice(0,showAllCases?handoff.total:6).map(row=><li key={row.invoiceId} className="grid min-w-0 gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <div className="min-w-0 break-words"><p className="font-medium">Factura {row.invoiceNumber}{row.orderNumber?' · OC '+row.orderNumber:''}</p><p>{row.label} · {row.owner}</p><p className="text-xs text-muted-foreground">{row.detail}</p></div>
-            {canOpenProcurement?<Link href={handoffHref(row)} className="text-xs font-medium underline underline-offset-4">Ver factura {row.invoiceNumber}</Link>:<Link href="/dashboard/traspasos" className="text-xs underline underline-offset-4">Ver traspaso</Link>}
+            <div className="flex flex-wrap gap-3 text-xs font-medium">
+              <Link href={invoiceDossierHref(row.invoiceId)} prefetch={false} className="underline underline-offset-4">Ver ficha de factura {row.invoiceNumber}</Link>
+              {canOpenProcurement?<Link href={handoffHref(row)} prefetch={false} className="underline underline-offset-4">Revisar en Compras</Link>:null}
+            </div>
           </li>)}</ul>{handoff.total>6?<Button size="sm" variant="ghost" onClick={()=>setShowAllCases(!showAllCases)}>{showAllCases?'Ver menos':'Ver los '+handoff.total+' expedientes'}</Button>:null}</>}
       </div>
       <details className="rounded-md bg-card p-3 text-sm"><summary className="cursor-pointer font-medium">Qué respaldo corresponde</summary>
@@ -335,7 +340,7 @@ export default function PayablesPage() {
         <Card className="shadow-none"><CardHeader><CardTitle>Obligaciones</CardTitle><CardDescription>Detalle completo; la acción prioritaria se concentra arriba.</CardDescription></CardHeader><CardContent className="space-y-3">
           {isLoading ? <p className="text-sm text-muted-foreground">Cargando...</p> : null}
           {!isLoading && !error && data && !payables.length ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No hay cuentas por pagar aprobadas en MOTIL con origen operativo verificado. Esto no significa que la fuente financiera no tenga exposición abierta.</p> : null}
-          {payables.map((row)=><div key={row.id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-medium">Factura {row.invoice_number}</p><Badge variant="outline">{row.status}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{row.supplier_name} · aprobado {money(row.approved_amount,row.currency)} · pagado {money(row.paid_amount,row.currency)}</p><p className="mt-1 text-sm">Saldo {money(row.outstanding_amount,row.currency)}{row.due_date ? ` · vence ${row.due_date}` : ' · vencimiento pendiente'}</p></div><div className="flex flex-wrap gap-2">{!row.due_date && isOpenPayable(row) && canEdit ? <Button size="sm" variant="outline" onClick={()=>openDue(row)}>Definir vencimiento</Button> : null}{row.due_date && isOpenPayable(row) && isInvoiceCurrency(row.currency) && canEdit ? <Button size="sm" variant="outline" onClick={()=>openPay(row)}><ReceiptText className="mr-2 h-4 w-4"/>Registrar pago</Button>:null}</div></div></div>)}
+          {payables.map((row)=><div key={row.id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-medium">Factura {row.invoice_number}</p><Badge variant="outline">{row.status}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{row.supplier_name} · aprobado {money(row.approved_amount,row.currency)} · pagado {money(row.paid_amount,row.currency)}</p><p className="mt-1 text-sm">Saldo {money(row.outstanding_amount,row.currency)}{row.due_date ? ` · vence ${row.due_date}` : ' · vencimiento pendiente'}</p></div><div className="flex flex-wrap gap-2">{row.invoice_id&&<Button asChild variant="ghost" size="sm"><Link href={invoiceDossierHref(row.invoice_id)} prefetch={false}>Ver ficha</Link></Button>}{!row.due_date && isOpenPayable(row) && canEdit ? <Button size="sm" variant="outline" onClick={()=>openDue(row)}>Definir vencimiento</Button> : null}{row.due_date && isOpenPayable(row) && isInvoiceCurrency(row.currency) && canEdit ? <Button size="sm" variant="outline" onClick={()=>openPay(row)}><ReceiptText className="mr-2 h-4 w-4"/>Registrar pago</Button>:null}</div></div></div>)}
         </CardContent></Card>
 
         <Card className="shadow-none"><CardHeader><CardTitle>Pagos y conciliación</CardTitle><CardDescription>La conciliación no reconoce gasto; confirma la salida de caja con referencia trazable.</CardDescription></CardHeader><CardContent className="space-y-3">

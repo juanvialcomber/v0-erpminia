@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { invoiceOperationalDecision } from '@/lib/finance/native-invoice-decision.mjs';
 import { uuid } from '@/lib/bodega/voucher-input.mjs';
 import { confirmedInvoiceCurrency, INVOICE_CURRENCY_REQUIRED, INVOICE_CURRENCY_MISMATCH, isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
 import { countDashboardStates, MODULE_DASHBOARD_LIMIT, PURCHASE_DASHBOARD_STAGES, hasExplicitDashboardTestTag } from '@/lib/dashboard/module-dashboard-counts.mjs';
@@ -38,13 +39,13 @@ export async function GET(request: NextRequest) {
     try {
       const db=context.supabase, org=context.organizationId;
       const {data:invoice,error}=await db.from('procurement_supplier_invoices')
-        .select('id,organization_id,order_id,invoice_number,status,approved_for_payment_by,approved_for_payment_at,approval_basis,approval_notes,order:procurement_operational_orders!inner(organization_id,intake:procurement_intake_requests!inner(organization_id,evidence_scope))')
+        .select('id,organization_id,order_id,invoice_number,status,currency,approved_for_payment_by,approved_for_payment_at,approval_basis,approval_notes,order:procurement_operational_orders!inner(organization_id,intake:procurement_intake_requests!inner(organization_id,evidence_scope))')
         .eq('organization_id',org).eq('id',focus).eq('order.organization_id',org)
         .eq('order.intake.organization_id',org).eq('order.intake.evidence_scope','operational').maybeSingle();
       if(error)throw error;
       if(!invoice?.id||/^UAT-/i.test(String(invoice.invoice_number??'').trim()))
         return NextResponse.json({error:'Factura MOTIL no disponible para esta organización.'},{status:404,headers});
-      const [summary,lines,exceptions,service]=await Promise.all([
+      const [summary,lines,exceptions,service,finance,replacement]=await Promise.all([
         db.from('procurement_three_way_match_summary_v1').select('*').eq('organization_id',org)
           .eq('invoice_id',focus).eq('order_id',invoice.order_id).maybeSingle(),
         db.from('procurement_three_way_match_lines_v1').select('*',{count:'exact'}).eq('organization_id',org)
@@ -52,14 +53,22 @@ export async function GET(request: NextRequest) {
         db.from('procurement_match_exceptions').select('*',{count:'exact'}).eq('organization_id',org)
           .eq('invoice_id',focus).order('created_at',{ascending:false}).limit(401),
         db.from('motil_service_pilot_v1').select('order_id').eq('organization_id',org).eq('order_id',invoice.order_id).maybeSingle(),
+        requireModuleAccess(request,MODULE_KEYS.FIN_FINANZAS),
+        invoice.status==='rejected'?db.from('procurement_supplier_invoices').select('id,invoice_number',{count:'exact'})
+          .eq('organization_id',org).eq('order_id',invoice.order_id).eq('replaces_invoice_id',focus).not('status','in','(rejected,cancelled,void)')
+          .order('id').limit(401):Promise.resolve({data:[],error:null,count:0}),
       ]);
       if(service.error&&!['42P01','PGRST205'].includes(service.error.code))throw service.error;
       if(summary.error||lines.error||exceptions.error||lines.count!==lines.data?.length
-        ||exceptions.count!==exceptions.data?.length||(lines.data?.length??0)>400||(exceptions.data?.length??0)>400)
+        ||exceptions.count!==exceptions.data?.length||replacement.error||replacement.count!==replacement.data?.length||(replacement.data?.length??0)>400||(lines.data?.length??0)>400||(exceptions.data?.length??0)>400)
         throw new Error('Expediente incompleto');
-      return NextResponse.json({pipeline:[],orderLines:[],invoices:[invoice],
+      const servicePilot=service.data?.order_id===invoice.order_id;
+      const caseDecision=invoiceOperationalDecision(invoice,summary.data,exceptions.data??[],servicePilot,
+        (replacement.data??[]).some(row=>!/^UAT-/i.test(String(row.invoice_number??'').trim())));
+      const canOpenFinance=finance.authorized&&finance.organizationId===org&&finance.user.id===context.userId;
+      return NextResponse.json({pipeline:[],orderLines:[],invoices:[invoice],caseDecision,canOpenFinance,
         invoiceMatchSummary:summary.data?[summary.data]:[],invoiceMatchLines:lines.data,
-        invoiceExceptions:exceptions.data,servicePilot:service.data?.order_id===invoice.order_id,canEdit:access.canWrite},{headers});
+        invoiceExceptions:exceptions.data,servicePilot,canEdit:access.canWrite},{headers});
     } catch {
       return NextResponse.json({error:'No se pudo verificar el expediente exacto. No se mostrará otra factura.'},{status:503,headers});
     }
