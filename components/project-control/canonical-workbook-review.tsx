@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
 import { ArrowRight, FileSpreadsheet } from 'lucide-react';
@@ -16,10 +16,14 @@ async function read(url:string):Promise<Review>{
 }
 export function CanonicalWorkbookReview(){
   const [open,setOpen]=useState(false);
+  const details=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    if(window.location.hash==='#excel-contratos'&&details.current)details.current.open=true;
+  },[]);
   const {data,error,isLoading,mutate}=useSWR<Review>(open?'/api/project-control/canonical-workbook-review':null,read,
     {revalidateOnFocus:false,shouldRetryOnError:false});
   return <section id="excel-contratos" aria-label="Casos del Excel de contratos" className="scroll-mt-20 rounded-xl bg-card p-4">
-    <details onToggle={e=>{if(e.currentTarget.open)setOpen(true)}}>
+    <details ref={details} onToggle={e=>{if(e.currentTarget.open)setOpen(true)}}>
       <summary className="cursor-pointer rounded-sm text-sm font-medium focus-visible:ring-2 focus-visible:ring-primary">
         <FileSpreadsheet className="mr-2 inline size-4" aria-hidden="true"/>Revisar casos del Excel de contratos
       </summary>
@@ -35,7 +39,7 @@ export function CanonicalWorkbookReview(){
           <p className="text-sm font-semibold">{item.label}</p>
           <p className="break-words text-xs text-muted-foreground">{item.sheet} · {item.reference}</p>
           <p className="text-sm leading-6">{item.finding}</p>
-          {item.href?<Link href={item.href} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-card px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary">Abrir ficha de la factura 55 <ArrowRight className="size-4" aria-hidden="true"/></Link>:null}
+          {item.href?<Link href={item.href} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-card px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary">{data.area==='legal'?'Abrir expediente RPR · F-55':'Abrir ficha de la factura 55'} <ArrowRight className="size-4" aria-hidden="true"/></Link>:null}
         </li>)}</ul>:<p className="text-sm text-muted-foreground">No hay casos de revisión asignados a esta área en esta fuente.</p>}
       </div>:null}
     </details>
