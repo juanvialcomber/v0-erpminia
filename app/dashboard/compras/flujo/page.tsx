@@ -7,5 +7,5 @@ import { ProgressiveProcurementWorkflow } from '@/components/procurement/progres
 import { ProcurementEvidenceChain } from '@/components/procurement/procurement-evidence-chain';
 
 export default function ProcurementWorkflowPage() {
-  return <div className="space-y-6"><LinkedPurchaseReceipt /><OpenSupplyNeeds /><ProgressiveProcurementWorkflow /><ProcurementEvidenceChain /><Com02ReceiptReview /><AwardEvidencePanel /><AwardOutcomeLearning /></div>;
+  return <div id="solicitudes-operativas" className="scroll-mt-20 space-y-6"><LinkedPurchaseReceipt /><OpenSupplyNeeds /><ProgressiveProcurementWorkflow /><ProcurementEvidenceChain /><Com02ReceiptReview /><AwardEvidencePanel /><AwardOutcomeLearning /></div>;
 }

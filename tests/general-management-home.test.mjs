@@ -7,7 +7,7 @@ const manager={ready:true,hasCargo:true,cargoId:'ceo',cargoName:'  GERÉNTE   GE
 const day='2026-12-18',now=Date.parse('2026-12-18T20:35:00Z'),commitId='00000000-0000-4000-8000-000000000013';
 const task=(task_key,other={})=>({task_key,cargo_id:'ceo',title:task_key,domain:'inventory',responsibility:'owner',severity:'warning',status:'pending',...other});
 const inbox=(tasks=[],other={})=>({profile:{cargoId:'ceo'},coverageAvailable:true,tasks,generatedAt:'2026-12-18T20:34:00Z',...other});
-const commitment=(other={})=>({id:commitId,assignee_profile_id:'p1',title:'Cierre requerido',domain:'coordination',priority:'high',status:'blocked',due_date:'2026-12-17',source_reference:'gantt-review:test',...other});
+const commitment=(other={})=>({id:commitId,assignee_profile_id:'p1',title:'Cierre requerido',domain:'coordination',priority:'high',status:'blocked',due_date:'2026-12-17',source_reference:'module:coordination:test',...other});
 const own=(items=[],other={})=>({scope:'mine',items,...other});
 const build=(a,b)=>buildGeneralManagementAgenda({inbox:a,commitments:b,cargoId:'ceo',userId:'p1',day,now});
 
@@ -33,7 +33,7 @@ test('role-scoped priorities exclude support, completed and snoozed tasks and re
   assert.equal(a.rows[0].id,'inbox:critical');
   assert.equal(a.rows[0].href,'/dashboard/produccion?e=12');
   assert.equal(a.rows[1].id,'commitment:'+commitId);
-  assert.equal(a.rows[1].href,'/dashboard/acciones?ganttCommitment='+commitId);
+  assert.equal(a.rows[1].href,'/dashboard/acciones');
   assert.equal(a.rows.find(x=>x.id==='inbox:untrusted').href,'/dashboard/acciones');
   assert.equal(a.rows.some(x=>x.id==='inbox:support'),false);
   assert.equal(a.inboxState,'available');
@@ -51,15 +51,27 @@ test('coverage gaps cannot be reported as zero, and another cargo or teammate ne
   assert.equal(build(inbox([{...task('invalid-date'),due_at:'2026-00-30T99:00:00Z'}]),own([commitment({due_date:'2026-02-30'})])).rows.some(r=>r.overdue),false);
 });
 
-test('links follow existing module grants and the first view uses only personal read sources',()=>{
-  const granted=generalManagementAreaLinks(key=>key==='fin_finanzas'||key==='legal_contratos',false);
-  assert.deepEqual(granted.map(item=>item.label),['Centro de decisiones','Tesorería MOTIL','Legal']);
-  assert.equal(generalManagementAreaLinks(()=>true,false).some(item=>item.label==='Carta Gantt'),false);
-  assert.equal(generalManagementAreaLinks(()=>true,true).some(item=>item.label==='Carta Gantt'),true);
+test('area links follow module grants and never send Gerencia to the Gantt',()=>{
+  const granted=generalManagementAreaLinks(key=>key==='fin_finanzas'||key==='legal_modulo');
+  assert.deepEqual(granted.map(item=>item.label),['Finanzas','Proyectos e inversiones','Legal']);
+  assert.deepEqual(generalManagementAreaLinks(()=>false),[]);
+  assert.ok(generalManagementAreaLinks(()=>true).every(item=>!item.href.includes('gantt')));
+  assert.equal(generalManagementAreaLinks(key=>key==='legal_eecc')[0].href,'/dashboard/legal/contratistas-documentos');
   const component=readFileSync('components/dashboard/general-management-home.tsx','utf8');
   assert.match(component,/\['\/api\/actions\/inbox',\.\.\.sessionKey\]/);
   assert.match(component,/\['\/api\/actions\/commitments',\.\.\.sessionKey\]/);
   assert.match(component,/Vista de administración: la agenda corresponde a tu cuenta/);
   assert.match(component,/!loading&&complete&&!agenda\.rows\.length/);
-  assert.doesNotMatch(component,/scope=team|executive-escalations|method:['"]POST/);
+  assert.ok(component.indexOf('<ManagementModuleSummary')<component.indexOf('aria-labelledby="gerencia-intervencion"'));
+  assert.doesNotMatch(component,/scope=team|executive-escalations|method:['"]POST|gantt-performance/);
+});
+
+test('the separate personal agenda does not import Gantt reviews or Gantt-routed tasks',()=>{
+  const a=build(inbox([
+    task('gantt-review:example'),
+    task('planning-route',{module_route:'/dashboard/gerencia/avance-gantt'}),
+    task('planning-focus',{module_route:'/dashboard/acciones?ganttCommitment=1'}),
+    task('module-route',{module_route:'/dashboard/bodega/recepciones'}),
+  ]),own([commitment({source_reference:'gantt-review:test'})]));
+  assert.deepEqual(a.rows.map(row=>row.id),['inbox:module-route']);
 });
