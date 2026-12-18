@@ -65,7 +65,8 @@ export function parseExtractionStatistics(file: string, bytes: Buffer) {
     }
     records.push({ source_row: row, record_type: type, entity_label: name,
       source_values: { cutoff, unit: 't', semantic_role: role, reported_value: value, reported_cell: address },
-      normalized_values: { cutoff, unit: 't', role, value },
+      normalized_values: { cutoff, unit: 't', role, value,
+        ...(column==='E'&&role==='actual'?{reported_unit:'TMS'}:{}) },
     });
     return value;
   }

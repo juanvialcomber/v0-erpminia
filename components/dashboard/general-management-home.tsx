@@ -7,6 +7,7 @@ import {ArrowRight,RefreshCw,UserRound} from 'lucide-react';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
 import {StatePanel} from '@/components/ui/state-panel';
+import {MinasPlantaBoard} from './minas-planta-board';
 import {ManagementModuleSummary} from './management-module-summary';
 import {GerenciaProjectEvidenceCoverage} from './gerencia-project-evidence-coverage';
 import {MANAGEMENT_PROFILE_HREF} from '@/lib/dashboard/management-profile.mjs';
@@ -90,6 +91,7 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
 
     <ManagementModuleSummary modules={links} session={sessionKey}/>
     {mode==='general_manager'&&<GerenciaProjectEvidenceCoverage session={sessionKey}/>}
+    {access.canView('prod_operaciones')&&<MinasPlantaBoard/>}
 
     <section aria-labelledby="gerencia-intervencion" className="space-y-3 rounded-lg bg-muted/40 p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
