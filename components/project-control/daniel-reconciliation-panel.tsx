@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { ProjectInvestmentReview, type Proposal } from './project-investment-review';
 import type { ReconciliationData } from '@/lib/project-control/daniel-reconciliation';
 import { investmentAccumulationLabels, summarizeInvestmentAccumulations } from '@/lib/project-control/daniel-investment-accumulation.mjs';
 import { BUDGET_HEADERS, previewBudgetRows, type BudgetPreview } from '@/lib/project-control/daniel-budget-preview';
@@ -20,7 +21,6 @@ type XlsxModule = {
 };
 const field = 'min-h-10 w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm';
 const money = (value: string) => '$ ' + BigInt(value).toLocaleString('es-CL');
-type Proposal = {projectId:string;centerId:string;note:string};
 const emptyProposal: Proposal = {projectId:'',centerId:'',note:''};
 
 function csvCell(value: string) {
@@ -113,8 +113,6 @@ function BudgetImportPreview({year,data}:{year:number;data:ReconciliationData}) 
 export function DanielReconciliationPanel({year,area,workspace=false}:{year:number;area:'finance'|'engineering';workspace?:boolean}) {
   const [expanded,setExpanded]=useState(false);
   const open=workspace||expanded;
-  const [view,setView]=useState<'investments'|'projects'>('investments');
-  const [search,setSearch]=useState('');
   const [retry,setRetry]=useState(0);
   const [result,setResult]=useState<{data?:ReconciliationData;error?:number}|null>(null);
   const [filter,setFilter]=useState<'all'|'candidate'|'pending'|'mixed_rows'>('all');
@@ -138,12 +136,10 @@ export function DanielReconciliationPanel({year,area,workspace=false}:{year:numb
     setProposals(current=>({...current,[row]:{...(current[row]??emptyProposal),...patch}}));
   }
   const candidate=(row:ReconciliationData['rows'][number])=>Boolean(row.center||row.projectCandidates.length);
-  const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-  const query=normalize(search.trim());
-  const matches=(...values:(string|null|undefined)[])=>!query||values.some(value=>value!=null&&normalize(value).includes(query));
-  const filtered=data?.rows.filter(row=>(filter==='all'||(filter==='mixed_rows'?row.accumulation.status==='mixed_rows':(filter==='candidate')===candidate(row)))&&(!workspace||matches(row.label,row.cell,row.accumulation.cell,row.center?.code,row.center?.name)))??[];
+  const filtered=data?.rows.filter(row=>filter==='all'||(filter==='mixed_rows'?row.accumulation.status==='mixed_rows':(filter==='candidate')===candidate(row)))??[];
   const accumulations=data?summarizeInvestmentAccumulations(data.rows.map(row=>row.accumulation)):null;
   const proposed=data?.rows.filter(row=>row.label&&proposals[row.row]&&(proposals[row.row].projectId||proposals[row.row].centerId||proposals[row.row].note.trim())).length??0;
+  if(workspace&&data)return <ProjectInvestmentReview data={data} proposals={proposals} onProposal={update} onDownload={()=>downloadReview(data,proposals)}/>;
   const body=open?<div className="mt-3 space-y-4">
       {!result?<p role="status" className="text-sm text-muted-foreground">Consultando fuentes…</p>:result.error?<div className="space-y-2"><p role="alert" className="text-sm">{result.error===403?'No tienes acceso a esta conciliación.':'No se pudieron consultar todas las fuentes.'}</p><Button type="button" variant="outline" size="sm" onClick={()=>{setResult(null);setRetry(n=>n+1)}}>Reintentar</Button></div>:null}
       {data?<>
@@ -160,33 +156,6 @@ export function DanielReconciliationPanel({year,area,workspace=false}:{year:numb
         </div>
         {!data.portfolioComplete?<p role="alert" className="text-xs text-muted-foreground">Cartera parcial: no se puede concluir que falten proyectos en el universo completo.</p>:null}
         {data.source.status!=='available'?<p role="alert" className="text-sm text-destructive">Fuente incompleta o no disponible. Los datos faltantes no se reconstruyen.</p>:null}
-        {workspace?<div className="flex flex-wrap items-end justify-between gap-3">
-          <div role="group" aria-label="Vista del maestro" className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant={view==='investments'?'secondary':'ghost'} aria-pressed={view==='investments'} onClick={()=>{setView('investments');setSearch('')}}>Partidas Excel</Button>
-            <Button type="button" size="sm" variant={view==='projects'?'secondary':'ghost'} aria-pressed={view==='projects'} onClick={()=>{setView('projects');setSearch('')}}>Proyectos MOTIL</Button>
-          </div>
-          <label className="grid w-full gap-1 text-xs sm:w-64">{view==='investments'?'Buscar partida o celda':'Buscar proyecto o área'}
-            <input className={field} value={search} onChange={event=>setSearch(event.target.value)}/>
-          </label>
-        </div>:null}
-        {view==='projects'?<div className="space-y-3">
-          <p className="text-sm text-muted-foreground">Estos proyectos existen en Ingeniería. Una partida del Excel no se convierte en proyecto por aparecer en el mismo maestro.</p>
-          {data.projects.filter(project=>matches(project.project_name,project.requesting_area)).map(project=>{
-            const candidates=data.rows.filter(row=>row.projectCandidates.some(item=>item.id===project.id));
-            const contracts=data.contractEvidence.filter(link=>link.projectId===project.id);
-            return <article key={project.id} className="space-y-2 rounded-md bg-muted/50 p-3">
-              <h3 className="break-words text-sm font-medium">{project.project_name}</h3>
-              <p className="break-words text-xs text-muted-foreground">{project.requesting_area} · Contratos registrados: {project.contract_count}</p>
-              <p className="break-words text-xs text-muted-foreground">{candidates.length?'Partidas candidatas por nombre: '+candidates.map(row=>row.cell+' · '+row.label).join('; '):data.source.status==='available'?'Sin coincidencia nominal en el Excel consultado.':'Cobertura del Excel incompleta; no se puede concluir si hay coincidencia.'}</p>
-              {contracts.length?<details>
-                <summary className="cursor-pointer text-xs font-medium">Ver contratos registrados</summary>
-                <ul className="mt-2 space-y-1 text-xs text-muted-foreground">{contracts.map(contract=><li key={contract.contractId} className="break-words">{contract.contractNumber??'Sin número verificado'} · {contract.title??'Identidad no disponible'}{contract.reference?' · '+contract.reference:''}</li>)}</ul>
-              </details>:null}
-            </article>;
-          })}
-          {!data.projects.some(project=>matches(project.project_name,project.requesting_area))?<p className="text-xs text-muted-foreground">No hay proyectos en esta búsqueda.</p>:null}
-          {!data.contractEvidenceComplete?<p className="text-xs text-muted-foreground">Cobertura contractual parcial; un vínculo no listado no equivale a un contrato inexistente.</p>:null}
-        </div>:<>
         {accumulations?<section className="space-y-2 rounded-md bg-muted px-3 py-3" aria-label="Control del acumulado Excel">
           <h4 className="text-sm font-medium">Control del acumulado Excel</h4>
           <p className="text-xs leading-5 text-muted-foreground">{accumulations.mixed_rows} {accumulations.mixed_rows===1?'fórmula suma otra fila':'fórmulas suman otra fila'} · {accumulations.same_row} en la misma fila · {accumulations.missing} sin acumulado · {accumulations.not_verifiable} no verificables.</p>
@@ -218,7 +187,7 @@ export function DanielReconciliationPanel({year,area,workspace=false}:{year:numb
             </details>:null}
           </article>):<p className="py-2 text-xs text-muted-foreground">No hay partidas en este filtro.</p>}
         </div>
-        {!workspace?<details><summary className="cursor-pointer text-sm font-medium">Contratos vinculados a la cartera · {data.contractEvidence.length}</summary>
+        <details><summary className="cursor-pointer text-sm font-medium">Contratos vinculados a la cartera · {data.contractEvidence.length}</summary>
           <div className="mt-2 space-y-2">
             {!data.contractEvidenceComplete?<p className="text-xs text-destructive">Cobertura contractual parcial. No interpretar registros ausentes como falta de vínculo.</p>:null}
             {data.contractEvidence.length?data.contractEvidence.map(link=><div key={link.projectId+':'+link.contractId} className="break-words text-xs">
@@ -229,18 +198,16 @@ export function DanielReconciliationPanel({year,area,workspace=false}:{year:numb
             <p className="text-xs text-muted-foreground">Los vínculos pertenecen a los proyectos registrados; no se trasladan automáticamente a las partidas del Excel.</p>
           </div>
         </details>
-        :null}
-        </>}
         <details><summary className="cursor-pointer text-sm font-medium">Fuentes y cobertura</summary>
           <div className="mt-2 space-y-2">
           {data.sources.length?data.sources.map((source,i)=><div key={i} className="break-words text-xs"><p className="font-medium">{source.filename}</p><p className="text-muted-foreground">{source.kind} · {source.state}{source.cutoff?' · Corte '+source.cutoff:''}</p></div>):<p className="text-xs text-muted-foreground">Sin fuentes registradas en la organización.</p>}
           <p className="text-xs text-muted-foreground">Los vínculos de contratos existentes se muestran en la cartera. No se han verificado activos, responsables ni imputaciones contables por partida del Excel.</p>
           </div>
         </details>
-        {!workspace&&(area==='finance'?<BudgetImportPreview year={year} data={data}/>:null)}
+        {area==='finance'?<BudgetImportPreview year={year} data={data}/>:null}
       </>:null}
     </div>:null;
-  if(workspace)return <section aria-label="Cotejo de proyectos e inversiones">{body}</section>;
+  if(workspace)return <section className="rounded-lg bg-muted/45 p-5" aria-label="Cotejo de proyectos e inversiones">{body}</section>;
   return <details className="rounded-md bg-muted/30 px-3 py-3" onToggle={event=>{if(event.target!==event.currentTarget)return;const next=event.currentTarget.open;setExpanded(next);if(next){setResult(null);setProposals({});}}}>
     <summary className="cursor-pointer text-sm font-medium">Conciliar fuentes de Daniel y cartera</summary>
     {body}
