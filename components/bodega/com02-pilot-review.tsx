@@ -63,7 +63,11 @@ export function Com02PilotReview() {
       {result?.state==='review' && <>
         <p className="font-medium">Vale encontrado. Aún no acredita recepción de OC ni movimiento de stock.</p>
         <dl className="grid gap-2 sm:grid-cols-2">
-          <div><dt className="text-muted-foreground">OT abierta en la consulta</dt><dd>{result.workOrder ?? 'No confirmada en esta consulta'}</dd></div>
+          <div><dt className="text-muted-foreground">OT vinculada al vale</dt><dd>
+            {'number' in result.workOrder
+              ? <>{result.workOrder.number} · {result.workOrder.state==='historical'?'Histórica, no habilita retiro':result.workOrder.state==='open'?'Abierta':'Estado no confirmado'}</>
+              : result.workOrder.state==='not_linked'?'El vale no tiene una OT vinculada':'No se pudo verificar la OT vinculada'}
+          </dd></div>
           <div><dt className="text-muted-foreground">Receptor registrado</dt><dd>{result.receiver ?? 'No disponible en esta consulta'}</dd></div>
         </dl>
         {result.lines.length ? <ul className="space-y-2">{result.lines.map(line=><li key={line.id} className="space-y-1 rounded-lg bg-background/60 p-3">

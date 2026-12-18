@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { voucherContext } from '@/lib/bodega/voucher-context';
+import { exactVoucherWorkOrder, type VoucherWorkOrderEvidence } from '@/lib/bodega/voucher-work-order-evidence.mjs';
 import { parseVoucherFolio } from '@/lib/bodega/voucher-queue.mjs';
 import { pendingDeliveryEvidence, pendingDeliveryFilters, pendingOpeningContext, PENDING_DELIVERY_PAGE_SIZE } from '@/lib/bodega/pending-deliveries.mjs';
 import { uuid, voucherInput } from '@/lib/bodega/voucher-input.mjs';
@@ -146,6 +147,22 @@ export async function GET(request: NextRequest) {
       warehouse_consumption_voucher_lines: Array<{ id: string; canonical_product_id: string }>;
       [key: string]: unknown;
     }>;
+    // Only an exact folio already visible to this account can identify the historical OT.
+    // The picker above remains restricted to the latest eligible open OTs.
+    let workOrderEvidence: VoucherWorkOrderEvidence | undefined;
+    if (folio && voucherRows.length === 1) {
+      const linkedId = voucherRows[0].work_order_id;
+      workOrderEvidence = exactVoucherWorkOrder(linkedId, null);
+      if (uuid(linkedId)) {
+        try {
+          const linked = await db.from('maintenance_work_orders').select('id,work_order_number,status')
+            .eq('organization_id', org).eq('id', linkedId).maybeSingle();
+          if (!linked.error) workOrderEvidence = exactVoucherWorkOrder(linkedId, linked.data);
+        } catch {
+          // Keep the authorized voucher visible if its linked order cannot be read.
+        }
+      }
+    }
     const productIds = Array.from(new Set(voucherRows.flatMap(v => (v.warehouse_consumption_voucher_lines || []).map(line => line.canonical_product_id))));
     const warehouseIds = Array.from(new Set(voucherRows.map(v => v.warehouse_id)));
     const lineIds = voucherRows.flatMap(v => (v.warehouse_consumption_voucher_lines || []).map(line => line.id));
@@ -193,7 +210,7 @@ export async function GET(request: NextRequest) {
         stockReconciliationPending: pendingQueueLines.has(line.id),
       })),
     }));
-    return NextResponse.json({ rows: rowsWithStockStatus, users: users.data, warehouses: warehouses.data, orders: orders.data, requesters: requesters.data, access, settings, actorId: context.userId, checkedAt }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ rows: rowsWithStockStatus, users: users.data, warehouses: warehouses.data, orders: orders.data, requesters: requesters.data, access, settings, actorId: context.userId, checkedAt, ...(workOrderEvidence ? { workOrderEvidence } : {}) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     return NextResponse.json({ error: 'No se pudieron cargar los vales.' }, { status: 503 });
   }
