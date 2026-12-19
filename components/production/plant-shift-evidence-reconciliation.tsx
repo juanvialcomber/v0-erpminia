@@ -85,6 +85,7 @@ export function PlantShiftEvidenceReconciliation(){
   const {data,error,isLoading}=useSWR<Data>('/api/produccion/planta-metalurgia/turnos-por-revisar',fetcher,{revalidateOnFocus:false});
   const [requested, setRequested] = useState('');
   const [scope, setScope] = useState('all');
+  const [cause, setCause] = useState<'all' | 'structure' | 'conflict'>('all');
   const selected = requested || data?.stockAlignment?.selectedDate || '';
   useEffect(() => {
     const date = operationDay(window.location.search);
@@ -101,14 +102,19 @@ export function PlantShiftEvidenceReconciliation(){
     url.searchParams.set('date', date);
     window.history.replaceState(window.history.state, '', url);
   }
-  const cases = shiftCases(data?.items ?? [], selected, scope);
+  const scopedCases = shiftCases(data?.items ?? [], selected, scope);
+  const cases = cause === 'all' ? scopedCases : scopedCases.filter(row => {
+    const structureUnverified = row.structureReview || row.status === 'structure_review';
+    const contradictory = row.conflictingFields.length > 0 || row.ocrDisagreementFields.length > 0 || row.status === 'conflicting_sources' || row.status === 'ocr_disagreement';
+    return (cause === 'structure' && structureUnverified) || (cause === 'conflict' && contradictory);
+  });
   return <section id="turnos-revision" className="scroll-mt-20 min-w-0 rounded-lg border bg-card" aria-label="Turnos pendientes de conciliación">
     <div className="border-b p-4"><h2 className="font-medium">Turnos por revisar</h2>
       <p className="mt-1 text-xs text-muted-foreground">Evidencia de balances recibida por WhatsApp. Sin cambios en la producción oficial.</p>
     </div>
     {isLoading?<p className="p-4 text-sm text-muted-foreground">Conciliando evidencias…</p>:null}
     {error?<p role="alert" className="p-4 text-sm text-destructive">{error.message}</p>:null}
-    {data?<div>
+    {data&&!error?<div>
       <div className="grid gap-px bg-border sm:grid-cols-4">
         {[
           ['Casos',data.summary.reviewCases],
@@ -131,14 +137,24 @@ export function PlantShiftEvidenceReconciliation(){
         Las plantillas con filas vacías no actualizan el corte. Las cifras TMS son toneladas secas, no toneladas húmedas.
       </p>
       {data.stockAlignment?<PlantStockAlignment data={data.stockAlignment} selected={selected} choose={choose}/>:null}
-      <div className="flex flex-wrap items-center gap-2 p-4 text-xs">
-        {([['all','Todos los casos'],['day',selected || 'Jornada'],['unresolved','Sin fecha o turno']] as const).map(([key,label]) =>
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 text-xs" role="group" aria-label="Alcance de jornada">
+        {([['all','Todas las jornadas'],['day',selected || 'Jornada'],['unresolved','Sin fecha o turno']] as const).map(([key,label]) =>
           <button key={key} type="button" disabled={key==='day'&&!selected} aria-pressed={scope===key}
             onClick={()=>setScope(key)} className="min-h-10 rounded-md border px-3 aria-pressed:bg-primary aria-pressed:text-primary-foreground">
             {label}
           </button>
         )}
-        <span role="status">{cases.length} de {data.items.length} casos</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-2 text-xs" role="group" aria-label="Causa de revisión">
+        {([['all','Todas las causas'],['structure','Unidad o columnas por verificar'],['conflict','Evidencia contradictoria']] as const).map(([key,label]) =>
+          <button key={key} type="button" aria-pressed={cause===key} onClick={()=>setCause(key)}
+            className="min-h-10 rounded-md border px-3 aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+            {label}
+          </button>
+        )}
+      </div>
+      <div className="p-4 text-xs" role="status">
+        {cases.length} de {scopedCases.length} casos del alcance · {data.items.length} casos en total
       </div>
       {!cases.length && <p className="px-4 pb-4 text-sm">Sin evidencias para esta selección.</p>}
       <div className="overflow-x-auto">
