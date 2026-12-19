@@ -92,3 +92,19 @@ test('unverified source does not turn an inaccessible or ambiguous feed into spe
   assert.deepEqual(report({plantRows:[...rows.slice(0,3),shift(through,'B',90,rows[0].plant_shift_id)]}).plant.gapDetails,[]);
   assert.deepEqual(report().plant.gapDetails,[]);
 });
+
+test('TMS delta compares unrounded totals and rounds exact decimal halves away from zero',()=>{
+  const exactly=(extracted,a,b=0)=>report({
+    records:[metric(0,extracted),metric(1,0)],
+    plantRows:[shift(start,'A',a),shift(start,'B',b),shift(through,'A',0),shift(through,'B',0)],
+  });
+  assert.equal(exactly(.9996,1.0004).difference,.001);
+  assert.equal(exactly(1.0004,.9996).difference,-.001);
+  assert.equal(exactly(1,1.0005).difference,.001);
+  assert.equal(exactly('1.0005','1').difference,-.001);
+  assert.equal(exactly('1.0005','1.0005').difference,0);
+  assert.equal(exactly('1','1.000499999999999999').difference,0);
+  assert.equal(exactly('1','1.000500000000000001').difference,.001);
+  assert.equal(exactly('999999999.1234567','999999998.1239567','1').difference,.001);
+  assert.equal(exactly(0,5e-7).difference,0);
+});
