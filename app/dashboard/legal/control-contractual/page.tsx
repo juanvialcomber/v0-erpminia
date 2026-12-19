@@ -11,6 +11,25 @@ import useSWR from 'swr';
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
 
+const evidenceText = {
+  registered: {
+    label: 'Respaldo registrado',
+    next: 'Revisa que el archivo corresponda a este contrato antes de dar conformidad.',
+  },
+  not_registered: {
+    label: 'Sin respaldo registrado',
+    next: 'Identifica el respaldo de este contrato y solicita su registro por el canal documental de Legal.',
+  },
+  unverifiable: {
+    label: 'Respaldo no verificable',
+    next: 'Verifica con Legal la referencia de este contrato antes de solicitar otro respaldo.',
+  },
+} as const;
+
+type EvidenceStatus = keyof typeof evidenceText;
+const readEvidenceStatus = (value: unknown): EvidenceStatus =>
+  value === 'registered' || value === 'not_registered' ? value : 'unverifiable';
+
 type ContractItem = {
   id: string;
   contract_number: string | null;
@@ -32,6 +51,7 @@ type ContractItem = {
   end_date: string | null;
   compliance_status: string | null;
   compliance_notes: string | null;
+  evidence_status?: EvidenceStatus;
   has_evidence: boolean;
   attention_reason: string | null;
 };
@@ -45,6 +65,7 @@ type Payload = {
     without_execution: number;
     payment_ahead_of_execution: number;
     without_evidence: number;
+    evidence_unverifiable?: number;
     with_attention: number;
   };
   policy: {
@@ -104,14 +125,15 @@ function ContractControlWorkspace(){
   const rows=data&&!error?exactLegalContractRows(data.data,focus):null;
   if(!data||!rows){
     const missing=error?.status===404;
+    const cannotVerify=error?.status===503;
     return <div className="space-y-3">{returnLink}
-      <StatePanel role="alert" tone="error" title={missing?'Contrato no disponible para esta revisión':'Control contractual no disponible'}
-        description={focused?'No se abrió otro contrato. Vuelve al proyecto para revisar el vínculo.':'No se estiman avances ni pagos faltantes.'}/>
+      <StatePanel role="alert" tone="error" title={missing?'Contrato no disponible para esta revisión':cannotVerify?'No se pudo verificar el respaldo contractual':'Control contractual no disponible'}
+        description={cannotVerify?'La consulta no pudo confirmarse. Reintenta antes de clasificar el respaldo como faltante.':focused?'No se abrió otro contrato. Vuelve al proyecto para revisar el vínculo.':'No se estiman avances ni pagos faltantes.'}/>
       {!missing?<button type="button" className="min-h-10 rounded-md bg-muted px-3 text-sm" onClick={()=>void mutate()}>Reintentar</button>:null}
     </div>;
   }
 
-  const visible=focused?rows:reviewSearch(rows,query,['contract_number','title','contractor_name','responsible_person','responsible_area']).filter(item=>contractMatches(item,filter));
+  const visible=focused?rows:reviewSearch(rows,query,['contract_number','title','contractor_name','responsible_person','responsible_area']).filter(item=>filter==='evidence'?readEvidenceStatus(item.evidence_status)==='not_registered':filter==='evidence-unverifiable'?readEvidenceStatus(item.evidence_status)==='unverifiable':contractMatches(item,filter));
   return (
     <div className="space-y-5">
       <header className={focused?'space-y-2 rounded-xl bg-card p-4':'border-b border-border/70 pb-4'}>
@@ -124,13 +146,14 @@ function ContractControlWorkspace(){
       </header>
 
       {!focused&&data.coverage && !data.coverage.complete && <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">Vista parcial: {data.coverage.available} de {data.coverage.total ?? 'total no confirmado'} contratos. Los indicadores de abajo corresponden a esta selección.</p>}
-      {!focused?<><section className="grid overflow-hidden rounded-md border sm:grid-cols-3 xl:grid-cols-6">
+      {!focused?<><section className="grid overflow-hidden rounded-md border sm:grid-cols-3 xl:grid-cols-7">
         {[
           ['Contratos', data.summary.total],
           ['Sin avance', data.summary.without_execution],
           ['Sin comparación financiera', data.summary.without_financial_comparison ?? 'N/D'],
           ['Pago > avance', data.summary.payment_ahead_of_execution],
           ['Sin respaldo', data.summary.without_evidence],
+          ['Respaldo no verificable', data.summary.evidence_unverifiable ?? 'N/D'],
           ['Requieren revisión', data.summary.with_attention],
         ].map(([label, value], index) => (
           <div key={String(label)} className={`px-4 py-3 ${index ? 'border-t sm:border-l sm:border-t-0' : ''}`}>
@@ -141,18 +164,20 @@ function ContractControlWorkspace(){
       </section>
 
       <ReviewToolbar query={query} onQuery={setQuery} placeholder="Contrato, contratista o responsable" filter={filter} onFilter={setFilter}
-        options={ [['all','Todos'],['attention','Requieren revisión'],['evidence','Sin respaldo'],['advance','Sin avance'],['payment','Pago > avance']] }
+        options={ [['all','Todos'],['attention','Requieren revisión'],['evidence','Sin respaldo'],['evidence-unverifiable','Respaldo no verificable'],['advance','Sin avance'],['payment','Pago > avance']] }
         count={visible.length} total={rows.length}/></>:null}
       <section aria-label={focused?'Registro del contrato':'Contratos'} className={focused?'overflow-hidden rounded-xl bg-card':'divide-y overflow-hidden rounded-md border'}>
-        {visible.length ? visible.map((item) => (
-          <article key={item.id} className="p-4">
+        {visible.length ? visible.map((item) => {
+          const status=readEvidenceStatus(item.evidence_status);
+          const evidence=evidenceText[status];
+          return <article key={item.id} className="p-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">{item.contract_type || 'Contrato'}</Badge>
                   <Badge variant="outline">{item.status || 'Sin estado'}</Badge>
                   {item.attention_reason ? <Badge variant="secondary">Revisar</Badge> : null}
-                  {!item.has_evidence ? <Badge variant="destructive">Sin archivo contractual registrado</Badge> : focused?<Badge variant="secondary">Archivo registrado · no validado aquí</Badge>:null}
+                  <Badge variant={status==='not_registered'?'destructive':'secondary'}>{evidence.label}</Badge>
                 </div>
                 <h2 className="mt-2 break-words text-sm font-semibold">{item.title || item.contract_number || 'Contrato sin título'}</h2>
                 {focused&&item.contract_number&&item.title?<p className="mt-1 text-xs text-muted-foreground">N.º {item.contract_number}</p>:null}
@@ -160,6 +185,7 @@ function ContractControlWorkspace(){
                   {[item.contractor_name, item.property_name, item.project_name].filter(Boolean).join(' · ') || 'Sin contexto adicional registrado'}
                 </p>
                 {item.attention_reason ? <p className="mt-2 text-sm">{item.attention_reason}</p> : null}
+                {focused?<p className="mt-2 break-words text-sm">{evidence.next}</p>:null}
                 <a href={'/dashboard/legal/pagos-facturas?contrato='+encodeURIComponent(item.id)+'#contratos-financieros'} className="mt-2 inline-block text-xs text-primary underline">Consultar respaldo financiero</a>
               </div>
 
@@ -177,8 +203,8 @@ function ContractControlWorkspace(){
               <p><span className="font-medium text-foreground">Avance físico</span><br />{percentage(item.execution_percentage)}</p>
               <p><span className="font-medium text-foreground">Diferencia</span><br />{item.delta_percentage_points === null ? '—' : `${item.delta_percentage_points.toFixed(1)} pp`}</p>
             </div>
-          </article>
-        )) : (
+          </article>;
+        }) : (
           <p className="p-4 text-sm text-muted-foreground">
             {data.data.length ? 'Sin contratos para esta selección.' : 'No hay contratos registrados en la fuente canónica.'}
           </p>
