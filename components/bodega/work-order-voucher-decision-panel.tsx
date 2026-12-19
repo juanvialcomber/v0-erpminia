@@ -50,6 +50,21 @@ export function WorkOrderVoucherDecisionPanel({requirementId}:{requirementId:str
             ['Pendiente según vales',qty(v.remaining)],['Disponible en Central',qty(v.available)],
           ].map(([label,value])=><div key={label} className="rounded-md bg-background/55 p-2.5"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
         </dl>}
+        {v?.deliveryFolios?.length?<details className="rounded-md bg-background/55 p-3">
+          <summary className="cursor-pointer text-sm font-medium">Ver entregas por vale ({v.deliveryFolios.length})</summary>
+          <ul className="mt-2 grid gap-2 sm:grid-cols-2">{v.deliveryFolios.map(f=><li key={f.folio} className="rounded-md border p-2.5 text-sm">
+            <Link href={'/dashboard/bodega/vales?folio='+encodeURIComponent(f.folio)} prefetch={false}
+              className="inline-flex min-h-10 items-center gap-2 underline underline-offset-4">
+              Vale VC-{f.folio.padStart(6,'0')} <ArrowRight aria-hidden="true" className="size-3"/>
+            </Link>
+            <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 text-xs">
+              <dt>Entregado físicamente</dt><dd>{qty(f.handed)}</dd>
+              <dt>Registrado en stock</dt><dd>{qty(f.posted)}</dd>
+              <dt>En cola de conciliación</dt><dd>{qty(f.pending)}</dd>
+              {f.untracked!=='0'&&<><dt>Sin movimiento ni registro en cola</dt><dd>{qty(f.untracked)}</dd></>}
+            </dl>
+          </li>)}</ul>
+        </details>:null}
         {v?.activeFolios.length?<ul className="space-y-1 text-sm" aria-label="Vales vigentes de esta OT y material">{v.activeFolios.map(f=><li key={f.folio}>
           <Link href={'/dashboard/bodega/vales?folio='+encodeURIComponent(f.folio)} prefetch={false} className="inline-flex min-h-10 items-center gap-2 underline underline-offset-4">
             Vale VC-{f.folio.padStart(6,'0')} <ArrowRight aria-hidden="true" className="size-3"/>
