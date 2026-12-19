@@ -76,3 +76,19 @@ test('read-only route scopes all three sources to the authorized organization an
   assert.match(route,/\.eq\('canonical_role','canonical'\)/);
   assert.doesNotMatch(route,/\bGantt\b|\.(insert|update|upsert|delete|rpc)\(/i);
 });
+
+
+test('Plant coverage identifies each actionable gap without converting missing tonnes to zero',()=>{
+  const r=report({plantRows:[shift(start,'A',0),shift(start,'C',20),shift(through,'A',null),shift(through,'B',90),shift(through,'B',92,'extra')]});
+  assert.deepEqual(r.plant.gapDetails,[
+    {day:start,a:'verified',b:'missing',unexpected:1},
+    {day:through,a:'invalid_dry_tons',b:'duplicate',unexpected:0}
+  ]);
+  assert.equal(r.plant.value,null);
+  assert.equal(r.difference,null);
+});
+test('unverified source does not turn an inaccessible or ambiguous feed into specific missing shifts',()=>{
+  assert.deepEqual(report({plantAvailable:false,plantRows:[]}).plant.gapDetails,[]);
+  assert.deepEqual(report({plantRows:[...rows.slice(0,3),shift(through,'B',90,rows[0].plant_shift_id)]}).plant.gapDetails,[]);
+  assert.deepEqual(report().plant.gapDetails,[]);
+});
