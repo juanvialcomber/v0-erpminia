@@ -1,0 +1,32 @@
+{
+  "schema": "MOTIL_REVIEW_TASK_BRIEF_V1",
+  "repository": "juanvialcomber/v0-erpminia",
+  "repository_id": 1424367802,
+  "issue": "https://github.com/juanvialcomber/monitor/issues/249",
+  "source_key": "plan:1424367802:module-des-01",
+  "observed_base": "e744e1f3eaad55d281c89a0a2e86b5a320ff5afc",
+  "editable": [
+    {
+      "path": "components/production/whatsapp-operational-updates.tsx",
+      "blob": "1fa1dcd43c39e4581d1b228bb449c052b8760b16"
+    }
+  ],
+  "outcome": "En Despacho, separar ausencia de novedades de cobertura incompleta sin ampliar permisos ni certificar despachos.",
+  "regression": {
+    "path": "docs/development-worker/des249/baseline.mjs",
+    "tests": 5,
+    "baseline_pass": 4,
+    "baseline_fail": 1,
+    "sha256": "5220987ddaddd9248770500e4582314ebec23d76bdb6e9fb1f04f90c0179b725"
+  },
+  "publication": "draft_only",
+  "requires_existing_mandate": true,
+  "admission_state": "NOT_ADMITTED",
+  "expected_checks": [
+    "regression",
+    "lint",
+    "typecheck",
+    "build",
+    "independent_review"
+  ]
+}
