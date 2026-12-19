@@ -1,4 +1,5 @@
-export type VoucherShortageValues={unit:string;requested:string;handed:string;posted:string;pendingReconciliation:string;remaining:string|null;available:string|null;reserved:string|null;activeFolios:Array<{folio:string;status:string;remaining:string}>};
+export type VoucherDeliveryFolio={folio:string;handed:string;posted:string;pending:string;untracked:string};
+export type VoucherShortageValues={unit:string;requested:string;handed:string;posted:string;pendingReconciliation:string;remaining:string|null;available:string|null;reserved:string|null;activeFolios:Array<{folio:string;status:string;remaining:string}>;deliveryFolios?:VoucherDeliveryFolio[]};
 export type VoucherShortageDecision={key:string;label:string;detail:string;values:VoucherShortageValues|null};
 export function workOrderVoucherDecision(input:{
   requirement:{status:string|null;work_order_id:string;canonical_product_id:string;requested:string};
