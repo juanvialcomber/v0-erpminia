@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
+import type {LaudusServiceHint} from '@/lib/finance/laudus-service-evidence.mjs';
 import { Button } from '@/components/ui/button';
 import { formatLaudusLineQuantity, type sourceInvoiceLinePreview } from '@/lib/finance/laudus-invoice-lines.mjs';
 
-type Result=ReturnType<typeof sourceInvoiceLinePreview>&{invoiceId:string;sourceWarehouse:string|null;readOnly:true};
+type Result=ReturnType<typeof sourceInvoiceLinePreview>&{invoiceId:string;sourceWarehouse:string|null;serviceEvidence?:LaudusServiceHint|null;readOnly:true};
 async function read(url:string):Promise<Result> {
   const response=await fetch(url,{credentials:'include',cache:'no-store'});
   const body=await response.json().catch(()=>null);
@@ -13,12 +14,16 @@ async function read(url:string):Promise<Result> {
   return body;
 }
 
-export function LaudusInvoiceLines({invoiceId}:{invoiceId:string}){
-  const [opened,setOpened]=useState(false);
-  const {data,error,isLoading,mutate}=useSWR<Result>(
-    opened?'/api/finance/laudus-invoice-lines?invoiceId='+encodeURIComponent(invoiceId):null,
+export function useLaudusInvoiceLines(invoiceId:string|null) {
+  return useSWR<Result>(
+    invoiceId?'/api/finance/laudus-invoice-lines?invoiceId='+encodeURIComponent(invoiceId):null,
     read,{revalidateOnFocus:false,shouldRetryOnError:false},
   );
+}
+
+export function LaudusInvoiceLines({invoiceId}:{invoiceId:string}){
+  const [opened,setOpened]=useState(false);
+  const {data,error,isLoading,mutate}=useLaudusInvoiceLines(opened?invoiceId:null);
   return <details className="rounded-lg bg-card p-3" onToggle={event=>{if(event.currentTarget.open)setOpened(true)}}>
     <summary className="cursor-pointer rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary">Ver partidas de la factura</summary>
     {isLoading?<p className="mt-3 text-xs text-muted-foreground" role="status">Consultando partidas en Laudus…</p>:null}
