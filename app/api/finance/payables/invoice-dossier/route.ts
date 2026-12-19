@@ -19,6 +19,25 @@ const verified=<T,>(part:{data:T[]|null;error:unknown;count:number|null})=>{
 
 const deny=(response:NextResponse)=>({ok:false as const,response});
 
+function selectReconciledMovements(payments: DossierPayment[], payable: DossierPayable|null, invoiceId: string) {
+  if(!payable)return [];
+  if(payable.invoice_id!==invoiceId)throw Error('Invoice evidence unavailable');
+  const seen=new Set();
+  const rows=[];
+  for(const payment of payments){
+    if(payment.reconciled_at===null)continue;
+    const at=payment.reconciled_at;
+    if(payment.payable_id!==payable.id||typeof payment.id!=='string'||!(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(payment.id))||seen.has(payment.id)||
+      payment.currency!=='CLP'||payable.currency!=='CLP'||
+      typeof payment.amount_exact!=='string'||!/^\d{1,18}(?:\.0{1,2})?$/.test(payment.amount_exact)||
+      typeof at!=='string'||!/^\d{4}-\d{2}-\d{2}T/.test(at)||!Number.isFinite(Date.parse(at)))
+      throw Error('Reconciliation evidence unavailable');
+    seen.add(payment.id);
+    rows.push({id:payment.id,reconciledAt:new Date(at).toISOString(),amountClp:BigInt(payment.amount_exact.split('.')[0]).toString()});
+  }
+  return rows.sort((a,b)=>b.reconciledAt.localeCompare(a.reconciledAt)||a.id.localeCompare(b.id));
+}
+
 async function readDossier(request:NextRequest,write=false) {
   const auth=await requireModuleAccess(request,MODULE_KEYS.FIN_FINANZAS,write);
   if(!auth.authorized)return deny(auth.response);
@@ -79,7 +98,7 @@ async function readDossier(request:NextRequest,write=false) {
     const treasury=invoiceTreasuryDecision(operational,payable,payments,requests,signatures,currentChileDate());
     const pendingReconciliation=exactInvoiceReconciliation(operational,treasury,payable,payments);
     return {ok:true as const,context,payload:{operational,treasury,canOpenProcurement,canReconcile:auth.canWrite,
-      pendingReconciliation,checkedAt:new Date().toISOString()}};
+      pendingReconciliation,reconciledMovements:write?[]:selectReconciledMovements(payments,payable,invoiceId),checkedAt:new Date().toISOString()}};
   }catch{
     return deny(fail(503,'No se pudo verificar la ficha de esta factura. No se mostró otra factura ni un saldo parcial.'));
   }
