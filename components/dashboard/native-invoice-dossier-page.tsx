@@ -11,7 +11,10 @@ import type {InvoiceReconciliationMovement} from '@/lib/finance/invoice-reconcil
 import {MotilInvoiceDecisionCard} from './motil-invoice-decision-card';
 import type {InvoiceDecision,TreasuryDecision} from '@/lib/finance/native-invoice-decision.mjs';
 
-type Payload={operational:InvoiceDecision;treasury:TreasuryDecision;canOpenProcurement:boolean;canReconcile?:boolean;pendingReconciliation?:InvoiceReconciliationMovement[];checkedAt:string};
+type ReconciledMovement={id:string;reconciledAt:string;amountClp:string};
+type Payload={operational:InvoiceDecision;treasury:TreasuryDecision;canOpenProcurement:boolean;canReconcile?:boolean;pendingReconciliation?:InvoiceReconciliationMovement[];reconciledMovements?:ReconciledMovement[];checkedAt:string};
+const reconciliationDate=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeZone:'America/Santiago'});
+const reconciliationAmount=new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP',maximumFractionDigits:0});
 const fetchDossier=async ([url]:readonly [string,string,string]):Promise<Payload>=>{
   const r=await fetch(url,{credentials:'include',cache:'no-store'});
   const data=await r.json().catch(()=>null);
@@ -28,6 +31,14 @@ export function NativeInvoiceDossierPage({invoiceId}:{invoiceId:string}){
     <Link href="/dashboard/finanzas/pagos#acciones-motil" prefetch={false} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium"><ArrowLeft aria-hidden="true" className="size-4"/> Volver a qué falta para pagar</Link>
     {exact?<><MotilInvoiceDecisionCard operational={exact.operational} treasury={exact.treasury}/>
       {exact.canReconcile&&access.canEdit('fin_finanzas')&&<InvoiceReconciliationAction key={invoiceId} invoiceId={invoiceId} payments={exact.pendingReconciliation??[]} onSaved={()=>void mutate()}/>}
+      {Array.isArray(exact.reconciledMovements)&&<section aria-label="Movimientos conciliados" className="rounded-lg border p-4">
+        <h2 className="font-semibold">Movimientos conciliados</h2>
+        {exact.reconciledMovements.length===0?<p className="text-sm text-muted-foreground">No hay movimientos conciliados para esta factura.</p>:
+          <ul className="divide-y">{exact.reconciledMovements.map(row=><li key={row.id} className="flex flex-wrap justify-between gap-2 py-2">
+            <time dateTime={row.reconciledAt}>{reconciliationDate.format(new Date(row.reconciledAt))}</time>
+            <span>{reconciliationAmount.format(BigInt(row.amountClp))}</span>
+          </li>)}</ul>}
+      </section>}
       {exact.canOpenProcurement&&<Link href={'/dashboard/compras/facturas?facturaMotil='+encodeURIComponent(invoiceId)} prefetch={false} className="inline-flex min-h-11 items-center gap-2 text-sm font-medium">
         Revisar esta factura en Compras <ArrowRight aria-hidden="true" className="size-4"/>
       </Link>}
