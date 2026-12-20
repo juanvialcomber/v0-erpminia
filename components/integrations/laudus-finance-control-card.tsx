@@ -68,6 +68,17 @@ type FinanceControl = {
     severeAgingSharePct?: number;
     topSupplierSharePct?: number;
     historicalTrendAvailable?: boolean;
+    qualityGate?: {
+      includedStatus?: string;
+      excludedOpenItems?: number;
+      excludedOpenAmountClp?: number;
+      excludedClpItems?: number;
+      excludedUnknownCurrencyItems?: number;
+      excludedOtherCurrencyItems?: number;
+      verifiedNonClpItems?: number;
+      sourceOpenItems?: number;
+      semantics?: string;
+    };
     latestSync?: string | null;
     oldestOpenItems?: Array<{
       externalId?: string;
@@ -119,7 +130,15 @@ type FinanceControl = {
     latestOperationalSync?: string | null;
     operationalSyncAgeDays?: number | null;
     expectedCadence?: string;
+    payables?: FinanceSourceFreshness;
+    invoices?: FinanceSourceFreshness;
   };
+};
+
+type FinanceSourceFreshness = {
+  status: 'missing' | 'invalid' | 'future' | 'stale' | 'fresh';
+  latestSync: string | null;
+  ageDays: number | null;
 };
 
 const fetcher = async (url: string): Promise<FinanceControl> => {
@@ -190,6 +209,13 @@ function freshnessText(value?: string | null) {
   }).format(date)}`;
 }
 
+function sourceFreshnessText(source: FinanceSourceFreshness | undefined) {
+  if (!source || source.status === 'missing') return 'Sin sincronización';
+  if (source.status === 'invalid') return 'Fecha inválida';
+  if (source.status === 'future') return 'Fecha futura por revisar';
+  return freshnessText(source.latestSync);
+}
+
 export function LaudusFinanceControlCard() {
   const cockpitOpenedAt = useRef(Date.now());
   const [decisionNotice, setDecisionNotice] = useState<string | null>(null);
@@ -240,6 +266,13 @@ export function LaudusFinanceControlCard() {
   const overduePayables = Number(data?.accountsPayable?.overdueItems || 0);
   const dueSoonPayables = Number(data?.accountsPayable?.dueWithin7Days || 0);
   const openPayableAmount = Number(data?.accountsPayable?.openAmountClp || 0);
+  const excludedPayableItems = Number(data?.accountsPayable?.qualityGate?.excludedOpenItems || 0);
+  const qualityGate = data?.accountsPayable?.qualityGate;
+  const excludedClpItems = qualityGate?.excludedClpItems;
+  const excludedPayableAmount = qualityGate?.excludedOpenAmountClp;
+  const excludedUnknownCurrencyItems = qualityGate?.excludedUnknownCurrencyItems;
+  const excludedOtherCurrencyItems = qualityGate?.excludedOtherCurrencyItems;
+  const verifiedNonClpItems = qualityGate?.verifiedNonClpItems;
   const overduePayableAmount = Number(data?.accountsPayable?.overdueAmountClp || 0);
   const dueSoonPayableAmount = Number(data?.accountsPayable?.dueSoonAmountClp || 0);
   const agingData = data?.accountsPayable?.aging || [];
@@ -248,8 +281,10 @@ export function LaudusFinanceControlCard() {
   const costCenterUnresolved = Number(data?.costCenters?.unresolved || 0);
   const costCenterMatched = Number(data?.costCenters?.matched || 0);
   const costCenterIgnored = Number(data?.costCenters?.ignored || 0);
-  const operationalSyncAgeDays = data?.freshness?.operationalSyncAgeDays;
-  const freshnessIsStale = operationalSyncAgeDays !== null && operationalSyncAgeDays !== undefined && operationalSyncAgeDays > 0;
+  const payableFreshness = data?.freshness?.payables;
+  const invoiceFreshness = data?.freshness?.invoices;
+  const freshnessIsStale = payableFreshness?.status === 'stale' || invoiceFreshness?.status === 'stale';
+  const freshnessNeedsReview = payableFreshness?.status !== 'fresh' || invoiceFreshness?.status !== 'fresh';
   const accountingCurrent = Boolean(data?.accounting?.currentEnoughForExecutiveUse);
   const fixedAssetLinked = Number(data?.fixedAssets?.linkedToMotil || 0);
   const fixedAssetTotal = Number(data?.fixedAssets?.total || 0);
@@ -399,23 +434,38 @@ export function LaudusFinanceControlCard() {
       <CardContent className="space-y-5 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
           <div className="flex flex-wrap items-center gap-2">
-            <LaudusSourceMark state={isLoading ? 'syncing' : freshnessIsStale ? 'review' : 'connected'} />
+            <LaudusSourceMark state={isLoading ? 'syncing' : freshnessNeedsReview ? 'review' : 'connected'} />
             <p className="text-xs font-medium text-muted-foreground">Laudus · fuente financiera</p>
           </div>
           <div className="flex items-center gap-2">
             {!isLoading && freshnessIsStale ? <Badge variant="destructive">Dato atrasado</Badge> : null}
+            {!isLoading && !freshnessIsStale && freshnessNeedsReview ? <Badge variant="destructive">Frescura por revisar</Badge> : null}
             <p className="text-xs text-muted-foreground">
-              {isLoading ? 'Actualizando…' : freshnessText(data?.freshness?.latestOperationalSync)}
+              {isLoading ? 'Actualizando…' : `Actividad Laudus: ${freshnessText(data?.freshness?.latestOperationalSync)}`}
             </p>
           </div>
         </div>
+        <div className="grid gap-2 text-xs sm:grid-cols-2" aria-label="Frescura de fuentes financieras">
+          <p className="rounded-md border px-3 py-2">Corte CxP · {sourceFreshnessText(payableFreshness)}{payableFreshness?.status === 'stale' ? ' · dato vencido' : ''}</p>
+          <p className="rounded-md border px-3 py-2">Corte facturas · {sourceFreshnessText(invoiceFreshness)}{invoiceFreshness?.status === 'stale' ? ' · dato vencido' : ''}</p>
+        </div>
         <section className="grid gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-[1.4fr_1fr]" aria-label="Resumen financiero ejecutivo">
           <div className="bg-card p-5 md:p-6">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">Exposición abierta</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">Exposición abierta CLP</p>
             <p className="mt-3 text-4xl font-semibold tracking-tight">{isLoading ? '—' : compactMoney(openPayableAmount)}</p>
             <p className="mt-2 text-sm text-muted-foreground">
-              {number(openPayables)} partidas abiertas en Laudus. {number(overdueSharePct)}% del saldo está vencido.
+              {number(openPayables)} CxP verificadas en Laudus. {number(overdueSharePct)}% del saldo CLP está vencido.
+              {typeof verifiedNonClpItems === 'number' && verifiedNonClpItems > 0 ? ' '+number(verifiedNonClpItems)+' partidas verificadas en otras monedas no se suman al saldo CLP.' : ''}
             </p>
+            {excludedPayableItems > 0 ? (
+              <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                {number(excludedPayableItems)} registros están excluidos del total ejecutivo por calidad pendiente.
+                {typeof excludedClpItems === 'number' && excludedClpItems > 0 && typeof excludedPayableAmount === 'number' ? ' '+number(excludedClpItems)+' en CLP: '+compactMoney(excludedPayableAmount)+'.' : ''}
+                {typeof excludedUnknownCurrencyItems === 'number' && excludedUnknownCurrencyItems > 0 ? ' '+number(excludedUnknownCurrencyItems)+' sin moneda confirmada.' : ''}
+                {typeof excludedOtherCurrencyItems === 'number' && excludedOtherCurrencyItems > 0 ? ' '+number(excludedOtherCurrencyItems)+' en otras monedas, sin conversión.' : ''}
+                {typeof excludedClpItems !== 'number' ? ' Monto por moneda no confirmado.' : ''}
+              </p>
+            ) : null}
             <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs">
               <span><strong className="font-semibold text-destructive">{compactMoney(overduePayableAmount)}</strong> <span className="text-muted-foreground">vencido</span></span>
               <span><strong className="font-semibold text-foreground">{compactMoney(dueSoonPayableAmount)}</strong> <span className="text-muted-foreground">vence en 7 días</span></span>

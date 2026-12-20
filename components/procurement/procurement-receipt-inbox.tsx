@@ -6,6 +6,7 @@ import { PackageCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { receiptPendingQuantityText } from '@/lib/procurement/receipt-quantities.mjs';
 
 type PendingOrder = {
   purchase_order_id: string;
@@ -45,7 +46,8 @@ const fetcher = async (url: string): Promise<Payload> => {
 
 export function ProcurementReceiptInbox() {
   const { data, error, isLoading, mutate } = useSWR<Payload>('/api/procurement/receipt-inbox', fetcher, { revalidateOnFocus: false });
-  const order = data?.pending?.[0] || null;
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const order = data?.pending?.find(item => item.purchase_order_id === selectedOrderId) || data?.pending?.[0] || null;
   const orderLines = useMemo(() => (data?.lines || []).filter((line) => line.purchase_order_id === order?.purchase_order_id), [data?.lines, order?.purchase_order_id]);
   const [qty, setQty] = useState<Record<number, string>>({});
   const [saving, setSaving] = useState(false);
@@ -54,14 +56,14 @@ export function ProcurementReceiptInbox() {
   async function receive() {
     if (!order || saving) return;
     const lines = orderLines.map((line) => {
-      const received = Number(qty[line.id] || 0);
+      const received = (qty[line.id] || '').trim();
       return {
         purchase_order_line_id: line.id,
         quantity_received: received,
         quantity_accepted: received,
         quantity_rejected: 0,
       };
-    }).filter((line) => line.quantity_received > 0);
+    }).filter((line) => line.quantity_received !== '' && Number(line.quantity_received) !== 0);
 
     if (!lines.length) {
       setMessage('Ingresa al menos una cantidad recibida.');
@@ -80,7 +82,7 @@ export function ProcurementReceiptInbox() {
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.error || 'No fue posible registrar la recepción.');
       setQty({});
-      setMessage('Recepción registrada. La OC se recalculará con evidencia física MOTIL.');
+      setMessage('Recepción registrada correctamente.');
       await mutate();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'No fue posible registrar la recepción.');
@@ -90,7 +92,7 @@ export function ProcurementReceiptInbox() {
   }
 
   if (error) {
-    return <section className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error.message}</section>;
+    return <section role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm"><p>No pudimos consultar las recepciones. No se registró ningún cambio.</p><Button className="mt-3" variant="outline" size="sm" onClick={() => void mutate()}>Reintentar</Button></section>;
   }
 
   if (isLoading) {
@@ -105,8 +107,10 @@ export function ProcurementReceiptInbox() {
           <div>
             <p className="text-sm font-medium">Recepciones operacionales al día</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              No hay OCs nativas MOTIL pendientes de recepción. {data?.summary.legacyOrdersExcluded || 0} OCs legacy se conservan como evidencia histórica y no generan recepciones ficticias.
+              No hay órdenes de compra de MOTIL pendientes de recepción.
             </p>
+            {message && <p role="status" className="mt-2 text-sm">{message}</p>}
+            <details className="mt-2 text-xs text-muted-foreground"><summary className="cursor-pointer">Ver respaldo histórico</summary><p className="mt-1">{data?.summary.legacyOrdersExcluded ?? '—'} OCs legacy se conservan como evidencia histórica y no representan recepciones físicas.</p></details>
           </div>
         </div>
       </section>
@@ -117,26 +121,32 @@ export function ProcurementReceiptInbox() {
     <section className="rounded-lg border bg-card">
       <div className="border-b p-4">
         <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Recepción física</p>
-        <h2 className="mt-1 text-lg font-semibold">{order.order_number}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {order.supplier_name || 'Proveedor'} · {order.pending_qty} unidad(es) pendientes. Owner: {data?.responsibility.ownerCargo}. Supervisión: {data?.responsibility.supervisorCargo}.
-        </p>
+        {(data?.pending?.length || 0) > 1 ? <div className="mt-2 space-y-2">
+          <Label htmlFor="receipt-order">Orden de compra que llegó</Label>
+          <select id="receipt-order" className="w-full rounded-md border bg-background p-2 text-sm" value={order.purchase_order_id} disabled={saving} onChange={event => { setSelectedOrderId(event.target.value); setQty({}); setMessage(null); }}>
+            {data?.pending.map(item => <option key={item.purchase_order_id} value={item.purchase_order_id}>{item.order_number} · {item.supplier_name || 'Proveedor'}</option>)}
+          </select>
+        </div> : <h2 className="mt-1 text-lg font-semibold">{order.order_number}</h2>}
+        <p className="mt-1 text-sm text-muted-foreground">{order.supplier_name || 'Proveedor'}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{data?.summary.pendingNativeOrders ?? '—'} órdenes pendientes de recepción.</p>
       </div>
       <div className="space-y-3 p-4">
         {orderLines.map((line) => {
-          const remaining = Math.max(0, Number(line.quantity || 0) - Number(line.quantity_received || 0));
+          const remaining = receiptPendingQuantityText(line.quantity, line.quantity_received);
           return (
             <div key={line.id} className="grid gap-3 rounded-md border p-3 sm:grid-cols-[1fr_150px]">
               <div>
                 <p className="text-sm font-medium">{line.product_code || 'Sin código'} · {line.description || 'Sin descripción'}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining} {line.unit || ''}</p>
+                <p className="mt-1 text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining ?? 'por verificar'} {line.unit || ''}</p>
               </div>
               <div>
                 <Label>Recibir ahora</Label>
                 <Input
                   type="number"
+                  inputMode="decimal"
+                  step="0.000001"
                   min="0"
-                  max={remaining}
+                  max={remaining ?? undefined}
                   value={qty[line.id] || ''}
                   disabled={!data?.canReceive || saving}
                   onChange={(event) => setQty({ ...qty, [line.id]: event.target.value })}

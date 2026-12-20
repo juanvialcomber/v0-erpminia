@@ -25,7 +25,7 @@ test('verified Supabase password login requires exact profile identity before se
   assert.match(auth, /signCustomSession/);
 });
 test('engineering assistant preserves read-only restrictions for projects leadership', () => {
-  assert.match(api, /ENGINEERING_CARGOS\.has\(cargo\.name\)/);
+  assert.match(api, /if \(cargoError \|\| !cargo\?\.name \|\| !ENGINEERING_CARGOS\.has\(normalizeCargo\(cargo\.name\)\)\) return \{/);
   assert.match(api, /getModuleAccessLevel\(context\.userId, context\.role, MODULE_KEYS\.PROD_TOPOGRAFIA\)/);
   assert.match(api, /operationalMutationExecuted: false/);
   assert.doesNotMatch(api, /\.(insert|update|upsert|delete|rpc)\(/);
@@ -35,7 +35,13 @@ test('engineering assistant preserves read-only restrictions for projects leader
 test('verified administrators see Engineering and Administration independent of cargo', () => {
   assert.match(sidebar, /const privileged=isAdmin;/);
   assert.match(sidebar, /if\(!privileged && item.href==='\/dashboard\/ingenieria\/proyectos'/);
-  assert.match(sidebar, /\{main:true,areas:true,admin:true\}/);
+  // Administration remains accessible, but is collapsed until selected.
+  assert.match(sidebar, /\{main:true,areas:false,admin:false,help:false\}/);
+  assert.match(sidebar, /href: '\/dashboard\/admin\/roles'.*group: 'admin'.*roles: \['superadmin','admin'\]/);
+  assert.match(sidebar, /href: '\/dashboard\/admin\/users'.*group: 'admin'.*roles: \['superadmin','admin'\]/);
+  assert.match(sidebar, /if\(activeGroup\)setExpandedGroups/);
+  assert.match(sidebar, /aria-expanded=\{expanded\}/);
+  assert.match(sidebar, /setExpandedGroups\(\(current\)=>\(\{\.\.\.current,\[group\]:!expanded\}\)\)/);
   assert.match(sidebar, /if\(!role\|\|!ready\)return\[\]/);
   assert.match(sidebar, /if\(enforced&&item.moduleKey\)/);
 });

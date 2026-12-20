@@ -8,7 +8,7 @@ const privateHeaders = { 'Cache-Control': 'private, no-store' };
 const ENGINEERING_CARGO = 'JEFE INGENIERIA Y PROYECTOS';
 const FIELDS = 'id,project_name,requesting_area,need_summary,objective,location,target_date,source_reference,status,created_at,updated_at';
 
-async function authorize(request: NextRequest) {
+async function authorize(request: NextRequest, write = false) {
   const context = await getOrganizationContext(request);
   if (!context.ok) return { ok: false as const, response: context.response };
 
@@ -35,6 +35,10 @@ async function authorize(request: NextRequest) {
   if (access !== 'ED' && access !== 'LEC') return {
     ok: false as const,
     response: NextResponse.json({ error: 'Sin acceso al espacio de Ingeniería' }, { status: 403, headers: privateHeaders }),
+  };
+  if (write && access !== 'ED') return {
+    ok: false as const,
+    response: NextResponse.json({ error: 'Se requiere acceso de edición para modificar borradores de Ingeniería' }, { status: 403, headers: privateHeaders }),
   };
 
   return { ok: true as const, context };
@@ -91,7 +95,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const resolved = await authorize(request);
+  const resolved = await authorize(request, true);
   if (!resolved.ok) return resolved.response;
   const draft = parseDraft(await request.json().catch(() => null));
   if (!draft) return NextResponse.json({ error: 'Revisa los campos obligatorios y sus límites.' }, { status: 400, headers: privateHeaders });
@@ -112,7 +116,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const resolved = await authorize(request);
+  const resolved = await authorize(request, true);
   if (!resolved.ok) return resolved.response;
   const body = await request.json().catch(() => null);
   const id = body && typeof body.id === 'string' ? body.id : '';

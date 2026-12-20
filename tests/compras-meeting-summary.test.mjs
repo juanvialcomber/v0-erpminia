@@ -13,7 +13,7 @@ test('compras meeting summary shows need execution and validation',()=>{
 });
 
 test('procurement overview exposes open reconciliation exceptions',()=>{
-  assert.match(route,/procurement_match_exceptions/);
+  assert.match(route,/scopedExceptionCount\(db, org\)/);
   assert.match(route,/openMatchExceptions/);
   assert.match(route,/resolved/);
   assert.match(route,/closed/);

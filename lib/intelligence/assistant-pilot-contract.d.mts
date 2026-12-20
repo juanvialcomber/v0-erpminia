@@ -1,0 +1,9 @@
+export const ASSISTANT_PILOT_PROMPTS:Readonly<Record<'inventory'|'procurement'|'finance',string>>;
+export type AssistantPilotIntent={kind:'com02'|'rpr'}|{kind:'voucher';folio:string|null};
+export type PilotSignal='recorded'|'not_recorded'|'unavailable';
+export type PilotLink={source:string;href:string;label:string};
+export function assistantPilotIntent(domain:string,question:unknown):AssistantPilotIntent|null;
+export function verifiedAssistantPilotLink(ref:{source?:unknown;href?:unknown}|null|undefined):PilotLink|null;
+export function assistantPilotSources(kind:AssistantPilotIntent['kind'],live:boolean,folio?:string):PilotLink[];
+export function constanciaSignal(result:unknown):PilotSignal;
+export function renderPilotRead(kind:AssistantPilotIntent['kind'],signal:PilotSignal,flags?:{status?:string|null;historical?:boolean|null;movement?:number|null}):string;

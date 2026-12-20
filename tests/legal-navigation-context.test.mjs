@@ -12,7 +12,7 @@ test('contractor-document review stays within Legal layout',()=>{
 });
 test('Legal navigation prioritizes essential areas and groups others',()=>{
  assert.match(layout,/Navegación principal de Legal/);
- assert.match(layout,/<details/);
+ assert.match(layout,/secondary\.filter\(\(item\) => item\.group === section\)/);
  assert.match(layout,/Archivo Legal/);
 });
 

@@ -239,3 +239,63 @@ test('assistant does not use July evidence for another period or intercept inven
   assert.equal(masterAssistant.danielMasterQuestion('¿Qué pagos vencen en julio?'), null);
   assert.equal(masterAssistant.danielMasterQuestion('¿Qué stock estaba negativo en julio?'), null);
 });
+
+test('an exact workbook metric exposes only the input cells inspected by its recalculation', async () => {
+  const { read, requests } = harness();
+  const response = await read('?trace=metric-1');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await response.json(), {
+    metricId: 'metric-1', sheet: 'EERR', cell: 'E28',
+    result: { status: 'matched', calculated: 0, difference: 0, cachedDifference: 0, formula: '=E26-E27' },
+    inputs: [
+      { address: 'E26', row: 26, stored: 10, kind: 'value' },
+      { address: 'E27', row: 27, stored: 10, kind: 'value' },
+    ],
+    inputCount: 2,
+  });
+  assert.equal(requests.filter(r => r.params.has('source_sheet')).length, 1);
+  assert.equal((await read('?trace=unknown')).status, 404);
+  for (const query of ['?trace=', '?trace=one&trace=two', '?trace=metric-1&sheet=EERR', '?trace=metric-1&calculate=0', '?trace=%2F']) {
+    assert.equal((await read(query)).status, 400);
+  }
+  assert.equal((await harness({ accessOrg: 'org-b' }).read('?trace=metric-1')).status, 403);
+  const incomplete = await harness({ expectedRows: 4 }).read('?trace=metric-1');
+  const trace = await incomplete.json();
+  assert.deepEqual(trace.result, { status: 'blocked', reason: 'missing_evidence', cell: 'E28' });
+  assert.deepEqual(trace.inputs, []);
+});
+
+test('trace follows nested formulas, labels truly blank cells, and deduplicates repeated references', () => {
+  const metric = { id: 'nested', sheet: 'EERR', cell: 'E8', value: 14 };
+  const rows = [
+    { source_row: 3, source_values: { cells: { E3: { value: 7 } } } },
+    { source_row: 6, source_values: { cells: { E6: { formula: '=E3+E4', cached: 5 } } } },
+    { source_row: 8, source_values: { cells: { E8: { formula: '=$E$6+E3', cached: 14 } } } },
+  ];
+  const trace = engine.traceDanielMetric(metric, new Map([['EERR', rows]]));
+  assert.equal(trace.result.calculated, 14);
+  assert.equal(trace.result.status, 'matched');
+  assert.deepEqual(trace.inputs, [
+    { address: 'E6', row: 6, kind: 'formula', stored: 5 },
+    { address: 'E3', row: 3, kind: 'value', stored: 7 },
+    { address: 'E4', row: 4, kind: 'blank', stored: null },
+  ]);
+  assert.equal(trace.inputCount, 3);
+});
+
+test('trace bounds returned rows without changing the evaluated range, and cannot cross sheets', () => {
+  const metric = { id: 'range', sheet: 'EERR', cell: 'E101', value: 100 };
+  const rows = Array.from({ length: 100 }, (_, i) => ({ source_row: i + 1, source_values: { cells: { [`E${i + 1}`]: { value: 1 } } } }));
+  rows.push({ source_row: 101, source_values: { cells: { E101: { formula: '=SUM(E1:E100)', cached: 100 } } } });
+  const bounded = engine.traceDanielMetric(metric, new Map([['EERR', rows]]));
+  assert.equal(bounded.result.status, 'matched');
+  assert.equal(bounded.result.calculated, 100);
+  assert.equal(bounded.inputs.length, 40);
+  assert.equal(bounded.inputCount, 100);
+  rows[100].source_values.cells.E101.formula = '=E1+COMPARATIVO!E3';
+  const blocked = engine.traceDanielMetric(metric, new Map([['EERR', rows]]));
+  assert.equal(blocked.result.status, 'blocked');
+  assert.equal(blocked.result.reason, 'unsupported_formula');
+  assert.equal(blocked.inputCount, 0);
+});

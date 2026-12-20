@@ -3,6 +3,9 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { readReplenishmentEvidence } from '@/lib/bodega/replenishment-evidence';
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
+import { isHistoricalLaudusConsumption } from '@/lib/maintenance/historical-laudus-consumption.mjs';
 
 type RequirementRow = {
   id: string;
@@ -18,6 +21,8 @@ type RequirementRow = {
 
 type InstallationDeclaration = {
   requirement_id: string;
+  work_order_id: string;
+  canonical_product_id: string;
   installed_quantity: number | string;
   warehouse_reconciliation_status: string;
   confirmed_at: string | null;
@@ -48,25 +53,30 @@ export async function GET(request: NextRequest) {
 
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if (access.organizationId !== context.organizationId || access.user?.id !== context.userId) {
+    return NextResponse.json({ error: 'No autorizado' }, { status: 403 });
+  }
 
   try {
-    const [requirementsResult, authorityResult] = await Promise.all([
+    const [requirementsResult, authorityResult, organizationResult] = await Promise.all([
       context.supabase
         .from('work_order_material_requirements')
-        .select('id,work_order_id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,required_date,notes')
+        .select('id,work_order_id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,required_date,notes',{count:'exact'})
         .eq('organization_id', context.organizationId)
         .neq('status', 'cancelled')
-        .order('required_date', { ascending: true, nullsFirst: false })
+        .order('required_date', { ascending: true, nullsFirst: false }).order('id')
         .limit(500),
       context.supabase
         .from('bodega_stock_source_authority_service_v1')
         .select('authority_state,authority_reason,latest_laudus_stock_sync,latest_laudus_stock_date')
         .eq('organization_id', context.organizationId)
         .maybeSingle(),
+      context.supabase.from('organizations').select('slug').eq('id', context.organizationId).maybeSingle(),
     ]);
 
     if (requirementsResult.error) throw requirementsResult.error;
     if (authorityResult.error) throw authorityResult.error;
+    if (organizationResult.error) throw organizationResult.error;
 
     const requirements = (requirementsResult.data || []) as RequirementRow[];
     const requirementIds = [...new Set(requirements.map((row) => row.id).filter(Boolean))];
@@ -106,7 +116,7 @@ export async function GET(request: NextRequest) {
     for (let offset = 0; offset < requirementIds.length; offset += 50) {
       const { data: declarations, error: declarationsError } = await context.supabase
         .from('work_order_material_approval_installations')
-        .select('requirement_id,installed_quantity,warehouse_reconciliation_status,confirmed_at')
+        .select('requirement_id,work_order_id,canonical_product_id,installed_quantity,warehouse_reconciliation_status,confirmed_at')
         .eq('organization_id', context.organizationId)
         .in('requirement_id', requirementIds.slice(offset, offset + 50))
         .limit(50);
@@ -134,7 +144,17 @@ export async function GET(request: NextRequest) {
       const workOrder = workOrders.get(requirement.work_order_id);
       const product = products.get(requirement.canonical_product_id);
       if (!workOrder || !product) return [];
-      const declaration = declarationsByRequirement.get(requirement.id) || null;
+      const candidate = declarationsByRequirement.get(requirement.id);
+      const declaration = candidate?.work_order_id === requirement.work_order_id && candidate?.canonical_product_id === requirement.canonical_product_id ? candidate : null;
+      const historicalLaudusConsumption = isHistoricalLaudusConsumption({
+        organizationSlug: organizationResult.data?.slug,
+        authorityState: authorityResult.data?.authority_state,
+        stockDate: authorityResult.data?.latest_laudus_stock_date,
+        orderStatus: workOrder.status, requirementStatus: requirement.status,
+        reconciliationStatus: declaration?.warehouse_reconciliation_status,
+        requiredQuantity: requirement.quantity_required,
+        installedQuantity: declaration?.installed_quantity, confirmedAt: declaration?.confirmed_at,
+      });
       const observations = stockByProduct.get(requirement.canonical_product_id) || [];
       const ambiguous = observations.length > 1 ||
         observations.some((row) => row.product_reconciliation_status === 'identity_conflict');
@@ -159,6 +179,7 @@ export async function GET(request: NextRequest) {
         reportedInstalledQuantity: declaration ? Number(declaration.installed_quantity) : null,
         installationReconciliationStatus: declaration?.warehouse_reconciliation_status || null,
         installedReportDate: declaration?.confirmed_at || null,
+        historicalLaudusConsumption,
         requiredDate: requirement.required_date,
         notes: requirement.notes,
         observedLaudusQuantity: observation?.laudus_stock == null ? null : Number(observation.laudus_stock),
@@ -169,14 +190,29 @@ export async function GET(request: NextRequest) {
       }];
     });
 
+    const replenishment = await readReplenishmentEvidence(context, rows.map(row => ({
+      id: row.requirementId,
+      workOrderId: row.workOrderId,
+      productId: row.productId,
+      orderStatus: row.workOrderStatus,
+      status: row.requirementStatus,
+      shortage: row.historicalShortage,
+    })));
+
     return NextResponse.json({
       sourceAuthority: authorityResult.data || null,
-      rows,
+      rows: rows.map(row => ({ ...row, replenishment: replenishment.get(row.requirementId) ?? null })),
+      reportingDay: currentChileDate(),
       rowCount: rows.length,
+      coverage: {
+        total: requirementsResult.count ?? null, loaded: requirements.length,
+        linked: rows.length, unlinked: requirements.length - rows.length,
+        complete: requirementsResult.count === requirements.length && rows.length === requirements.length,
+      },
       readOnly: true,
-      installationQuantityMeaning: 'Cantidad declarada instalada por supervisión; pendiente de revisión de Bodega. No representa retiro, vale ni descuento de inventario.',
+      installationQuantityMeaning: 'Cantidad declarada instalada por supervisión. No representa retiro, vale ni descuento de inventario. El consumo histórico considerado en Laudus no genera una nueva obligación ni acredita un movimiento individual.',
       stockQuantityMeaning: 'Saldo observado exclusivamente en Laudus Bodega Central (002); no representa una reserva ni disponibilidad para retirar.',
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     // Report the PostgREST error code in server logs, never in the user-facing
     // response. Keep canonical data and inventory untouched on read failure.

@@ -10,7 +10,7 @@ test('invoice workspace exposes one explicit next action', () => {
   assert.match(ui, /nextActionControl/);
   assert.match(ui, /Resolver excepción/);
   assert.match(ui, /Completar recepción/);
-  assert.match(ui, /Aprobar pago/);
+  assert.match(ui, /Aprobar factura para Tesorería/);
   assert.match(ui, /Registrar factura/);
   assert.match(ui, /Continuar a Tesorería/);
 });

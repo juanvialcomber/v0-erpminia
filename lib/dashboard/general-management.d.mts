@@ -1,0 +1,10 @@
+export type GeneralManagementAccess={ready:boolean;userId:string|null;organizationId:string|null;hasCargo:boolean;cargoId:string|null;cargoName:string|null;isAdmin:boolean;role:string|null};
+export type GeneralManagementCard={id:string;title:string;kind:'own'|'escalation'|'commitment';source:string;severity:'critical'|'warning'|'info';dueAt:string|null;dueDate:string|null;overdue:boolean;blocked:boolean;detail:string;href:string;rank:number};
+export type GeneralManagementInbox={profile?:{cargoId?:string|null};coverageAvailable?:boolean;degraded?:boolean;coverageWarnings?:string[];tasks?:Array<Record<string,unknown>>;generatedAt?:string};
+export type GeneralManagementCommitments={scope?:string;feature_available?:boolean;items?:Array<Record<string,unknown>>};
+export const GENERAL_MANAGEMENT_HREF:string;
+export function isGeneralManagerCargo(cargo?:string|null):boolean;
+export function generalManagementMode(access?:GeneralManagementAccess):'general_manager'|'admin_review'|null;
+export type ManagementModule = {key:string;label:string;detail:string;href:string};
+export function generalManagementAreaLinks(canView:(module:string)=>boolean):ManagementModule[];
+export function buildGeneralManagementAgenda(input:{inbox:GeneralManagementInbox|null;commitments:GeneralManagementCommitments|null;cargoId:string|null;userId:string|null;day:string;now:number}):{rows:GeneralManagementCard[];inboxState:'unavailable'|'partial'|'available';commitmentState:'unavailable'|'partial'|'available';generatedAt:string|null};

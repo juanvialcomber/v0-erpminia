@@ -2,8 +2,12 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
-import { getUserModuleAccess } from '@/lib/api/module-access';
+import { getUserModuleAccess, MODULE_KEYS } from '@/lib/api/module-access';
 import { loadPersonalMaintenanceTasks } from '@/lib/maintenance/personal-work-order-inbox';
+import { loadGeologyReviewedRoleTasks } from '@/lib/geology/reviewed-role-actions';
+import { miningPlanningInboxItems, resolveMiningPlanningRole } from '@/lib/dashboard/mining-planning-home.mjs';
+import { readMines } from '@/lib/gerencia/gantt-live-evidence';
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 
 type RoleTask = {
   organization_id: string;
@@ -79,6 +83,10 @@ const responsibilityRank: Record<RoleTask['responsibility'], number> = {
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MINING_PLAN_TASKS: Readonly<Record<string, string | undefined>> = {
+  program: 'geology:current_plan:missing',
+  statistics: 'geology:source_freshness:extraction',
+};
 
 function defaultModuleRoute(task: Pick<RoleTask, 'domain'>) {
   if (task.domain === 'maintenance') return '/dashboard/mantenimiento';
@@ -91,6 +99,10 @@ function defaultModuleRoute(task: Pick<RoleTask, 'domain'>) {
 
 function resolveTaskRoute(task: RoleTask, reviewRoutes: Map<string, ReviewRouteRow>) {
   const [kind, rawId, ...rest] = task.task_key.split(':');
+
+  if (kind === 'mining_planning') {
+    return '/dashboard/produccion/minas#respaldo-cierre';
+  }
 
   if (kind === 'drilling_maintenance' && rawId && rest.length === 0) {
     const review = reviewRoutes.get(rawId);
@@ -115,6 +127,22 @@ function resolveTaskRoute(task: RoleTask, reviewRoutes: Map<string, ReviewRouteR
 
   if ((kind === 'incident' || kind === 'inspection' || kind === 'risk') && rawId && rest.length === 0 && UUID_PATTERN.test(rawId)) {
     return `/dashboard/sostenibilidad/prevencion-riesgos/acciones/${kind}/${rawId}`;
+  }
+
+  if (kind === 'geology' && rawId === 'source_freshness') {
+    return '/dashboard/produccion/actualizar-fuentes/extraccion';
+  }
+
+  if (kind === 'geology' && rawId === 'current_plan') {
+    return '/dashboard/produccion/minas#monthly-heading';
+  }
+
+  if (kind === 'geology' && rawId === 'hole' && rest[0] && UUID_PATTERN.test(rest[0])) {
+    return `/dashboard/produccion/geologia?tab=holes&hole=${encodeURIComponent(rest[0])}`;
+  }
+
+  if (kind === 'geology' && rawId === 'mine_deviation') {
+    return '/dashboard/produccion/inteligencia';
   }
 
   if (kind === 'shipment_review' && rawId && rest.length === 0 && UUID_PATTERN.test(rawId)) {
@@ -264,7 +292,7 @@ export async function GET(request: NextRequest) {
 
   const { data: profile, error: profileError } = await context.supabase
     .from('profiles')
-    .select('cargo_id, full_name')
+    .select('cargo_id, full_name, status')
     .eq('id', context.userId)
     .eq('organization_id', context.organizationId)
     .maybeSingle();
@@ -311,6 +339,70 @@ export async function GET(request: NextRequest) {
   }
   const hasPrivateFinanceInbox = cargoName?.toUpperCase() === 'JEFE ADM.';
 
+  const planningRole = profile.status === 'active' ? resolveMiningPlanningRole(cargoName) : null;
+  const planningTasks: Array<Omit<RoleTask, 'personal_status' | 'snoozed_until' | 'visible_now' |
+    'actions' | 'module_route' | 'urgency_label' | 'responsibility_label'>> = [];
+  let planningSourceUnavailable = false;
+  let verifiedPlanningCargo = false;
+  if (planningRole) {
+    try {
+      const access = await getUserModuleAccess(context.userId);
+      const sameCargo = access.hasCargo && access.cargoId === profile.cargo_id &&
+        resolveMiningPlanningRole(access.cargoName) === planningRole;
+      verifiedPlanningCargo = sameCargo && access.access[MODULE_KEYS.PROD_OPERACIONES] === 'ED';
+      if (verifiedPlanningCargo) {
+        const day = currentChileDate();
+        const evidence = await readMines(context, day);
+        planningSourceUnavailable = [evidence.program, evidence.stock, evidence.statistics]
+          .some(source => source.state === 'unavailable');
+        for (const item of miningPlanningInboxItems(planningRole, day, evidence)) {
+          planningTasks.push({
+            organization_id: context.organizationId,
+            cargo_id: profile.cargo_id,
+            cargo_name: cargoName ?? '',
+            task_key: MINING_PLAN_TASKS[item.key] ?? 'mining_planning:' + item.key + ':' + day.slice(0, 7),
+            domain: 'plant',
+            severity: 'warning',
+            priority_score: item.priority,
+            title: item.title,
+            evidence_summary: item.detail ?? null,
+            status: 'pending',
+            responsibility: planningRole === 'mining_planning_lead' ? 'owner' : 'support',
+            role_action: item.action,
+            occurred_at: null,
+            due_at: null,
+            escalation_at: null,
+            age_hours: null,
+            urgency_state: 'pending',
+          });
+        }
+      } else if (!sameCargo) {
+        planningSourceUnavailable = true;
+      }
+    } catch {
+      planningSourceUnavailable = true;
+    }
+  }
+
+  let geologyReviewedTasks: Awaited<ReturnType<typeof loadGeologyReviewedRoleTasks>> = [];
+  let geologyTaskSourceError = false;
+  try {
+    geologyReviewedTasks = await loadGeologyReviewedRoleTasks({
+      supabase: context.supabase,
+      organizationId: context.organizationId,
+      cargoId: profile.cargo_id,
+      cargoName,
+    });
+    if (verifiedPlanningCargo) {
+      geologyReviewedTasks = geologyReviewedTasks.filter(task =>
+        !Object.values(MINING_PLAN_TASKS).includes(task.task_key)
+      );
+    }
+  } catch (error) {
+    geologyTaskSourceError = true;
+    console.error('[role-task-inbox] geology reviewed actions unavailable', error);
+  }
+
   if (coverageError) {
     console.warn('[role-task-inbox] coverage lookup failed; continuing with scoped task queries', coverageError);
   }
@@ -342,7 +434,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'No se pudo cargar tu bandeja operacional' }, { status: 500 });
   }
 
-  const baseRows = [...(actionableResult.data || []), ...(escalationResult.data || []), ...personalWorkOrderTasks] as unknown as Array<
+  const baseRows = [...(actionableResult.data || []), ...(escalationResult.data || []), ...personalWorkOrderTasks, ...geologyReviewedTasks, ...planningTasks] as unknown as Array<
     Omit<RoleTask, 'personal_status' | 'snoozed_until' | 'visible_now' | 'actions' | 'module_route' | 'urgency_label' | 'responsibility_label'>
   >;
 
@@ -451,6 +543,7 @@ export async function GET(request: NextRequest) {
   }).filter((task) => task.visible_now);
 
   const tasks = deduplicateTasks(rawTasks);
+  const planningSourceWarnings = planningSourceUnavailable ? ['mining_planning_sources_unavailable'] : [];
   const backlogCutoff = nowMs - 30 * 24 * 60 * 60 * 1000;
   const isOverdue = (task: RoleTask) => Boolean(task.due_at && new Date(task.due_at).getTime() < nowMs);
   const isBacklog = (task: RoleTask) => Boolean(task.occurred_at && new Date(task.occurred_at).getTime() < backlogCutoff);
@@ -472,5 +565,8 @@ export async function GET(request: NextRequest) {
     rawTaskCount: rawTasks.length,
     deduplicatedTaskCount: tasks.length,
     coverageAvailable: true,
+    coverageWarnings: geologyTaskSourceError
+      ? [...planningSourceWarnings, 'geology_reviewed_actions_unavailable']
+      : planningSourceWarnings,
   });
 }

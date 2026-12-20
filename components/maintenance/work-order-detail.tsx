@@ -1,4 +1,5 @@
 'use client';
+import { formatWorkOrderMeter } from '@/lib/maintenance/work-order-terrain-input.mjs';
 import { formatWorkOrderDate } from '@/lib/maintenance/work-order-calendar-date.mjs';
 
 import Link from 'next/link';
@@ -186,7 +187,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
             {(workOrder.canonical_asset_id || workOrder.asset_id) ? <Button asChild variant="outline"><Link href={`/dashboard/mantenimiento/equipos/${workOrder.canonical_asset_id || workOrder.asset_id}`}>Ficha 360</Link></Button> : null}
           </div>
         </header>
-        <WorkOrderExecutionPanel workOrderId={id} readOnly />
+        <WorkOrderExecutionPanel workOrderId={id} canEditMeters={canEdit} onMetersSaved={mutate} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} readOnly />
         <WorkOrderFluidUsagePanel workOrderId={id} readOnly />
         <WorkOrderWastePanel workOrderId={id} readOnly />
         <WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} />
@@ -211,6 +212,10 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
           description={workOrder.description}
           status={workOrder.status}
           assignedPersonId={workOrder.assigned_person_id}
+          hasCanonicalAsset={Boolean(workOrder.canonical_asset_id)}
+          meterUnit={workOrder.meter_unit}
+          meterEntry={workOrder.meter_reading}
+          meterExit={workOrder.meter_exit_reading}
           canEdit={canEdit}
           onWorkOrderChange={mutate}
         />
@@ -385,7 +390,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
           <WorkOrderMaterialCoverage workOrderId={id} />
           <WorkOrderPartsPanel workOrderId={id} />
           <WorkOrderPurchasingFlow workOrderId={id} />
-          <WorkOrderExecutionPanel workOrderId={id} />
+          <WorkOrderExecutionPanel workOrderId={id} canEditMeters={canEdit} onMetersSaved={mutate} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} />
           <EntityTimeline entity="work_order" id={id} limit={50} />
         </div>
       </details>
@@ -409,7 +414,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
         <WorkOrderFluidUsagePanel workOrderId={id} readOnly />
         <WorkOrderWastePanel workOrderId={id} readOnly />
         <WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} />
-        <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /></div>
+        <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /><Link className="mt-2 inline-block text-sm text-primary underline" href={"/dashboard/bodega/materiales-mantenimiento?ot="+encodeURIComponent(id)}>Conciliar materiales de esta OT en Bodega</Link></div>
 
         <details className="group rounded-lg border bg-card">
           <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-sm font-medium">
@@ -461,7 +466,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
     <details data-testid="ot-detail-more-summary" className="rounded-lg border bg-card">
       <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Ver más · Datos de la OT</summary>
       <div className="border-t p-3">
-    <Card className="shadow-none"><CardHeader><CardTitle className="text-base">{t.summary.title} {isHistorical ? t.summary.historicalSuffix : t.summary.operationalSuffix}</CardTitle></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6"><div><p className="text-xs text-muted-foreground">{t.summary.status}</p><p className="mt-1 font-medium">{statusLabel(workOrder.status, t)}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.priority}</p><p className="mt-1 font-medium">{priorityLabel(workOrder.priority, t)}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.type}</p><p className="mt-1 font-medium">{typeLabel(workOrder.work_type, t)}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.assignee}</p><p className="mt-1 font-medium">{workOrder.assigned_to_name || t.summary.unassigned}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.scheduled}</p><p className="mt-1 font-medium">{workOrder.scheduled_date ? formatWorkOrderDate(workOrder.scheduled_date, dateLocale) : t.summary.noDate}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.initialReading}</p><p className="mt-1 font-medium">{workOrder.meter_reading ? `${workOrder.meter_reading} ${workOrder.meter_unit || ''}` : t.summary.noReading}</p></div></CardContent></Card>
+    <Card className="shadow-none"><CardHeader><CardTitle className="text-base">{t.summary.title} {isHistorical ? t.summary.historicalSuffix : t.summary.operationalSuffix}</CardTitle></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6"><div><p className="text-xs text-muted-foreground">{t.summary.status}</p><p className="mt-1 font-medium">{statusLabel(workOrder.status, t)}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.priority}</p><p className="mt-1 font-medium">{priorityLabel(workOrder.priority, t)}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.type}</p><p className="mt-1 font-medium">{typeLabel(workOrder.work_type, t)}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.assignee}</p><p className="mt-1 font-medium">{workOrder.assigned_to_name || t.summary.unassigned}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.scheduled}</p><p className="mt-1 font-medium">{workOrder.scheduled_date ? formatWorkOrderDate(workOrder.scheduled_date, dateLocale) : t.summary.noDate}</p></div><div><p className="text-xs text-muted-foreground">{t.summary.initialReading}</p><p className="mt-1 font-medium">{formatWorkOrderMeter(workOrder.meter_reading, workOrder.meter_unit)}</p></div></CardContent></Card>
       </div>
     </details>
 
@@ -475,10 +480,10 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
 
     {!isHistorical ? <>
       <WorkOrderStandardPlanPanel workOrderId={id} />
-      <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /></div>
+      <div id="materiales-ot" className="scroll-mt-24"><WorkOrderMaterialCoverage workOrderId={id} /><Link className="mt-2 inline-block text-sm text-primary underline" href={"/dashboard/bodega/materiales-mantenimiento?ot="+encodeURIComponent(id)}>Conciliar materiales de esta OT en Bodega</Link></div>
       <WorkOrderPartsPanel workOrderId={id} />
       <WorkOrderPurchasingFlow workOrderId={id} />
-      <WorkOrderExecutionPanel workOrderId={id} />
+      <WorkOrderExecutionPanel workOrderId={id} canEditMeters={canEdit} onMetersSaved={mutate} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} />
     </> : null}
     {!isHistorical ? <><WorkOrderFluidUsagePanel workOrderId={id} />
         <WorkOrderWastePanel workOrderId={id} /><WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} /></> : null}

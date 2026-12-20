@@ -9,6 +9,10 @@ on:
       - 'components/**'
       - 'lib/**'
       - 'scripts/**'
+      - 'tests/**'
+      - 'eslint.config.mjs'
+      - 'pnpm-workspace.yaml'
+      - 'vercel.json'
       - 'supabase/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -43,4 +47,6 @@ jobs:
       - run: pnpm security:secrets
       - run: pnpm migrations:check
       - run: pnpm test
+      - name: Certify availability concurrency with two PostgreSQL sessions
+        run: bash scripts/test-availability-identity-concurrency.sh
       - run: pnpm build

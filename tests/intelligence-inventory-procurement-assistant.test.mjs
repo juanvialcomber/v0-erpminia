@@ -34,11 +34,16 @@ test('local module permission is mandatory and cross-domain expansion is permiss
 
   assert.match(inventoryRoute, /MODULE_KEYS\.BODEGA_INVENTARIO/);
   assert.match(inventoryRoute, /MODULE_KEYS\.FIN_COMPRAS/);
-  assert.match(inventoryRoute, /procurementAccess\.authorized \? \['inventory', 'procurement'\] : \['inventory'\]/);
+  assert.match(inventoryRoute, /if \(!inventoryAccess\.authorized\) return inventoryAccess\.response;/);
+  assert.match(inventoryRoute, /if \(!context\.ok\) return context\.response;/);
+  assert.match(inventoryRoute, /if \(inventoryAccess\.user\.id !== context\.userId \|\| inventoryAccess\.organizationId !== context\.organizationId\) \{\s*return NextResponse\.json\([\s\S]*?status: 403/);
+  assert.match(inventoryRoute, /const canReadProcurement = procurementAccess\.authorized && procurementAccess\.user\.id === context\.userId && procurementAccess\.organizationId === context\.organizationId;/);
+  assert.match(inventoryRoute, /allowedDomains: canReadProcurement \? \['inventory', 'procurement'\] : \['inventory'\]/);
 
   assert.match(procurementRoute, /MODULE_KEYS\.FIN_COMPRAS/);
   assert.match(procurementRoute, /MODULE_KEYS\.BODEGA_INVENTARIO/);
-  assert.match(procurementRoute, /inventoryAccess\.authorized \? \['procurement', 'inventory'\] : \['procurement'\]/);
+  assert.match(procurementRoute, /const canReadInventory = inventoryAccess\.authorized && inventoryAccess\.user\.id === context\.userId && inventoryAccess\.organizationId === context\.organizationId;/);
+  assert.match(procurementRoute, /canReadInventory \? \['procurement', 'inventory'\] : \['procurement'\]/);
 
   assert.match(productionRoute, /MODULE_KEYS\.PROD_OPERACIONES/);
   assert.match(productionRoute, /MODULE_KEYS\.BODEGA_INVENTARIO/);

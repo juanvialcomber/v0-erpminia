@@ -1,0 +1,10 @@
+export type GanttDocumentKey={id:string;version:string};
+export type GanttEvidenceReceipt={kind:'storage-checked'|'legacy-document'|'manual';reference:string;document:GanttDocumentKey|null};
+export type GanttDocumentCoverage={eligible:number;checked:number;rate:number|null};
+export const ganttUuid:RegExp;
+export function documentModulesForArea(area:string):string[];
+export function documentVersion(value:unknown):string;
+export function documentSearchPattern(value:string):string;
+export function formatGanttEvidence(reference:string,document?:GanttDocumentKey):string|null;
+export function readGanttEvidence(reference:string):GanttEvidenceReceipt;
+export function summarizeDocumentCoverage(closures:{module:string;receipt:{kind:GanttEvidenceReceipt['kind']}|null}[]):GanttDocumentCoverage;

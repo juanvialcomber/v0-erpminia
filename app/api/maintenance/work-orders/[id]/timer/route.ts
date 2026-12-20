@@ -4,8 +4,10 @@ import { getModuleAccessLevel, MODULE_KEYS, requireModuleAccess } from '@/lib/ap
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { findOtherRunningWorkOrder } from '@/lib/maintenance/other-running-work-order';
+import { isStaleWorkOrderTimer, parseTimerRecoveryTimestamp } from '@/lib/maintenance/work-order-terrain-input.mjs';
+import { resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
 
-const TIMER_ACTIONS = new Set(['play', 'pause', 'resume', 'terminate']);
+const TIMER_ACTIONS = new Set(['play', 'pause', 'resume', 'terminate', 'recover_stale']);
 
 function timerErrorResponse(error: { code?: string; message?: string } | null | undefined) {
   if (error?.code === 'P0002') return NextResponse.json({ ok: false, error: 'WO not found' }, { status: 404 });
@@ -27,12 +29,50 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const executionAccess = await requireAssignedMaintenanceExecution(context, workOrderId);
   if ((accessLevel !== 'ED' || context.role === 'tecnico') && !executionAccess.ok) return executionAccess.response;
 
-  const body = (await request.json().catch(() => null)) as { action?: string; notes?: string | null } | null;
+  const body = (await request.json().catch(() => null)) as { action?: string; notes?: string | null; expectedStart?: string; stoppedAt?: string } | null;
   const action = String(body?.action || '');
   const notes = body?.notes?.trim() || null;
   if (!TIMER_ACTIONS.has(action)) return NextResponse.json({ ok: false, error: 'Invalid action' }, { status: 400 });
+  if (action === 'recover_stale') {
+    const expectedStart = parseTimerRecoveryTimestamp(body?.expectedStart);
+    const stoppedAt = parseTimerRecoveryTimestamp(body?.stoppedAt);
+    if (!expectedStart || !stoppedAt || !notes || notes.length < 5 || notes.length > 500) {
+      return NextResponse.json({ ok: false, error: 'Indica la fecha, hora real y el motivo de la pausa.' }, { status: 400 });
+    }
+    const workshop = await resolveWorkshopHeadScope(context);
+    if (workshop.isWorkshopHead) {
+      const { data: order, error: scopeError } = await context.supabase.from('maintenance_work_orders')
+        .select('workshop_site, assigned_person_id').eq('organization_id', context.organizationId).eq('id', workOrderId).maybeSingle();
+      if (scopeError) return timerErrorResponse(scopeError);
+      if (!order || !workshopHeadCanAccessOrder(workshop, order)) {
+        return NextResponse.json({ ok: false, error: 'OT fuera de tu faena.' }, { status: 403 });
+      }
+    }
+    const { data, error } = await context.supabase.rpc('reconcile_stale_work_order_timer', {
+      p_organization_id: context.organizationId,
+      p_work_order_id: workOrderId,
+      p_expected_start: expectedStart,
+      p_stopped_at: stoppedAt,
+      p_actor_id: context.userId,
+      p_actor_name: context.userName || context.userEmail || null,
+      p_notes: notes,
+    });
+    if (error?.code === 'PGRST202') return NextResponse.json({ ok: false, error: 'La corrección histórica de cronómetros aún no está habilitada.' }, { status: 503 });
+    if (error) return timerErrorResponse(error);
+    return NextResponse.json(data);
+  }
+
   if (action === 'pause' && !notes) {
     return NextResponse.json({ ok: false, error: 'Debes indicar por qué pausas la orden de trabajo.' }, { status: 400 });
+  }
+
+  if (action === 'pause' || action === 'terminate') {
+    const { data: timer, error } = await context.supabase.from('maintenance_work_orders')
+      .select('timer_status,timer_start_time').eq('organization_id', context.organizationId).eq('id', workOrderId).maybeSingle();
+    if (error) return timerErrorResponse(error);
+    if (timer?.timer_status === 'running' && isStaleWorkOrderTimer(timer.timer_start_time)) {
+      return NextResponse.json({ ok: false, error: 'Confirma la fecha y hora real de pausa para no acumular horas que no se trabajaron.' }, { status: 409 });
+    }
   }
 
   if (action === 'play' || action === 'resume') {
@@ -72,7 +112,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { id: workOrderId } = await params;
   const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
   const assignedExecution = await requireAssignedMaintenanceExecution(context, workOrderId);
-  if (accessLevel === 'SR' && !assignedExecution.ok) return assignedExecution.response;
+  const canReadModule = accessLevel === 'ED' || accessLevel === 'LEC';
+  if (!canReadModule && !assignedExecution.ok) return assignedExecution.response;
 
   const { data: workOrder, error } = await context.supabase
     .from('maintenance_work_orders')

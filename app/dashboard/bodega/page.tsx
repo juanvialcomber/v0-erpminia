@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
 import { useModuleAccess } from '@/hooks/use-module-access';
+import { isWarehouseChief } from '@/lib/bodega/warehouse-workspace.mjs';
+import { WarehouseInventory, WarehouseToday } from '@/components/bodega/warehouse-workspace';
 import { DataSourceStatusStrip } from '@/components/data/data-source-status-strip';
 import { DataReceptionReadiness } from '@/components/data/data-reception-readiness';
 import { useDataSourceStatus } from '@/hooks/use-data-source-status';
@@ -40,6 +42,18 @@ type DieselLaudus = { sku: string; description?: string | null; unit_of_measure?
 type DieselEvidence = { current: DieselCurrent | null; laudus: DieselLaudus | null; hasConflict: boolean; sourcesDiffer?: boolean; effectiveQuantity?: number | null; effectiveSource?: 'laudus' | 'motil' };
 
 export default function BodegaPage() {
+  const { ready, error, cargoName, canView } = useModuleAccess();
+  const params = useSearchParams();
+  if (error) return <StatePanel tone="error" title="No se pudieron verificar tus permisos" />;
+  if (!ready) return <StatePanel tone="loading" title="Cargando Bodega" />;
+  if (canView('bodega_inventario') && isWarehouseChief(cargoName) && params.get('detalle') !== 'fuentes') {
+    if (params.has('status') || params.has('dataHealth')) return <WarehouseInventory />;
+    return <WarehouseToday />;
+  }
+  return <DetailedBodegaPage />;
+}
+
+function DetailedBodegaPage() {
   const { canEdit, ready } = useModuleAccess();
   const searchParams = useSearchParams();
   const initialStatus = searchParams.get('status') || 'all';
@@ -130,7 +144,7 @@ export default function BodegaPage() {
       description="Bodega está preparada para recibir stock y movimientos externos sin reemplazar saldos automáticamente. Cualquier diferencia entre fuentes quedará en conciliación."
       items={[
         { label: 'Productos', ready: true, detail: 'Catálogo canónico disponible.' },
-        { label: 'Apertura física MOTIL', ready: false, detail: 'Pendiente de conteo y segunda revisión en Bodega Central (002).' },
+        { label: 'Apertura física MOTIL', ready: false, detail: 'Pendiente de conteo físico y publicación de apertura en Bodega Central (002).' },
         { label: 'Conciliación', ready: true, detail: 'Conflictos se muestran antes de corregir.' },
         { label: 'Laudus · contraste', ready: false, detail: 'Se conserva para conciliación; no es fuente de disponibilidad.' },
       ]}

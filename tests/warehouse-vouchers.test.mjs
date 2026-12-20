@@ -6,6 +6,7 @@ import { voucherInput } from '../lib/bodega/voucher-input.mjs';
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const [org,requester,approver,receiver,warehouse,ot,product,stock,count]=[1,2,3,4,5,6,7,8,9].map(id);
 const migration=readFileSync(new URL('../supabase/migrations/20261126143303_warehouse_consumption_vouchers.sql',import.meta.url),'utf8');
+const reconciliationMigration=readFileSync(new URL('../supabase/migrations/20261128023000_allow_voucher_delivery_with_unreconciled_stock.sql',import.meta.url),'utf8');
 async function fixture(){
  const db=new PGlite();
  await db.exec(`create role anon;create role authenticated;create role service_role;create schema canonical;create schema auth;create table auth.users(id uuid primary key);create table public.auth_profile_identity_links(profile_id uuid,auth_user_id uuid);
@@ -18,6 +19,7 @@ async function fixture(){
  create table stock_movements(id uuid primary key default gen_random_uuid(),organization_id uuid,stock_id uuid,movement_type text,quantity integer,reference_doc text,reference_id uuid,performed_by uuid references auth.users(id),reason text,work_order_id uuid,canonical_product_id uuid);
  create table bodega_motil_stock_counts_v1(id uuid primary key,organization_id uuid,warehouse_id uuid,canonical_product_id uuid);
  create table bodega_motil_stock_count_reviews_v1(count_id uuid,decision text);
+ create table bodega_inventory_operational_service_v1(organization_id uuid,canonical_product_id uuid,reconciliation_state text);
  insert into organizations values('${org}');insert into auth.users values('${id(30)}');insert into auth_profile_identity_links values('${approver}','${id(30)}');
  insert into profiles values('${requester}','${org}','active'),('${approver}','${org}','active'),('${receiver}','${org}','active');
  insert into warehouses values('${warehouse}','${org}','002');
@@ -25,8 +27,19 @@ async function fixture(){
  insert into canonical.products values('${product}','${org}','TEST','Material QA','Unidad',true,'valid');
  insert into warehouse_stock values('${stock}','${org}','${warehouse}','${product}',2,0,now());
  insert into bodega_motil_stock_counts_v1 values('${count}','${org}','${warehouse}','${product}');
- insert into bodega_motil_stock_count_reviews_v1 values('${count}','approved_for_opening');`);
+ insert into bodega_motil_stock_count_reviews_v1 values('${count}','approved_for_opening');
+ insert into bodega_inventory_operational_service_v1 values('${org}','${product}','aligned');`);
  await db.exec(migration);
+ await db.exec(`alter table warehouse_stock alter column quantity_on_hand type numeric using quantity_on_hand::numeric;
+ alter table warehouse_stock alter column quantity_reserved type numeric using quantity_reserved::numeric;
+ alter table stock_movements alter column quantity type numeric using quantity::numeric;
+ do $decimal$ declare f text; patched text; begin
+  select pg_get_functiondef('public.warehouse_voucher_command_v1(uuid,uuid,text,jsonb)'::regprocedure) into f;
+  patched:=replace(f,'if q<>trunc(q) then raise exception ''decimal_stock_contract_pending''; end if;','');
+  if patched=f then raise exception 'integer-only decimal guard not found'; end if;
+  execute patched;
+ end $decimal$;`);
+ await db.exec(reconciliationMigration);
  await db.exec(`insert into warehouse_voucher_settings values('${org}',true,true,true);
  insert into warehouse_voucher_access values('${org}','${requester}',true,false,false,now()+interval '1 day','synthetic'),('${org}','${approver}',true,true,true,now()+interval '1 day','synthetic');
  insert into warehouse_voucher_stock_activation(stock_id,count_id,activated_by) values('${stock}','${count}','${approver}');`);
@@ -36,7 +49,7 @@ const body=(rid=10,quantity='2')=>({requestId:id(rid),warehouseId:warehouse,work
 async function cmd(db,actor,action,payload,organization=org){const r=await db.query('select warehouse_voucher_command_v1($1,$2,$3,$4) result',[organization,actor,action,JSON.stringify(payload)]);return r.rows[0].result;}
 async function approved(db,rid=10,quantity='2'){const v=await cmd(db,requester,'create',body(rid,quantity));await cmd(db,approver,'approve',{requestId:id(rid+100),voucherId:v.id,reason:'Aprobado QA'});return (await db.query('select * from warehouse_consumption_vouchers where id=$1',[v.id])).rows[0];}
 async function deliverBody(db,v,rid=200,quantity='1'){const l=(await db.query('select id from warehouse_consumption_voucher_lines where voucher_id=$1',[v.id])).rows[0];return {requestId:id(rid),voucherId:v.id,lineId:l.id,qrReference:v.qr_reference,receiverId:receiver,physicalConfirmed:true,quantity};}
-async function balance(db){return (await db.query('select quantity_on_hand from warehouse_stock')).rows[0].quantity_on_hand;}
+async function balance(db){return Number((await db.query('select quantity_on_hand from warehouse_stock')).rows[0].quantity_on_hand);}
 
 test('wire contract preserves decimals; rejects duplicate products, exponent, zero and missing receiver',()=>{
  assert.equal(voucherInput({...body(),lines:[{productId:product,quantity:'0,75'}]}).lines[0].quantity,'0.75');
@@ -76,9 +89,20 @@ test('two competing vouchers cannot consume same last stock; reserved stock pres
  await cmd(db,approver,'deliver',await deliverBody(db,a));await assert.rejects(async()=>cmd(db,approver,'deliver',await deliverBody(db,b,201)),/insufficient_available/);assert.equal(await balance(db),0);
  await db.exec('update warehouse_stock set quantity_on_hand=2,quantity_reserved=2');await assert.rejects(async()=>cmd(db,approver,'deliver',await deliverBody(db,b,202)),/insufficient_available/);
 }finally{await db.close();}});
-test('fractional delivery blocks rather than integer rounding; inactive opening denied',async()=>{const db=await fixture();try{
- const v=await approved(db,10,'0.75');const b=await deliverBody(db,v,200,'0.75');await assert.rejects(()=>cmd(db,approver,'deliver',b),/decimal_stock_contract_pending/);assert.equal(await balance(db),2);
- const w=await approved(db,11,'1');await db.exec('delete from warehouse_voucher_stock_activation');await assert.rejects(async()=>cmd(db,approver,'deliver',await deliverBody(db,w,201)),/opening_pending/);
+test('fractional delivery remains exact; unreconciled handoff queues without changing canonical stock',async()=>{const db=await fixture();try{
+ const v=await approved(db,10,'0.75');const fractional=await deliverBody(db,v,200,'0.75');
+ await cmd(db,approver,'deliver',fractional);assert.equal(await balance(db),1.25);
+ assert.equal(Number((await db.query('select quantity from stock_movements')).rows[0].quantity),0.75);
+ assert.equal(Number((await db.query('select delivered from warehouse_consumption_voucher_lines where voucher_id=$1',[v.id])).rows[0].delivered),0.75);
+ const w=await approved(db,11,'1');await db.exec('delete from warehouse_voucher_stock_activation');const pending=await deliverBody(db,w,201);
+ await assert.rejects(()=>cmd(db,approver,'deliver',pending),/stock_reconciliation_ack_required/);assert.equal(await balance(db),1.25);
+ const delivered=await cmd(db,approver,'deliver',{...pending,unreconciledStockConfirmed:true});assert.equal(delivered.status,'delivered');assert.equal(await balance(db),1.25);
+ assert.equal((await db.query('select count(*)::int n from warehouse_voucher_stock_reconciliation_queue where status=\'pending\'')).rows[0].n,1);
+ assert.equal((await db.query('select count(*)::int n from stock_movements')).rows[0].n,1);
+ const x=await approved(db,12,'1');await db.exec("update bodega_inventory_operational_service_v1 set reconciliation_state='quantity_mismatch'");
+ const unaligned=await deliverBody(db,x,202);await assert.rejects(()=>cmd(db,approver,'deliver',unaligned),/stock_reconciliation_ack_required/);
+ await cmd(db,approver,'deliver',{...unaligned,unreconciledStockConfirmed:true});
+ assert.equal(await balance(db),1.25);assert.equal((await db.query('select count(*)::int n from warehouse_voucher_stock_reconciliation_queue where status=\'pending\'')).rows[0].n,2);
 }finally{await db.close();}});
 test('failed movement rolls back stock and line; rejected/cancelled/expired cannot deliver',async()=>{const db=await fixture();try{
  const v=await approved(db);const b=await deliverBody(db,v);await db.exec("alter table stock_movements add constraint forced_failure check(false)");await assert.rejects(()=>cmd(db,approver,'deliver',b));assert.equal(await balance(db),2);assert.equal((await db.query('select delivered from warehouse_consumption_voucher_lines')).rows[0].delivered,'0.000000');
@@ -101,3 +125,92 @@ test('delivery requires explicit activation; completing a voucher prevents anoth
 }finally{await db.close();}});
 
 test('stock movement uses linked auth identity while voucher audit keeps profile actor',async()=>{const db=await fixture();try{const v=await approved(db);await cmd(db,approver,'deliver',await deliverBody(db,v));assert.equal((await db.query("select performed_by from stock_movements")).rows[0].performed_by,id(30));assert.equal((await db.query("select actor_id from warehouse_consumption_voucher_events where action='deliver'")).rows[0].actor_id,approver);}finally{await db.close();}});
+
+const nativeMigration = readFileSync(new URL('../supabase/migrations/20261218195500_motil_central_verified_voucher_pilot.sql',import.meta.url),'utf8');
+const ledgerMigration = readFileSync(new URL('../supabase/migrations/20261130113000_motil_central_inventory_movement_book_v1.sql',import.meta.url),'utf8');
+async function installNativePilot(db) {
+  await db.exec(`
+    alter table bodega_motil_stock_counts_v1 add unit_of_measure text not null default 'Unidad',
+      add counted_quantity numeric(20,6) not null default 2,add counted_at timestamptz not null default now()-interval '1 hour';
+    alter table bodega_motil_stock_count_reviews_v1 add organization_id uuid not null default '${org}';
+    alter table stock_movements add created_at timestamptz not null default now();
+    alter table auth_profile_identity_links add created_at timestamptz not null default now();
+    create function motil_bodega_can_confirm_own_opening_v1(uuid,uuid,uuid) returns boolean language sql
+      as 'select $1=''${org}''::uuid and $2=''${warehouse}''::uuid and $3=''${approver}''::uuid';
+  `);
+  const ddl = ledgerMigration.split('alter table public.stock_movements')[1].split('create or replace function public.capture_bodega_motil_pending_delivery_v1')[0];
+  await db.exec('alter table public.stock_movements' + ddl);
+  await db.exec(`
+    insert into stock_movements(organization_id,stock_id,movement_type,quantity,reference_doc,reference_id,performed_by,canonical_product_id)
+      values('${org}','${stock}','opening',2,'motil_opening_count','${count}','${id(30)}','${product}');
+    update bodega_inventory_operational_service_v1 set reconciliation_state='negative_stock';
+  `);
+  await db.exec(nativeMigration);
+}
+const selectNative = (db, actor=approver, sku=product, opening=count, tenant=org) =>
+  db.query('select motil_select_central_voucher_pilot_v1($1,$2,$3,$4)',[tenant,actor,sku,opening]);
+const stateNative = async db => (await db.query('select verified from motil_central_voucher_pilot_status_v1')).rows[0]?.verified;
+const ledgerBalance = async db => Number((await db.query("select sum(quantity_delta) total from bodega_motil_movement_book_v1 where posting_state='posted'")).rows[0].total);
+
+test('one Central material posts a partial QR issue from MOTIL despite negative Laudus, exactly once',async()=>{
+  const db=await fixture();
+  try {
+    await installNativePilot(db);
+    assert.equal(await stateNative(db),undefined);
+    assert.equal(await balance(db),2);
+    await assert.rejects(()=>selectNative(db,requester),/not_authorized/);
+    await assert.rejects(()=>selectNative(db,approver,product,id(800)),/central_voucher_opening_unverified/);
+    await db.exec(`insert into bodega_motil_stock_counts_v1(id,organization_id,warehouse_id,canonical_product_id,counted_at) values('${id(801)}','${org}','${warehouse}','${product}',now());`);
+    await assert.rejects(()=>selectNative(db),/central_voucher_opening_unverified/);
+    await db.exec(`delete from bodega_motil_stock_counts_v1 where id='${id(801)}';`);
+    await selectNative(db);
+    await selectNative(db);
+    assert.equal(await stateNative(db),true);
+    assert.equal(await balance(db),2);
+    await assert.rejects(()=>selectNative(db,approver,id(801),id(802)),/central_voucher_pilot_already_selected/);
+    const v=await approved(db), p=await deliverBody(db,v,200,'0.75');
+    await assert.rejects(()=>cmd(db,approver,'deliver',{...p,qrReference:id(990)}),/invalid_qr_or_state/);
+    await cmd(db,approver,'deliver',p);
+    await cmd(db,approver,'deliver',p);
+    assert.equal(await balance(db),1.25);
+    assert.equal(await ledgerBalance(db),1.25);
+    assert.equal(await stateNative(db),true);
+    assert.equal((await db.query("select count(*)::int n from stock_movements where movement_type='issue'")).rows[0].n,1);
+    assert.equal((await db.query('select count(*)::int n from warehouse_voucher_stock_reconciliation_queue')).rows[0].n,0);
+    assert.equal((await db.query('select reconciliation_state from bodega_inventory_operational_service_v1')).rows[0].reconciliation_state,'negative_stock');
+    await db.exec(`insert into warehouses values('${id(803)}','${org}','003');
+      insert into warehouse_stock values('${id(804)}','${org}','${id(803)}','${product}',50,0,now());
+      update warehouse_stock set quantity_reserved=1 where id='${stock}';`);
+    await assert.rejects(()=>cmd(db,approver,'deliver',{...p,requestId:id(201)}),/insufficient_available/);
+    assert.equal(Number((await db.query('select quantity_on_hand from warehouse_stock where id=$1',[id(804)])).rows[0].quantity_on_hand),50);
+    await db.query('delete from warehouse_stock where id=$1',[id(804)]);
+    assert.equal(await balance(db),1.25);
+    await db.exec('update warehouse_stock set quantity_on_hand=3');
+    assert.equal(await stateNative(db),false);
+    await assert.rejects(()=>cmd(db,approver,'deliver',{...p,requestId:id(202),unreconciledStockConfirmed:true}),/central_voucher_opening_unverified/);
+    assert.equal(await balance(db),3);
+    await db.exec('set role authenticated');
+    await assert.rejects(()=>selectNative(db),/permission denied/);
+    await assert.rejects(()=>stateNative(db),/permission denied/);
+    await db.exec('reset role; set role service_role');
+    assert.equal(await stateNative(db),false);
+    await assert.rejects(()=>db.query('select * from motil_central_voucher_pilot_v1'),/permission denied/);
+  } finally { await db.close(); }
+});
+
+test('do not activate over a post-count unresolved delivery; pre-count history is never rewritten',async()=>{
+  const db=await fixture();
+  try {
+    await installNativePilot(db);
+    const v=await approved(db);
+    const p=await deliverBody(db,v);
+    await cmd(db,approver,'deliver',{...p,unreconciledStockConfirmed:true});
+    assert.equal(await balance(db),2);
+    await assert.rejects(()=>selectNative(db),/central_voucher_opening_unverified/);
+    await db.exec("update warehouse_voucher_stock_reconciliation_queue set created_at=now()-interval '2 hours'");
+    await selectNative(db);
+    assert.equal(await stateNative(db),true);
+    assert.equal(await balance(db),2);
+    assert.equal((await db.query("select status from warehouse_voucher_stock_reconciliation_queue")).rows[0].status,'pending');
+  } finally { await db.close(); }
+});

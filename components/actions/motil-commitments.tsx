@@ -1,9 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import {exceptionRuleForReference} from '@/lib/gerencia/operational-exceptions.mjs';
+import { useEffect, useRef, useState } from 'react';
+import {readGanttCommitmentId} from '@/lib/gerencia/gantt-commitment-link.mjs';
 import Link from 'next/link';
-import useSWR from 'swr';
+import useSWR,{mutate as refreshCache} from 'swr';
 import { Button } from '@/components/ui/button';
+import {prioritizeRecoveryRows} from '@/lib/maintenance/recovery-cycle.mjs';
+import type {RecoveryTarget,RecoveryDependency} from '@/lib/maintenance/recovery-cycle.mjs';
 
 type Commitment = {
   id: string;
@@ -18,6 +22,11 @@ type Commitment = {
   source_reference: string;
   resolution_note: string | null;
   can_update: boolean;
+  recovery_work_order_id?:string|null;
+  recovery_asset_id?:string;
+  recovery_restriction?:string;
+  dueState?:string;
+  dependency?:RecoveryDependency;
 };
 
 type Payload = {
@@ -49,6 +58,14 @@ const taskRoutes: Record<string, string> = {
 };
 
 function taskModuleHref(item: Commitment): string {
+  if(item.source_reference.startsWith('recovery:')){
+    if(item.domain==='warehouse')return '/dashboard/bodega/materiales-mantenimiento';
+    if(item.domain==='coordination')return '/dashboard/compras/flujo';
+    const asset=item.source_reference.split(':')[1];
+    return '/dashboard/mantenimiento/equipos/'+encodeURIComponent(asset)+'/ficha';
+  }
+  const exception=exceptionRuleForReference(item.source_reference);
+  if(exception)return ({mantenimiento:'/dashboard/mantenimiento/ordenes-trabajo',bodega:'/dashboard/bodega/materiales-mantenimiento',rrhh:'/dashboard/rrhh',hse:'/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones',legal:'/dashboard/legal/control-contractual'} as Record<string,string>)[exception[1]]||'/dashboard/acciones';
   const action = item.source_reference.split(':').pop() || '';
   return taskRoutes[action] ||
     (item.domain === 'maintenance'
@@ -56,17 +73,31 @@ function taskModuleHref(item: Commitment): string {
       : '/dashboard/bodega');
 }
 
-export function MotilCommitments() {
+export function useAssignedRecoveryTargets(area:'Bodega'|'Compras') {
+  return useSWR<Payload>('/api/actions/commitments?recoveryArea='+encodeURIComponent(area),fetcher,{revalidateOnFocus:true,dedupingInterval:60000});
+}
+export function recoveryTargets(payload:Payload|undefined):RecoveryTarget[]{
+  return (payload?.items??[]).flatMap(item=>item.recovery_asset_id&&item.due_date?[{id:item.id,status:item.status,due_date:item.due_date,
+    recovery_asset_id:item.recovery_asset_id,recovery_work_order_id:item.recovery_work_order_id??null,dependency:item.dependency}]:[]);
+}
+export function MotilCommitments({area,commitmentId}:{area?:'Bodega'|'Compras';commitmentId?:string}={}) {
+  const focused=!area&&commitmentId!==undefined;
+  const id=readGanttCommitmentId(commitmentId);
+  const headingRef=useRef<HTMLHeadingElement>(null);
   // Server rejects team scope for non-administrators; no client-side
   // role or email is trusted for authorization.
   const { data, error, isLoading, mutate } = useSWR<Payload>(
-    '/api/actions/commitments?scope=team',
+    area?'/api/actions/commitments?recoveryArea='+encodeURIComponent(area):focused?(id?'/api/actions/commitments?ganttCommitment='+encodeURIComponent(id):null):'/api/actions/commitments?scope=team',
     fetcher,
     { revalidateOnFocus: false },
   );
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const focusedItem=focused&&!!id&&!error&&data?.items.some(item=>item.id===id);
+  useEffect(()=>{
+    if(focusedItem)headingRef.current?.focus();
+  },[focusedItem,id]);
 
   async function change(item: Commitment, status: Commitment['status']) {
     setSaving(item.id);
@@ -82,6 +113,7 @@ export function MotilCommitments() {
       if (!res.ok) throw new Error(payload?.error || 'No se pudo guardar el estado');
       setNotes((current) => ({ ...current, [item.id]: '' }));
       await mutate();
+      if(exceptionRuleForReference(item.source_reference))void refreshCache('/api/actions/gantt-notifications');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'No se pudo guardar el estado');
     } finally {
@@ -89,31 +121,35 @@ export function MotilCommitments() {
     }
   }
 
-  if (data?.feature_available === false) return null;
+  if (!focused&&data?.feature_available===false)return null;
 
-  const items = data?.items || [];
+  const items=focused?(data?.items??[]).filter(item=>item.id===id&&!!exceptionRuleForReference(item.source_reference)):data?.items??[];
   const pending = items.filter((item) => item.status !== 'done');
-  const ordered = [...pending, ...items.filter((item) => item.status === 'done')];
+  const ordered = [...(area?prioritizeRecoveryRows(pending,recoveryTargets(data),item=>item.recovery_work_order_id):pending), ...items.filter((item) => item.status === 'done')];
+  if(area&&!isLoading&&!error&&!items.length)return null;
 
   return (
     <section className="space-y-4 rounded-xl border bg-card p-4 md:p-5" aria-label="Compromisos operacionales">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Compromisos con responsable</p>
-          <h2 className="mt-1 text-xl font-semibold">Bodega y Mantenimiento</h2>
+          <h2 className="mt-1 text-xl font-semibold">{area?'Recuperación de equipos':focused?'Compromiso Gantt':'Compromisos operacionales'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {data?.can_view_team
+            {!focused&&data?.can_view_team
               ? 'Vista de equipo: compromisos por responsable.'
               : 'Sólo tus compromisos asignados.'}
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void mutate()} disabled={isLoading}>Actualizar</Button>
+        <div className="flex flex-wrap gap-2">
+          {focused&&<Button asChild size="sm" variant="outline"><Link href="/dashboard/acciones">Ver todos los compromisos</Link></Button>}
+          {(!focused||id)&&<Button size="sm" variant="outline" onClick={() => void mutate()} disabled={isLoading}>Actualizar</Button>}
+        </div>
       </div>
       {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
       {isLoading && <p className="text-sm text-muted-foreground">Cargando compromisos...</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
       {!isLoading && !error && items.length === 0 && (
-        <p className="text-sm text-muted-foreground">Aún no hay compromisos registrados para esta cuenta.</p>
+        <p className="text-sm text-muted-foreground">{focused?'El compromiso no está disponible para esta cuenta.':'Aún no hay compromisos registrados para esta cuenta.'}</p>
       )}
       {!isLoading && !error && items.length > 0 && (
         <>
@@ -130,9 +166,14 @@ export function MotilCommitments() {
                     <span className="font-medium text-foreground">{item.assignee_name}</span>
                     <span aria-label="Estado">{statusLabels[item.status]}</span>
                     <span>{item.priority === 'urgent' ? 'Urgente' : item.priority === 'high' ? 'Alta' : 'Normal'}</span>
-                    {item.due_date && <span>Fecha: {item.due_date}</span>}
+                    {item.due_date && <span className={item.dueState==='overdue'?'font-medium text-destructive':undefined}>{item.dueState==='overdue'?'Vencido':'Fecha'}: {item.due_date}</span>}
                   </div>
-                  <h3 className="text-sm font-semibold">{item.title}</h3>
+                  <h3 ref={focused?headingRef:undefined} tabIndex={focused?-1:undefined} className="scroll-mt-24 text-sm font-semibold">{item.title}</h3>
+                  {item.dependency?<div className="space-y-1 text-xs">
+                    <p>{item.recovery_restriction} · {item.dependency.label}</p>
+                    <p className="text-muted-foreground">{item.dependency.nextAction}</p>
+                    {item.dependency.state==='issued'?<p className="text-muted-foreground">Entrega registrada; falta confirmar instalación y retorno.</p>:null}
+                  </div>:null}
                   {item.source_reference.endsWith(':ot_clock') ? (
                     <div className="space-y-2">
                       <p className="text-sm text-muted-foreground">
@@ -161,11 +202,11 @@ export function MotilCommitments() {
                         className="h-9 min-w-44 flex-1 rounded-md border bg-background px-3 text-sm"
                       />
                       {item.status !== 'in_progress' && <Button size="sm" variant="outline" disabled={saving === item.id} onClick={() => void change(item, 'in_progress')}>Iniciar</Button>}
-                      <Button size="sm" disabled={saving === item.id || (notes[item.id] || '').trim().length < 8} onClick={() => void change(item, 'done')}>Terminar</Button>
+                      {!item.source_reference.startsWith('recovery:')?<Button size="sm" disabled={saving === item.id || (notes[item.id] || '').trim().length < 8} onClick={() => void change(item, 'done')}>Terminar</Button>:<p className="text-xs text-muted-foreground">El retorno requiere confirmación en Mantenimiento.</p>}
                       <Button size="sm" variant="outline" disabled={saving === item.id || (notes[item.id] || '').trim().length < 8} onClick={() => void change(item, 'blocked')}>Bloquear</Button>
                     </div>
                   )}
-                  {item.can_update && item.status === 'done' && data?.can_view_team && (
+                  {item.can_update && item.status === 'done' && !focused && data?.can_view_team && !item.source_reference.startsWith('recovery:') && (
                     <Button size="sm" variant="outline" disabled={saving === item.id} onClick={() => void change(item, 'open')}>Reabrir para revisión</Button>
                   )}
                 </div>

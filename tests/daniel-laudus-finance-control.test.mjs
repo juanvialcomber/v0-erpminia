@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const route = fs.readFileSync('app/api/integrations/laudus/finance-control/route.ts','utf8');
 const loader = fs.readFileSync('lib/integrations/laudus/finance-control.ts','utf8');
@@ -51,7 +52,7 @@ test('finance summary stays neutral and does not overclaim urgency', () => {
 
 
 test('Laudus payables control is bounded and keeps source-state semantics', () => {
-  assert.match(loader, /laudus_accounts_payable_service_v1/);
+  assert.match(loader, /laudus_accounts_payable_quality_v1/);
   assert.match(loader, /oldestOpenItems/);
   assert.match(loader, /not reconciled cash commitment or final accounting liability/);
   assert.match(card, /CxP más antiguas/);
@@ -165,11 +166,32 @@ test('Daniel cost-center queue respects current reconciliation terminal states',
 });
 
 test('Daniel sees stale Laudus evidence before acting on financial priorities', () => {
-  assert.match(loader, /operationalSyncAgeDays/);
+  const code = `import { classifyFinanceSourceFreshness as check } from './lib/integrations/laudus/finance-control.ts';
+    const now = new Date('2026-12-14T15:00:00Z');
+    console.log(JSON.stringify({
+      stale: check('2026-12-10T15:00:00Z', now),
+      missing: check(null, now),
+      invalid: check('not-a-date', now),
+      future: check('2026-12-15T15:00:00Z', now),
+      fresh: check('2026-12-14T12:00:00Z', now)
+    }));`;
+  const result = JSON.parse(execFileSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', code], { encoding: 'utf8' }).trim());
+  assert.equal(result.stale.status, 'stale');
+  assert.equal(result.stale.ageDays, 4);
+  assert.equal(result.missing.status, 'missing');
+  assert.equal(result.invalid.status, 'invalid');
+  assert.equal(result.future.status, 'future');
+  assert.equal(result.fresh.status, 'fresh');
   assert.match(loader, /expectedCadence: 'daily'/);
+  assert.match(loader, /classifyFinanceSourceFreshness\(latestPayablesSync, observedAt\)/);
+  assert.match(loader, /classifyFinanceSourceFreshness\(latestInvoicesSync, observedAt\)/);
+  assert.match(card, /Corte CxP/);
+  assert.match(card, /Corte facturas/);
+  assert.match(card, /Frescura por revisar/);
   assert.match(card, /Dato atrasado/);
   assert.match(card, /freshnessIsStale \? <Badge variant="destructive">Dato atrasado/);
-  assert.match(card, /freshnessText\(data\?\.freshness\?\.latestOperationalSync\)/);
+  assert.match(card, /sourceFreshnessText\(payableFreshness\)/);
+  assert.match(card, /sourceFreshnessText\(invoiceFreshness\)/);
   assert.ok(card.indexOf('Dato atrasado') < card.indexOf('Prioridades financieras de hoy'));
 });
 
@@ -217,4 +239,21 @@ test('Daniel finance runtime never queries the private integration schema direct
   assert.match(loader, /laudus_cost_centers_service_v1/);
   assert.match(loader, /laudus_fixed_assets_service_v1/);
   assert.match(loader, /laudus_suppliers_service_v1/);
+});
+
+
+test('Daniel finance exposure excludes invalid Laudus CxP from executive totals', () => {
+  assert.match(loader, /laudus_accounts_payable_quality_v1/);
+  assert.match(loader, /partitionPayablesQuality\(sourceOpenPayableRows\)/);
+  assert.match(loader, /readCompletePayables\(async/);
+  assert.match(loader, /count: 'exact'/);
+  assert.match(loader, /\.order\('id', \{ ascending: true \}\)/);
+  assert.match(loader, /payableCurrency\(row.currency_code\) === 'CLP'/);
+  assert.match(card, /sin moneda confirmada/);
+  assert.match(card, /en otras monedas, sin conversión/);
+  assert.match(loader, /excludedOpenItems/);
+  assert.match(loader, /excludedOpenAmountClp/);
+  assert.match(loader, /invalid or incomplete Laudus payables are excluded from executive exposure until reviewed/);
+  assert.match(card, /CxP verificadas en Laudus/);
+  assert.match(card, /están excluidos del total ejecutivo por calidad pendiente/);
 });

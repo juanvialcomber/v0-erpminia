@@ -26,6 +26,12 @@ export async function GET(request: NextRequest) {
   const sheet = request.nextUrl.searchParams.get('sheet');
   const row = request.nextUrl.searchParams.get('row');
   const calculate = request.nextUrl.searchParams.get('calculate') === '1';
+  const traceIds = request.nextUrl.searchParams.getAll('trace');
+  const traceId = traceIds[0];
+  if (traceIds.length && (traceIds.length !== 1 || !/^[a-zA-Z0-9-]{1,64}$/.test(traceId)
+      || sheet !== null || row !== null || request.nextUrl.searchParams.has('calculate'))) {
+    return json({ error: 'Indicador de trazabilidad inválido' }, 400);
+  }
   if ((calculate && sheet !== null) || (sheet !== null && (!sheet.trim() || sheet.length > 31))
     || (row !== null && (!sheet || !/^[1-9][0-9]{0,6}$/.test(row) || Number(row) > 1_048_576))) {
     return json({ error: 'Hoja o fila inválida' }, 400);
@@ -58,6 +64,10 @@ export async function GET(request: NextRequest) {
     }
 
     const master = await source.read();
+    if (traceId) {
+      const trace = await source.trace(master, traceId);
+      return trace ? json(trace) : json({ error: 'Indicador no encontrado en este maestro' }, 404);
+    }
     return json(calculate ? await source.calculate(master) : master);
   } catch (error) {
     console.error('Unable to read Daniel finance master', error);

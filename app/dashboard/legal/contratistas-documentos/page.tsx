@@ -54,8 +54,17 @@ export default function LegalContractorDocumentsPage() {
         </div>
       </header>
 
+      <details open className="rounded-md border">
+        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium">
+          Bandeja de documentos
+        </summary>
+        <div className="border-t">
+          <CarpetaArranquePage legalContext compliancePeriod={data?.period ?? null} />
+        </div>
+      </details>
+
       {error ? (
-        <StatePanel tone="warning" title="Cumplimiento mensual no disponible" description="Las carpetas siguen accesibles abajo, pero no se pudo calcular la cobertura del período actual." className="min-h-0"/>
+        <StatePanel tone="warning" title="Cumplimiento mensual no disponible" description="Las carpetas siguen accesibles en la bandeja, pero no se pudo calcular la cobertura del período actual." className="min-h-0"/>
       ) : (
         <section className="overflow-hidden rounded-md border">
           <div className="flex items-start justify-between gap-3 border-b bg-muted/20 px-4 py-3">
@@ -86,9 +95,9 @@ export default function LegalContractorDocumentsPage() {
               <div className="flex items-center justify-between gap-3 px-4 py-3">
                 <div>
                   <p className="text-sm font-semibold">Falta carpeta del mes</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Priorizar estos proveedores antes de revisar documentación ya cargada.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Proveedores activos sin carpeta para el período. No son documentos por revisar.</p>
                 </div>
-                <span className="text-xs text-muted-foreground">{data.summary.without_folder} pendientes</span>
+                <span className="text-xs text-muted-foreground">{data.summary.without_folder} sin carpeta</span>
               </div>
               <div className="divide-y border-t">
                 {data.without_folder.slice(0,8).map((item)=>(
@@ -106,15 +115,6 @@ export default function LegalContractorDocumentsPage() {
           ) : null}
         </section>
       )}
-
-      <details className="rounded-md border">
-        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium">
-          Ver carpetas y documentos
-        </summary>
-        <div className="border-t">
-          <CarpetaArranquePage legalContext />
-        </div>
-      </details>
     </div>
   );
 }

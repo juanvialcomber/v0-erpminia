@@ -12,7 +12,7 @@ test('L1 may review a single uploaded document before a folder is submitted', ()
 test('individual review action and document queue are present', () => {
   assert.match(list, /slotIndex=\{reviewing\.slotIndex\}/);
   assert.match(list, /Revisar documento/);
-  assert.match(list, /c\.status === 'pendiente' && c\.carpeta_documentos\.some/);
+  assert.match(list, /firstReviewDocuments\(c\)\.length > 0/);
   assert.match(page, /Documentos por revisar/);
 });
 

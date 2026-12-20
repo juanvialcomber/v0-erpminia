@@ -26,8 +26,10 @@ test('finance cockpit moves source readiness out of the primary decision surface
   const source = readFileSync(new URL('../app/dashboard/finanzas/page.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /DataSourceStatusStrip/);
   assert.doesNotMatch(source, /useDataSourceStatus/);
-  assert.match(source, /Información de respaldo/);
-  assert.ok(source.indexOf('Información de respaldo') < source.lastIndexOf('<LaudusFinanceStatusStrip />'));
+  const history = readFileSync(new URL('../components/finance/finance-history-panel.tsx', import.meta.url), 'utf8');
+  assert.ok(source.indexOf('MOTIL · Operación diaria') < source.indexOf('<FinanceHistoryPanel />'));
+  assert.match(history, /Información de respaldo/);
+  assert.match(history, /\{open&&<div[\s\S]*<LaudusFinanceStatusStrip \/>/);
 });
 
 test('source strip can surface freshness and review counts without exposing integration internals', () => {

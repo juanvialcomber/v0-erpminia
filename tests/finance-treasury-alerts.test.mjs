@@ -32,8 +32,12 @@ test('finance executive preserves treasury and aging data while the cockpit stay
   assert.match(executiveRoute,/procurement_treasury_summary_v1/);
   assert.match(executiveRoute,/procurement_accounts_payable_aging_summary_v1/);
   assert.match(executiveRoute,/treasuryAging/);
-  assert.match(payablesPage,/const money = \(value: unknown, currency = ['\"]CLP['\"]\)/);
   assert.match(payablesPage,/CxP MOTIL pendientes/);
   assert.match(financePage,/LaudusFinanceControlCard/);
   assert.doesNotMatch(financePage,/Aging por proveedor/);
+});
+
+test('payables show unverified currency without assuming CLP',()=>{
+  assert.match(payablesPage,/const money = \(value: unknown, currency\?: string \| null\) => \{\s*if \(!isInvoiceCurrency\(currency\)\) return 'Moneda sin verificar';/);
+  assert.match(payablesPage,/new Intl\.NumberFormat\('es-CL', \{ style: 'currency', currency,/);
 });

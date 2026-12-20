@@ -1,0 +1,12 @@
+import type {NativeInvoice,NativeMatch,NativeMatchException} from './motil-payment-handoff.mjs';
+export type InvoiceDecision={invoiceId:string;invoiceNumber:string;orderId:string;orderNumber:string|null;
+  decision:{key:string;label:string;owner:string;detail:string};evidence:{lines:number|null;matched:number|null;pending:number|null;openExceptions:number;approval:string|null};invoiceCurrency:string|null};
+export type TreasuryDecision={key:string;label:string;owner:string;detail:string;amounts:{approved:string;paid:string;outstanding:string}|null};
+export type InvoiceForDecision=Pick<NativeInvoice,'id'|'order_id'|'invoice_number'|'status'>&{currency?:string|null;approval_basis?:string|null;approved_for_payment_at?:string|null;approved_for_payment_by?:string|null};
+export type DossierPayable={id:string;invoice_id:string;currency:string|null;approved_exact:string;paid_exact:string;outstanding_exact:string;due_date:string|null;status:string};
+export type DossierPayment={id:string;payable_id:string;amount_exact:string;currency:string;payment_date:string;payment_reference:string|null;reconciled_at:string|null;reconciliation_reference:string|null};
+export type DossierRequest={id:string;payable_id:string;currency:string;status:string;executed_at:string|null;created_by:string;required_signatures:number;amount_exact:string;requested_payment_date:string|null};
+export type DossierSignature={request_id:string;signer_id:string;decision:string};
+export function invoiceDossierHref(id:string):string;
+export function invoiceOperationalDecision(invoice:InvoiceForDecision,match:NativeMatch|null,exceptions:NativeMatchException[],servicePilot:boolean,hasReplacement?:boolean):InvoiceDecision|null;
+export function invoiceTreasuryDecision(operational:InvoiceDecision,payable:DossierPayable|null,payments:DossierPayment[],requests:DossierRequest[],signatures:DossierSignature[],today:string):TreasuryDecision;

@@ -1,0 +1,51 @@
+'use client';
+
+import { Briefcase } from 'lucide-react';
+import useSWR from 'swr';
+import {GERENCIA_PROJECT_COVERAGE_URL,readGerenciaProjectCoverage} from '@/lib/project-control/gerencia-evidence-coverage.mjs';
+
+const number=new Intl.NumberFormat('es-CL');
+const date=new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',dateStyle:'medium'});
+const clock=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',timeStyle:'short'});
+const tone={documented:'bg-emerald-700/80 dark:bg-emerald-300/70',reference:'bg-slate-500 dark:bg-slate-400/75',
+  review:'bg-amber-600 dark:bg-amber-300/80',missing:'bg-stone-500/70 dark:bg-stone-500'};
+const read=async ([url]:readonly [string,string,string])=>{
+  const response=await fetch(url,{credentials:'include',cache:'no-store'});
+  if(response.status===403)return {status:'not_enabled' as const};
+  if(!response.ok)throw new Error('No se verificó la cobertura');
+  return {status:'ready' as const,payload:await response.json()};
+};
+
+export function GerenciaProjectEvidenceCoverage({session}:{session:readonly [string,string]|null}) {
+  const {data,error,isLoading}=useSWR(session?[GERENCIA_PROJECT_COVERAGE_URL,...session] as const:null,read,
+    {revalidateOnFocus:true,refreshInterval:120_000,shouldRetryOnError:false});
+  const snapshot=!error&&data?.status==='ready'?readGerenciaProjectCoverage(data.payload,Date.now()):null;
+  return <section aria-labelledby="gerencia-project-coverage" className="space-y-4 rounded-lg bg-muted/55 p-4 sm:p-5">
+    <header className="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h2 id="gerencia-project-coverage" className="flex items-center gap-2 font-heading text-lg font-light">
+          <Briefcase aria-hidden="true" className="size-4 text-primary"/> Proyectos · respaldo del avance
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">Cobertura de la última observación por proyecto, no porcentaje de avance de la cartera.</p>
+      </div>
+      {snapshot&&<p className="text-xs text-muted-foreground">Corte: {date.format(new Date(snapshot.cut+'T12:00:00Z'))} · {clock.format(new Date(snapshot.generatedAt))} (Chile)</p>}
+    </header>
+    {!snapshot?<p role="status" className="text-sm text-muted-foreground">
+      {isLoading?'Consultando cobertura…':!error&&data?.status==='not_enabled'?'El resumen de Proyectos no está habilitado para tu cuenta.':'No se pudo verificar la cobertura de Proyectos.'}
+    </p>:<>
+      <p className="text-sm"><strong className="text-2xl font-semibold tabular-nums">{number.format(snapshot.total)}</strong> {snapshot.total===1?'proyecto en el corte':'proyectos en el corte'}</p>
+      {snapshot.total>0&&<div aria-hidden="true" className="flex h-2.5 gap-px overflow-hidden rounded-sm bg-muted">
+        {snapshot.entries.filter(row=>row.count>0).map(row=><span key={row.key} className={tone[row.key]} style={{flexBasis:0,flexGrow:row.count}}/>)}
+      </div>}
+      <dl className="grid gap-2 sm:grid-cols-2">
+        {snapshot.entries.map(row=><div key={row.key} className="flex min-w-0 items-start justify-between gap-3 rounded-md bg-background/40 p-3">
+          <dt className="text-sm font-medium">{row.label}
+            {row.count>0&&<span className="mt-1 block text-xs font-normal text-muted-foreground">{row.action}</span>}
+          </dt>
+          <dd className="shrink-0 text-sm font-medium tabular-nums">{number.format(row.count)}</dd>
+        </div>)}
+      </dl>
+      <p className="text-xs text-muted-foreground">Un respaldo coincidente no certifica el avance. Los expedientes siguen en Ingeniería y Finanzas.</p>
+    </>}
+  </section>;
+}

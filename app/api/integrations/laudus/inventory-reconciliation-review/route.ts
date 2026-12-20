@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { materialReviewFocus } from '@/lib/bodega/material-review-workspace.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import {
   getUserModuleAccess,
@@ -32,15 +33,23 @@ export async function GET(request: NextRequest) {
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
+  const params=request.nextUrl.searchParams;
+  const reviewIds=params.getAll('reviewId'),productIdsInLink=params.getAll('productId');
+  const exclusive=reviewIds.length>0||productIdsInLink.length>0;
+  const focus=materialReviewFocus(reviewIds[0],productIdsInLink[0]);
+  if(exclusive&&(reviewIds.length!==1||productIdsInLink.length!==1||!focus))
+    return NextResponse.json({error:'El enlace de conciliación no es válido.'},{status:400,headers:{'Cache-Control':'private, no-store'}});
+
   try {
-    const { data: reviews, error } = await context.supabase
+    let reviewsQuery = context.supabase
       .from('data_reconciliation_reviews')
       .select('id,issue_key,entity_id,issue_type,status,evidence_reference,created_at,updated_at')
       .eq('organization_id', context.organizationId)
       .eq('status', 'open')
       .or('issue_key.like.laudus:inventory_mismatch:%,issue_key.like.laudus:negative_stock:%')
-      .order('updated_at', { ascending: false })
-      .limit(100);
+      .order('updated_at', { ascending: false }).order('id');
+    if(focus)reviewsQuery=reviewsQuery.eq('id',focus.reviewId).eq('entity_id',focus.productId);
+    const {data:reviews,error}=await reviewsQuery.limit(focus?1:100);
 
     if (error) throw error;
 
@@ -138,11 +147,27 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    let latestCount=null;
+    let countEvidenceUnavailable=false;
+    if(focus&&rows.length===1){
+      const {data:warehouse,error:warehouseError}=await context.supabase.from('warehouses')
+        .select('id').eq('organization_id',context.organizationId).eq('code','002').maybeSingle();
+      if(warehouseError||!warehouse)countEvidenceUnavailable=true;
+      else {
+        const {data:count,error:countError}=await context.supabase.from('bodega_motil_stock_count_queue_v1')
+          .select('amount:counted_quantity::text,unit:unit_of_measure,countedAt:counted_at,decision')
+          .eq('organization_id',context.organizationId).eq('warehouse_id',warehouse.id).eq('canonical_product_id',focus.productId)
+          .order('counted_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle();
+        if(countError)countEvidenceUnavailable=true;
+        else latestCount=count;
+      }
+    }
     const authority = await bodegaDecisionAuthority(context.userId, context.role);
     const canDecide = authority.allowed && (access.canWrite || authority.projectLead);
 
     return NextResponse.json({
       rows,
+      ...(focus?{latestCount,countEvidenceUnavailable}:{}),
       canDecide,
       summary: {
         pending: rows.length,
@@ -155,7 +180,7 @@ export async function GET(request: NextRequest) {
         reasonRequired: true,
         autoWrite: false,
       },
-    });
+    }, {headers:{'Cache-Control':'private, no-store'}});
   } catch (error) {
     console.error('[laudus/inventory-reconciliation-review][GET]', error);
     return NextResponse.json({ error: 'No fue posible cargar la cola de conciliación.' }, { status: 500 });
@@ -215,7 +240,7 @@ export async function POST(request: NextRequest) {
       'auto_write=false',
     ].join(' | ');
 
-    const { error: updateError } = await context.supabase
+    const { data: updated, error: updateError } = await context.supabase
       .from('data_reconciliation_reviews')
       .update({
         status,
@@ -226,9 +251,11 @@ export async function POST(request: NextRequest) {
       })
       .eq('organization_id', context.organizationId)
       .eq('id', reviewId)
-      .eq('status', 'open');
+      .eq('status', 'open')
+      .select('id').maybeSingle();
 
     if (updateError) throw updateError;
+    if (!updated) return NextResponse.json({ error: 'Otra persona ya resolvió esta conciliación. Actualiza la lista.' }, { status: 409 });
 
     return NextResponse.json({
       ok: true,

@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -43,6 +47,7 @@ type PortalDoc = {
   file_name: string | null;
   file_path: string | null;
   file_size_bytes: number | null;
+  can_withdraw: boolean;
   uploaded_at: string | null;
   l1_status: 'cumple' | 'no_cumple' | null;
   l1_observaciones: string | null;
@@ -94,6 +99,10 @@ function periodLabel(value?: string | null) {
   const date = new Date(`${value.slice(0, 10)}T12:00:00-03:00`);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
+}
+
+function documentObserved(doc: PortalDoc) {
+  return doc.l1_status === 'no_cumple' || doc.l2_status === 'no_cumple';
 }
 
 function statusBadge(status: string) {
@@ -208,17 +217,21 @@ function PortalDocRow({
   onUploaded,
   canUpload,
   isCorrection,
+  isDraft,
 }: {
   doc: PortalDoc;
   carpetaId: string;
-  onUploaded: () => void;
+  onUploaded: () => Promise<unknown>;
   canUpload: boolean;
   isCorrection: boolean;
+  isDraft: boolean;
 }) {
   const [uploading, setUploading] = useState(false);
-  const observed = doc.l1_status === 'no_cumple' || doc.l2_status === 'no_cumple';
+  const [withdrawing, setWithdrawing] = useState(false);
+  const observed = documentObserved(doc);
+  const approved = !observed && (doc.l1_status === 'cumple' || doc.l2_status === 'cumple');
   const canReplace = canUpload && (!isCorrection || observed);
-  const [fileName, setFileName] = useState('');
+  const canWithdraw = isDraft && canUpload && doc.can_withdraw && !!doc.file_name && !!doc.file_path;
 
   const uploadFile = async (file: File) => {
     if (!carpetaId || !canReplace) {
@@ -227,7 +240,7 @@ function PortalDocRow({
     }
 
     setUploading(true);
-    setFileName(file.name);
+
 
     try {
       const formData = new FormData();
@@ -246,11 +259,33 @@ function PortalDocRow({
       }
 
       toast.success(`Documento ${doc.slot_index} cargado`);
-      onUploaded();
+      await onUploaded();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo subir el archivo');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const withdrawFile = async () => {
+    if (!carpetaId || !canWithdraw || uploading || withdrawing) return;
+    setWithdrawing(true);
+    try {
+      const response = await fetch(`/api/portal/subcontratistas/carpeta/${carpetaId}/withdraw-doc`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slotIndex: doc.slot_index, filePath: doc.file_path }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'No se pudo retirar el archivo');
+      toast.success('Archivo retirado de la carpeta');
+      await onUploaded();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo retirar el archivo');
+      await onUploaded().catch(() => undefined);
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -278,7 +313,8 @@ function PortalDocRow({
             ) : (
               <Badge variant="outline">Pendiente</Badge>
             )}
-            {(doc.l1_status || doc.l2_status) ? statusBadge(doc.l1_status || doc.l2_status || 'pendiente') : null}
+            {observed && <Badge variant="destructive">Observado</Badge>}
+            {approved && <Badge variant="secondary">Revisado</Badge>}
           </div>
         </div>
 
@@ -291,18 +327,38 @@ function PortalDocRow({
               type="file"
               accept=".pdf,.doc,.docx,.xls,.xlsx"
               className="hidden"
-              disabled={!carpetaId || !canReplace || uploading}
+              disabled={!carpetaId || !canReplace || uploading || withdrawing}
               onChange={(event) => {
-                const file = event.target.files?.[0];
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
                 if (file) {
                   uploadFile(file);
                 }
               }}
             />
           </label>
-          {fileName ? (
-            <span className="text-xs text-muted-foreground">Archivo: {fileName}</span>
-          ) : null}
+          {canWithdraw && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="ghost" size="sm" disabled={uploading || withdrawing}
+                  aria-label={`Retirar archivo: ${doc.documento_nombre}`}>
+                  {withdrawing ? 'Retirando…' : 'Retirar archivo'}
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Retirar este archivo?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Se retirará «{doc.file_name}» de esta carpeta. El casillero quedará vacío y podrás cargar otro archivo.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void withdrawFile()}>Retirar archivo</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
         </div>
       </div>
     </div>
@@ -314,10 +370,24 @@ function PortalContent({
   onRefresh,
 }: {
   session: PortalSession;
-  onRefresh: () => void;
+  onRefresh: () => Promise<unknown>;
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const [receipt, setReceipt] = useState<{ folderId: string; submittedAt: string } | null>(null);
   const [search, setSearch] = useState('');
+  const folder = session.carpeta;
+  const receiptPendingRefresh = folder && receipt?.folderId === folder.id && receipt.submittedAt !== folder.submitted_at;
+  const status = receiptPendingRefresh ? 'en_revision_l1' : folder?.status;
+  const submittedAt = receiptPendingRefresh ? receipt.submittedAt : folder?.submitted_at;
+  const observedCount = session.docs.filter(documentObserved).length;
+  const isCorrection = status === 'rechazado';
+  const canUpload = session.can_upload && (status === 'pendiente' || isCorrection);
+  const canSubmit = canUpload && session.uploaded_count > 0 && (!isCorrection || observedCount === 0);
+  const sortedDocs = [...session.docs].sort((a, b) =>
+    Number(documentObserved(b)) - Number(documentObserved(a)) ||
+    Number(Boolean(a.file_name)) - Number(Boolean(b.file_name)) ||
+    a.slot_index - b.slot_index
+  );
 
   const eeccFiltered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -332,12 +402,12 @@ function PortalContent({
   }, [search, session.eecc_list]);
 
   const submitCarpeta = async () => {
-    if (!session.carpeta?.id) return;
+    if (!folder?.id || !canSubmit || submitting) return;
     setSubmitting(true);
 
     try {
       const response = await fetch(
-        `/api/portal/subcontratistas/carpeta/${session.carpeta.id}/submit`,
+        `/api/portal/subcontratistas/carpeta/${folder.id}/submit`,
         {
           method: 'POST',
           credentials: 'include',
@@ -349,8 +419,11 @@ function PortalContent({
         throw new Error(payload.error || 'No se pudo enviar la carpeta');
       }
 
+      if (typeof payload.submitted_at === 'string') {
+        setReceipt({ folderId: folder.id, submittedAt: payload.submitted_at });
+      }
       toast.success('Carpeta enviada a revisión');
-      onRefresh();
+      await onRefresh().catch(() => undefined);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo enviar la carpeta');
     } finally {
@@ -383,14 +456,31 @@ function PortalContent({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="font-medium tabular-nums">{session.uploaded_count} / {session.total_documents} documentos</span>
-            {statusBadge(session.carpeta?.status || 'pendiente')}
+            {status && statusBadge(status)}
           </div>
-          <Button size="sm" disabled={!session.carpeta || !['pendiente', 'rechazado'].includes(session.carpeta.status) || submitting} onClick={submitCarpeta}>
-            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-            {session.carpeta?.status === 'rechazado' ? 'Reenviar correcciones' : 'Enviar a revisión'}
-          </Button>
+          {canUpload && (
+            <Button size="sm" disabled={!canSubmit || submitting} onClick={submitCarpeta}>
+              {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isCorrection ? 'Reenviar correcciones' : 'Enviar a revisión'}
+            </Button>
+          )}
         </div>
         <Progress value={session.total_documents > 0 ? session.uploaded_count / session.total_documents * 100 : 0} className="h-1" />
+        <div role="status" className="space-y-1 text-sm text-muted-foreground">
+          {submittedAt && (
+            <p>Último envío a revisión: <time dateTime={submittedAt}>{new Date(submittedAt).toLocaleString('es-CL', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+              timeZone: 'America/Santiago',
+            })}</time></p>
+          )}
+          {status === 'pendiente' && session.uploaded_count === 0 && (
+            <p>Carga al menos un archivo para enviar la carpeta a revisión.</p>
+          )}
+          {isCorrection && observedCount > 0 && (
+            <p>Documentos por corregir: {observedCount}. Reemplázalos antes de reenviar.</p>
+          )}
+        </div>
         {session.warning ? <p role="alert" className="text-sm text-destructive">{session.warning}</p> : null}
       </header>
 
@@ -406,15 +496,10 @@ function PortalContent({
             <CardHeader>
               <CardTitle className="text-base">Documentos requeridos</CardTitle>
               <CardDescription>
-                Primero los pendientes. PDF, Word o Excel, hasta 50 MB por archivo.
+                Los documentos observados aparecen primero. Puedes cargar PDF, Word o Excel.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {!session.carpeta ? (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-                  No se pudo crear la carpeta todavía. Revisa que la EECC tenga correo de contacto.
-                </div>
-              ) : null}
               <div className="flex items-center justify-between gap-4">
                 <div className="text-sm text-muted-foreground">
                   {session.uploaded_count} de {session.total_documents} documentos cargados
@@ -425,14 +510,15 @@ function PortalContent({
               </div>
 
               <div className="space-y-2">
-                {[...session.docs].sort((a, b) => Number(Boolean(a.file_name)) - Number(Boolean(b.file_name)) || a.slot_index - b.slot_index).map((doc) => (
+                {sortedDocs.map((doc) => (
                   <PortalDocRow
                     key={doc.id}
                     doc={doc}
                     carpetaId={session.carpeta?.id || ''}
                     onUploaded={onRefresh}
-                    canUpload={session.can_upload && !!session.carpeta && !['aprobado', 'en_revision_l1', 'en_revision_l2'].includes(session.carpeta.status)}
-                    isCorrection={session.carpeta?.status === 'rechazado'}
+                    canUpload={canUpload && !submitting}
+                    isCorrection={isCorrection}
+                    isDraft={status === 'pendiente' && !submittedAt}
                   />
                 ))}
               </div>

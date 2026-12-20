@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { PersonReadiness } from '@/components/operations/person-readiness';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
@@ -35,15 +36,18 @@ export default function PersonLaborRecordPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active=true;
+    setLoading(true); setError(null); setData(null);
     fetch(`/api/rrhh/people?person_id=${encodeURIComponent(params.id)}`, { credentials: 'include' })
       .then(async (response) => {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload?.error || 'No se pudo cargar la ficha laboral');
         return payload;
       })
-      .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : 'No se pudo cargar la ficha laboral'))
-      .finally(() => setLoading(false));
+      .then(payload=>{if(active)setData(payload)})
+      .catch((err) => {if(active)setError(err instanceof Error ? err.message : 'No se pudo cargar la ficha laboral')})
+      .finally(() => {if(active)setLoading(false)});
+    return ()=>{active=false};
   }, [params.id]);
 
   const latestEvaluation = useMemo(() => data?.evaluations?.find((evaluation) => evaluation.status === 'finalized') || null, [data]);
@@ -102,6 +106,7 @@ export default function PersonLaborRecordPage() {
 
       <section className="border-b pb-5">
         <h2 className="text-base font-semibold">Competencias, credenciales y EPP</h2>
+        <div className="mt-3"><PersonReadiness credentials={data.credentials} competencies={data.competencies} epp={data.epp} role={person.role_title}/></div>
         <div className="mt-3 grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3">
           {[
             ['Competencias', data.competencies.length],

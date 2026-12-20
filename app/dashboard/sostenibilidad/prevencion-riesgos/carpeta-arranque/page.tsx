@@ -7,15 +7,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Download, Plus, FileText, CheckCircle2, AlertCircle, Clock, CircleDot } from 'lucide-react';
 import CarpetaArranqueForm from '@/components/prevention/carpeta-arranque-form';
+import { summarizeEeccReview } from '@/lib/eecc-review-queue.mjs';
 import CarpetaArranqueList from '@/components/prevention/carpeta-arranque-list';
-
-interface Stats {
-  total: number;
-  pendientes: number;
-  en_revision: number;
-  aprobadas: number;
-  rechazadas: number;
-}
 
 function formatPeriodLabel(dateValue?: string | null) {
   if (!dateValue) return null;
@@ -24,26 +17,27 @@ function formatPeriodLabel(dateValue?: string | null) {
   return date.toLocaleDateString('es-CL', { month: 'short', year: 'numeric' });
 }
 
-export default function CarpetaArranquePage({ legalContext = false }: { legalContext?: boolean } = {}) {
+export default function CarpetaArranquePage({ legalContext = false, compliancePeriod = null }: { legalContext?: boolean; compliancePeriod?: string | null } = {}) {
   const [showNewForm, setShowNewForm] = useState(false);
   const [activeTab, setActiveTab] = useState('bandeja');
-  const [stats, setStats] = useState<Stats>({ total: 0, pendientes: 0, en_revision: 0, aprobadas: 0, rechazadas: 0 });
   const [listKey, setListKey] = useState(0);
-  const [carpetas, setCarpetas] = useState<any[]>([]);
+  const [carpetas, setCarpetas] = useState<any[] | null>(null);
+  const [statsUnavailable, setStatsUnavailable] = useState(false);
+  const stats = carpetas ? summarizeEeccReview(carpetas, compliancePeriod) : null;
+  const waitingForFiles = legalContext && !compliancePeriod ? undefined : stats?.awaitingFiles;
 
   const fetchStats = useCallback(async () => {
-    const res = await fetch('/api/carpeta-arranque', { credentials: 'include' });
-    if (!res.ok) return;
-    const data = await res.json().catch(() => null);
-    const carpetas: Array<{ status: string }> = data.carpetas || [];
-    setCarpetas(data.carpetas || []);
-    setStats({
-      total: carpetas.length,
-      pendientes: carpetas.filter((c) => c.status === 'pendiente').length,
-      en_revision: carpetas.filter((c) => ['en_revision_l1', 'en_revision_l2'].includes(c.status)).length,
-      aprobadas: carpetas.filter((c) => c.status === 'aprobado').length,
-      rechazadas: carpetas.filter((c) => c.status === 'rechazado').length,
-    });
+    try {
+      const res = await fetch('/api/carpeta-arranque', { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) throw new Error('No se pudieron cargar las carpetas');
+      const data = await res.json();
+      if (!Array.isArray(data.carpetas)) throw new Error('Respuesta de carpetas no válida');
+      setCarpetas(data.carpetas);
+      setStatsUnavailable(false);
+    } catch {
+      setCarpetas(null);
+      setStatsUnavailable(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -59,12 +53,12 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
   const handleExportCsv = () => {
     const rows: Array<Array<string | number>> = [
       ['Empresa', 'RUT', 'Estado', 'Período carpeta', 'Documento', 'Slot', 'Archivo', 'Período documento', 'Estado revisión L1', 'Estado revisión L2', 'Cargado'],
-      ...carpetas.flatMap((carpeta: any) =>
+      ...(carpetas ?? []).flatMap((carpeta: any) =>
         (carpeta.carpeta_documentos || []).map((doc: any) => [
           carpeta.empresa_nombre || '',
           carpeta.empresa_rut || '',
           carpeta.status || '',
-          formatPeriodLabel(carpeta.submitted_at || carpeta.created_at) || '',
+          carpeta.compliance_period || '',
           doc.documento_nombre || '',
           doc.slot_index || '',
           doc.file_name || '',
@@ -110,24 +104,25 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
         </div>
       </div>
 
+      {statsUnavailable && <p role="alert" className="text-sm text-muted-foreground">No se pudieron actualizar los conteos de carpetas.</p>}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Carpetas registradas</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.total}</div>
+            <div className="text-2xl font-bold">{stats?.total ?? '—'}</div>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
               <Clock className="h-4 w-4 text-orange-500" />
-              Pendientes
+              {legalContext ? 'Sin archivos este mes' : 'Carpetas sin archivos'}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-orange-500">{stats.pendientes}</div>
+            <div className="text-2xl font-bold text-orange-500">{waitingForFiles ?? '—'}</div>
           </CardContent>
         </Card>
         <Card>
@@ -138,7 +133,7 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-blue-500">{stats.en_revision}</div>
+            <div className="text-2xl font-bold text-blue-500">{stats?.secondReview ?? '—'}</div>
           </CardContent>
         </Card>
         <Card>
@@ -149,7 +144,7 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-green-500">{stats.aprobadas}</div>
+            <div className="text-2xl font-bold text-green-500">{stats?.approved ?? '—'}</div>
           </CardContent>
         </Card>
         <Card>
@@ -160,20 +155,20 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-red-500">{stats.rechazadas}</div>
+            <div className="text-2xl font-bold text-red-500">{stats?.rejected ?? '—'}</div>
           </CardContent>
         </Card>
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="bandeja">Documentos por revisar ({carpetas.reduce((count, c) => count + ((c.status === 'en_revision_l1' || c.status === 'pendiente') ? (c.carpeta_documentos || []).filter((d: { file_name?: string | null; l1_status?: string | null }) => d.file_name && !d.l1_status).length : 0), 0)})</TabsTrigger>
+        <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4">
+          <TabsTrigger value="bandeja">Documentos por revisar{stats !== null ? ` (${stats.firstReview})` : ''}</TabsTrigger>
           <TabsTrigger value="mis-carpetas">Todas</TabsTrigger>
             <TabsTrigger value="en-revision" className="gap-2">
              En revisión
-            {carpetas.filter(c => c.status === 'en_revision_l2').length > 0 && (
+            {stats && stats.secondReview > 0 && (
               <span className="rounded-full bg-blue-500 px-1.5 py-0.5 text-xs font-bold leading-none text-white">
-                {carpetas.filter(c => c.status === 'en_revision_l2').length}
+                {stats.secondReview}
               </span>
             )}
           </TabsTrigger>
@@ -182,14 +177,14 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
 
         <TabsContent value="bandeja" className="space-y-4">
           <div><h2 className="text-lg font-semibold">Bandeja de primera revisión</h2><p className="text-sm text-muted-foreground">Elías revisa documentos, registra observaciones y decide si corresponde solicitar otra firma.</p></div>
-          <CarpetaArranqueList key={`l1-${listKey}`} status="en_revision_l1" />
+          <CarpetaArranqueList key={`l1-${listKey}`} status="en_revision_l1" onReviewSaved={fetchStats} />
         </TabsContent>
 
         <TabsContent value="mis-carpetas" className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold">Carpetas de Arranque</h2>
             <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={handleExportCsv} className="gap-2">
+              <Button variant="outline" onClick={handleExportCsv} disabled={!carpetas} className="gap-2">
                 <Download className="h-4 w-4" />
                 Exportar CSV
               </Button>
@@ -212,7 +207,7 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
               </CardContent>
             </Card>
           )}
-          <CarpetaArranqueList key={listKey} status="todas" />
+          <CarpetaArranqueList key={listKey} status="todas" onReviewSaved={fetchStats} />
         </TabsContent>
 
         <TabsContent value="en-revision" className="space-y-4">
@@ -222,7 +217,7 @@ export default function CarpetaArranquePage({ legalContext = false }: { legalCon
               Carpetas derivadas a una segunda firma, cuando Legal lo solicita.
             </p>
           </div>
-          <CarpetaArranqueList key={`rev-${listKey}`} status="en_revision_l2" />
+          <CarpetaArranqueList key={`rev-${listKey}`} status="en_revision_l2" onReviewSaved={fetchStats} />
         </TabsContent>
 
         <TabsContent value="documentos-std" className="space-y-4">
