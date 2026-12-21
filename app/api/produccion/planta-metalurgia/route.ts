@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { buildPlantFlowCoverage, matchingPlantPlan } from '@/lib/production/plant-flow-coverage.mjs';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
 function weightedAverage<T>(rows: T[], value: (row: T) => unknown, weight: (row: T) => unknown) {
@@ -14,12 +15,6 @@ function weightedAverage<T>(rows: T[], value: (row: T) => unknown, weight: (row:
   if (!totalWeight) return null;
   return valid.reduce((sum, row) => sum + Number(value(row)) * Number(weight(row) || 0), 0) / totalWeight;
 }
-
-const COMPARABLE_MOVEMENT_STATES = new Set([
-  'within_source_window',
-  'manual_evidence',
-  'historical_and_manual_evidence',
-]);
 
 export async function GET(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.PROD_OPERACIONES);
@@ -45,7 +40,7 @@ export async function GET(request: NextRequest) {
   const [rowsResult, recentResult, historicalResult, fineDailyResult, flowResult, flowQualityResult, planResult] = await Promise.all([
     context.supabase
       .from('production_metallurgy_deterministic_v2')
-      .select('plant_shift_id,operation_date,shift_code,treated_metric_tons,mineral_moisture_pct,head_grade,concentrate_grade,tailings_grade,recovery_reported,recovery_by_grades_pct,fine_metal_reported,concentrate_wet_metric_tons,concentrate_moisture_pct,metallurgy_state,source_file,source_row')
+      .select('plant_shift_id,operation_date,shift_code,plant_validation_status,treated_metric_tons,mineral_moisture_pct,head_grade,concentrate_grade,tailings_grade,recovery_reported,recovery_by_grades_pct,fine_metal_reported,concentrate_wet_metric_tons,concentrate_moisture_pct,metallurgy_state,source_file,source_row',{count:'exact'})
       .eq('organization_id', context.organizationId)
       .gte('operation_date', periodStart)
       .lte('operation_date', through)
@@ -71,7 +66,7 @@ export async function GET(request: NextRequest) {
       .order('operation_date'),
     context.supabase
       .from('production_flow_daily_fidelity_v2')
-      .select('operation_date,movement_source_cutoff,movement_source_state,movement_rows,manual_movement_rows,transported_t,treated_wet_t,recovered_fine_cu_t,shipment_rows,valid_shipment_rows,review_shipment_rows,dispatched_concentrate_t,flow_source_state')
+      .select('operation_date,movement_source_cutoff,movement_source_state,movement_rows,manual_movement_rows,transported_t,treated_wet_t,recovered_fine_cu_t,shipment_rows,valid_shipment_rows,review_shipment_rows,dispatched_concentrate_t,flow_source_state',{count:'exact'})
       .eq('organization_id', context.organizationId)
       .gte('operation_date', periodStart)
       .lte('operation_date', through)
@@ -95,17 +90,16 @@ export async function GET(request: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const rows = rowsResult.data || [];
+  if (rowsResult.count !== rows.length || flowResult.count !== flowResult.data?.length) {
+    return NextResponse.json({ error: 'Cobertura incompleta de turnos o transporte; no se calculó un balance parcial como si fuera completo.' }, { status: 503 });
+  }
   const fineDaily = fineDailyResult.data || [];
   const flowRows = flowResult.data || [];
-  const treatedTons = rows.reduce((sum, row) => sum + Number(row.treated_metric_tons || 0), 0);
-  const comparableFlowRows = flowRows.filter((row) => COMPARABLE_MOVEMENT_STATES.has(row.movement_source_state));
-  const transportedTons = comparableFlowRows.reduce((sum, row) => sum + Number(row.transported_t || 0), 0);
-  const comparableTreatedTons = comparableFlowRows.reduce((sum, row) => sum + Number(row.treated_wet_t || 0), 0);
-  const movements = comparableFlowRows.reduce((sum, row) => sum + Number(row.movement_rows || 0), 0);
-  const manualMovementDays = flowRows.filter((row) => Number(row.manual_movement_rows || 0) > 0).length;
-  const transportTreatmentDeltaTons = transportedTons - comparableTreatedTons;
-  const movementSourceCutoff = flowRows.find((row) => row.movement_source_cutoff)?.movement_source_cutoff || null;
-  const movementCoverageState = movementSourceCutoff && movementSourceCutoff < through ? 'partial_source_window' : 'complete_source_window';
+  const coverage = buildPlantFlowCoverage(rows, flowRows, periodStart, through);
+  const plantDays = coverage.daily.filter(day => day.hasPlant);
+  const treatedTons = plantDays.length && plantDays.every(day => day.treated !== null)
+    ? plantDays.reduce((sum, day) => sum + (day.treated ?? 0), 0) : null;
+  const comparisonByDate = new Map(coverage.daily.map(day => [day.date, day]));
   const assayed = rows.filter((row) => row.metallurgy_state === 'assayed').length;
   const partial = rows.filter((row) => row.metallurgy_state === 'partial').length;
   const noAssay = rows.filter((row) => row.metallurgy_state === 'no_assay').length;
@@ -121,17 +115,17 @@ export async function GET(request: NextRequest) {
   const daily = Array.from(byDate.entries()).map(([operationDate, dayRows]) => {
     const fine = fineByDate.get(operationDate);
     const flow = flowByDate.get(operationDate);
-    const transported = flow?.transported_t == null ? null : Number(flow.transported_t);
-    const treated = dayRows.reduce((sum, row) => sum + Number(row.treated_metric_tons || 0), 0);
+    const pair = comparisonByDate.get(operationDate);
     return {
       operationDate,
       shifts: dayRows.length,
       movements: flow?.movement_rows == null ? null : Number(flow.movement_rows),
       movementSourceState: flow?.movement_source_state || 'unknown',
       movementSourceCutoff: flow?.movement_source_cutoff || null,
-      transportedTons: transported,
-      treatedTons: treated,
-      transportTreatmentDeltaTons: transported == null ? null : transported - treated,
+      transportedTons: pair?.transported ?? null,
+      treatedTons: pair?.treated ?? null,
+      transportTreatmentDeltaTons: pair?.delta ?? null,
+      comparisonStatus: pair?.status ?? 'transport_missing',
       flowState: flow?.flow_source_state || 'unknown',
       headGradePct: fine?.avg_head_grade_pct == null ? weightedAverage(dayRows, (row) => row.head_grade, (row) => row.treated_metric_tons) : Number(fine.avg_head_grade_pct),
       concentrateGradePct: weightedAverage(dayRows, (row) => row.concentrate_grade, (row) => row.treated_metric_tons),
@@ -161,24 +155,29 @@ export async function GET(request: NextRequest) {
   const reviewShipmentRows = flowRows.reduce((sum, row) => sum + Number(row.review_shipment_rows || 0), 0);
   const plan = planResult.data || null;
   const plannedContainedCuTons = plan?.planned_contained_cu_metric_tons == null ? null : Number(plan.planned_contained_cu_metric_tons);
-  const containedCuPlanProgressPct = plannedContainedCuTons && plannedContainedCuTons > 0 ? (containedFeedCuTons / plannedContainedCuTons) * 100 : null;
+  const planMatchesPeriod = matchingPlantPlan(plan, periodStart, through);
+  const containedCuPlanProgressPct = planMatchesPeriod && deterministicShifts > 0 && plannedContainedCuTons && plannedContainedCuTons > 0 ? (containedFeedCuTons / plannedContainedCuTons) * 100 : null;
 
   return NextResponse.json({
     period: {
       periodStart,
       dataThrough: through,
       shifts: rows.length,
-      movements,
-      manualMovementDays,
-      movementSourceCutoff,
-      movementCoverageState,
-      transportedTons,
-      comparableTreatedTons,
+      movements: coverage.movements,
+      manualMovementDays: coverage.manualDays,
+      movementSourceCutoff: coverage.cutoff,
+      movementCoverageState: coverage.state,
+      comparisonDays: coverage.matchedDays,
+      plantDays: coverage.plantDays,
+      daysWithDifference: coverage.daysWithDifference,
+      transportOnlyDays: coverage.transportOnlyDays,
+      transportedTons: coverage.transported,
+      comparableTreatedTons: coverage.treated,
       treatedTons,
-      transportTreatmentDeltaTons,
-      flowReconciliationState: movementCoverageState === 'partial_source_window'
-        ? 'source_cutoff'
-        : Math.abs(transportTreatmentDeltaTons) < 0.001 ? 'period_balanced' : 'inventory_or_timing_required',
+      transportTreatmentDeltaTons: coverage.delta,
+      flowReconciliationState: coverage.state === 'no_overlap' ? 'not_comparable'
+        : coverage.daysWithDifference ? 'inventory_or_timing_required'
+        : 'source_values_match',
       dryTons,
       mineralMoisturePct: weightedAverage(rows, (row) => row.mineral_moisture_pct, (row) => row.treated_metric_tons),
       headGradePct: dryTons > 0 ? fineDaily.reduce((sum, row) => sum + Number(row.avg_head_grade_pct || 0) * Number(row.mineral_dry_metric_tons || 0), 0) / dryTons : null,
@@ -208,6 +207,7 @@ export async function GET(request: NextRequest) {
       total_mineral_to_plant_tons: plan.total_mineral_to_plant_tons,
       target_cu_grade_pct: plan.target_cu_grade_pct,
       plannedContainedCuTons,
+      matchesReportingPeriod: planMatchesPeriod,
       containedCuPlanState: plan.contained_cu_plan_state,
       plannedFineSemantic: plan.planned_fine_semantic,
       sourceReference: plan.source_reference,
