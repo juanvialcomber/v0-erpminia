@@ -23,7 +23,7 @@ test('workbook grants are organization scoped, active-user-only, read-only, and 
       insert into public.cargos values ('${cargo}','Gerente de Finanzas');
       insert into public.role_matrix values ('${cargo}','fin_finanzas','ED');
       insert into public.profiles values ('${finance}','${org}','${cargo}','active'),('${reader}','${org}',null,'active'),('${denied}','${org}',null,'active'),('${inactive}','${org}',null,'inactive');`);
-    await db.exec(await readFile('supabase/migrations/20261221110042_budget_workbook_read_access.sql','utf8'));
+    await db.exec(await readFile('supabase/migrations/20261221110315_budget_workbook_read_access.sql','utf8'));
     await db.exec(`insert into public.budget_workbook_read_grants(organization_id,profile_id) values ('${org}','${reader}'),('${org}','${inactive}')`);
     async function allowed(o,p) { return (await db.query('select public.budget_workbook_read_access_v1($1,$2) as allowed',[o,p])).rows[0].allowed; }
     assert.equal(await allowed(org,finance),true);
