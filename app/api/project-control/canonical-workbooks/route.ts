@@ -15,20 +15,24 @@ const marker = { kind: 'budget_workbook', fiscal_year: 2027 };
 const uuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
 async function access(request: NextRequest, write: boolean) {
-  const guard = await requireModuleAccess(request, MODULE_KEYS.FIN_FINANZAS, write);
-  if (!guard.authorized) return { response: guard.response };
   const context = await getOrganizationContext(request);
   if (!context.ok) return { response: context.response };
-  if (guard.user.id !== context.userId || guard.organizationId !== context.organizationId) return { response: fail('Identidad o empresa no válida.', 403) };
-  const result = await context.supabase.rpc('project_control_budget_workspace_v1', { p_org: context.organizationId, p_actor: context.userId, p_year: 2027, p_version: null });
-  if (result.error || !result.data) return { response: fail('Sin acceso al espacio presupuestario.', 403) };
-  if (write && !result.data.can_edit) return { response: fail('Solo lectura.', 403) };
-  return { context, canEdit: Boolean(result.data.can_edit) };
+  const read = await context.supabase.rpc('budget_workbook_read_access_v1', { p_org: context.organizationId, p_actor: context.userId });
+  if (read.error || read.data !== true) return { response: fail('Sin acceso al documento presupuestario.', 403) };
+  const guard = await requireModuleAccess(request, MODULE_KEYS.FIN_FINANZAS, write);
+  let canEdit = false;
+  if (guard.authorized && guard.user.id === context.userId && guard.organizationId === context.organizationId) {
+    const result = await context.supabase.rpc('project_control_budget_workspace_v1', { p_org: context.organizationId, p_actor: context.userId, p_year: 2027, p_version: null });
+    canEdit = !result.error && result.data?.can_edit === true;
+  }
+  if (write && !canEdit) return { response: fail('Solo lectura.', 403) };
+  return { context, canEdit };
 }
 
 export async function GET(request: NextRequest) {
   const a = await access(request, false);
   if (!a.context) return a.response;
+  if (request.nextUrl.searchParams.get('access') === '1') return NextResponse.json({ allowed: true }, { headers });
   const id = request.nextUrl.searchParams.get('id');
   let q = a.context.supabase.from('document_intake_items').select('id,original_name,sha256,file_size_bytes,storage_path,created_at')
     .eq('organization_id', a.context.organizationId).eq('area', 'finanzas').eq('storage_bucket', bucket).eq('status', 'classified').contains('metadata', marker);

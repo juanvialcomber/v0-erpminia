@@ -253,7 +253,7 @@ function financeManagerAllowed(path: string, method: string): boolean {
   if (path === '/api/finance/invoice-reconciliation' || path === '/api/finance/purchase-trace' || path === '/api/finance/purchase-order-evidence' || path === '/api/project-control/portfolio' || path === '/api/project-control/progress-evidence') return readOnly;
   if (path === '/api/project-control/monthly-close') return readOnly || method === 'POST';
   if (path === '/api/project-control/reconciliation') return readOnly || method === 'POST';
-  if (path === '/api/project-control/budgets') return readOnly || method === 'POST';
+  if (path === '/api/project-control/budgets' || path === '/api/project-control/canonical-workbooks') return readOnly || method === 'POST';
   if (path.startsWith('/api/procurement/')) return readOnly;
   if (path === '/api/pipeline/operational') return readOnly;
 
