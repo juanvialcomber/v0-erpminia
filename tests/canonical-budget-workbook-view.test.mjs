@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
+process.env.NODE_ENV = 'test';
 const require = createRequire(import.meta.url);
 const { JSDOM } = createRequire(require.resolve('jest-environment-jsdom'))('jsdom');
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://example.com' });
