@@ -27,6 +27,7 @@ const inspeccionSchema = z.object({
   tipo: z.enum(['internas', 'externas']),
   numero_inspeccion: z.string().trim().min(3, 'Ingresa al menos 3 caracteres'),
   fecha_planificada: z.string().min(1, 'Selecciona una fecha'),
+  fecha_realizada: z.string().optional(),
   faena: z.string().trim().min(2, 'Ingresa el lugar o área de la inspección'),
   inspector: z.string().trim().min(2, 'Ingresa el nombre del inspector'),
   hallazgos_count: z.coerce.number().int('Debe ser un número entero').min(0, 'No puede ser negativo'),
@@ -165,6 +166,12 @@ export function InspeccionModal({ open, onOpenChange, inspeccion, onSuccess }: I
               <Input type="date" {...register('fecha_planificada')} className={errors.fecha_planificada ? 'border-destructive' : ''} />
               {errors.fecha_planificada ? <p className="mt-1 text-xs text-destructive">{errors.fecha_planificada.message}</p> : null}
             </div>
+            <div>
+              <label htmlFor="fecha-realizada-2" className="mb-1 block text-sm font-medium">Fecha realizada</label>
+              <Input id="fecha-realizada-2" type="date" {...register('fecha_realizada')} />
+              <p className="mt-1 text-xs text-muted-foreground">Obligatoria para registrar una inspección realizada o cerrada.</p>
+            </div>
+
             <div>
               <label className="mb-1 block text-sm font-medium">Lugar o área</label>
               <Input

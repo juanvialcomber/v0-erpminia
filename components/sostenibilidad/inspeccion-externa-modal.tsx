@@ -28,6 +28,7 @@ import { AlertCircle, Loader2 } from 'lucide-react';
 const inspeccionExternaSchema = z.object({
   numero_inspeccion: z.string().min(3, 'Mínimo 3 caracteres'),
   fecha_planificada: z.string().min(1, 'Selecciona una fecha'),
+  fecha_realizada: z.string().optional(),
   faena: z.string().min(1, 'Selecciona una faena'),
   inspector: z.string().min(1, 'Nombre del inspector'),
   empresa_externa: z.string().min(1, 'Nombre de la empresa'),
@@ -200,6 +201,12 @@ export function InspeccionExternaModal({
                   {errors.fecha_planificada.message}
                 </p>
               )}
+            </div>
+
+            <div>
+              <label htmlFor="fecha-realizada-3" className="mb-1 block text-sm font-medium">Fecha realizada</label>
+              <Input id="fecha-realizada-3" type="date" {...register('fecha_realizada')} />
+              <p className="mt-1 text-xs text-muted-foreground">Obligatoria para registrar una inspección realizada o cerrada.</p>
             </div>
 
             {/* Faena */}
