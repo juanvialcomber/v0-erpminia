@@ -28,13 +28,7 @@ function buildTemplateCsv() {
     'EMPRESA_EXTERNA',
     'CONTACTO_EXTERNO',
   ];
-  const rows = [
-    ['externas', 'IE-2026-0001', '2026-07-05', '', 'Patagua', 'Jorge Perez', '2', 'planificada', 'Contratista ABC', 'contacto@abc.cl'],
-    ['externas', 'IE-2026-0002', '2026-07-12', '2026-07-13', 'Patagua', 'Maria Gomez', '0', 'realizada', 'Servicios XYZ', 'maria@xyz.cl'],
-  ];
-  return [headers, ...rows]
-    .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';'))
-    .join('\n');
+  return headers.join(';');
 }
 
 export default function InspeccionesExternasImportPage() {
@@ -131,7 +125,7 @@ export default function InspeccionesExternasImportPage() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={downloadTemplate}>
             <Download className="mr-2 h-4 w-4" />
-            Plantilla Excel
+            Plantilla CSV sin datos
           </Button>
           <Button asChild>
             <Link href="/dashboard/sostenibilidad/prevencion-riesgos/inspecciones-externas">

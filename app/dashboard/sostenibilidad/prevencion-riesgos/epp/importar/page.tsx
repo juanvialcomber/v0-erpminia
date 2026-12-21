@@ -23,13 +23,7 @@ export default function EPPImportPage() {
 
   const downloadTemplate = () => {
     const headers = ['CARGO_PUESTO', 'ELEMENTO_EPP', 'CANTIDAD_ELEMENTO', 'MARCA_MODELO', 'FICHA_TECNICA_URL', 'FRECUENCIA_REEMPLAZO', 'ACTIVO'];
-    const rows = [
-      ['Operador Mina', 'Casco con barbiquejo', '1', '3M', '', 'semestral', 'true'],
-      ['Operador Mina', 'Lentes de seguridad', '1', 'Uvex', '', 'anual', 'true'],
-    ];
-    const csv = [headers, ...rows]
-      .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';'))
-      .join('\n');
+    const csv = headers.join(';');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -116,7 +110,7 @@ export default function EPPImportPage() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={downloadTemplate}>
             <Download className="mr-2 h-4 w-4" />
-            Plantilla Excel
+            Plantilla CSV sin datos
           </Button>
           <Button asChild>
             <Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp">
