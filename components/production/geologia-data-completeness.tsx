@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Database, FileSearch, MapPinned } from 'lu
 import { StatePanel } from '@/components/ui/state-panel';
 
 type CompletenessData = {
+  sectorEvidence?: { complete: boolean; rows: Array<{ key: string; mine: string; sector: string; holes: number; withCoordinates: number; withTopographyReference: number; withSource: number; withVerifiedObservationDate: number; latestObservation: string | null }> } | null;
   summary: {
     totalCanonicalRows: number;
     normalizedIdentityLowerBound: number;
@@ -106,6 +107,34 @@ export function GeologiaDataCompleteness(){
       <CoverageRow label="Profundidad ejecutada" available={s.withDrilledDepth} total={total} detail="Metraje final disponible" />
       <CoverageRow label="Profundidad planificada" available={s.withPlannedDepth} total={total} detail="Dato de planificación fuente" />
       <CoverageRow label="Propósito geológico formal" available={s.withGeologicalPurpose} total={total} detail="No se infiere desde observaciones operacionales" />
+    </section>
+
+    <section aria-label="Evidencia por sector" className="overflow-hidden rounded-lg border bg-card">
+      <div className="border-b p-4">
+        <h2 className="font-medium">Perforación y topografía por sector</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Catálogo histórico, no sólo el mes actual. El corte es la última fecha registrada con fuente identificada. Una referencia topográfica no equivale a coordenadas verificadas.</p>
+        {data.sectorEvidence && !data.sectorEvidence.complete ? <p className="mt-2 text-sm font-medium">Lectura parcial: los conteos muestran sólo los registros cargados.</p> : null}
+      </div>
+      {!data.sectorEvidence ? <p className="p-4 text-sm text-muted-foreground">No se pudo verificar la cobertura por sector.</p> :
+        data.sectorEvidence.rows.length === 0 ? <p className="p-4 text-sm text-muted-foreground">Sin sondajes en la evidencia consultada.</p> :
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-muted/30 text-xs text-muted-foreground"><tr>
+              <th scope="col" className="p-3">Mina y sector</th>
+              <th scope="col" className="p-3">Sondajes</th>
+              <th scope="col" className="p-3">Coordenadas con sistema</th>
+              <th scope="col" className="p-3">Referencia topográfica</th>
+              <th scope="col" className="p-3">Fecha y fuente</th>
+            </tr></thead>
+            <tbody className="divide-y">{data.sectorEvidence.rows.map(row => <tr key={row.key}>
+              <th scope="row" className="p-3 font-medium">{row.sector}<span className="block text-xs font-normal text-muted-foreground">{row.mine}</span></th>
+              <td className="p-3 tabular-nums">{row.holes}</td>
+              <td className="p-3 tabular-nums">{row.withCoordinates}/{row.holes}</td>
+              <td className="p-3 tabular-nums">{row.withTopographyReference}/{row.holes}</td>
+              <td className="p-3">{row.latestObservation ? <time dateTime={row.latestObservation}>{row.latestObservation.split('-').reverse().join('-')}</time> : 'Sin fecha con fuente'}<span className="block text-xs text-muted-foreground">{row.withVerifiedObservationDate}/{row.holes} con fecha y fuente · {row.withSource}/{row.holes} con fuente</span></td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
     </section>
 
     <section className="grid gap-4 lg:grid-cols-3">
