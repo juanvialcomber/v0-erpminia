@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { importCorrectiveRows, readCorrectiveImportStatus } from '../lib/hse/corrective-import.mjs';
 
 const fixture = (overrides = {}) => ({ ncId: 'A', ncNumber: '', actionDescription: 'Revisión', scheduledCompletionDate: '2026-12-21', priority: 'media', status: undefined, ...overrides });
-const existing = [{ id: 'record', action_description: 'revision', scheduled_completion_date: '2026-12-21', status: 'verified' }];
+const existing = [{ id: 'record', action_description: 'revision', scheduled_completion_date: '2026-12-21', status: 'in_progress' }];
 const verifiedList = (data) => ({ complete: true, data, total: data.length });
 const io = (patch = {}) => ({ resolveNc: (row) => row.ncId || (row.ncNumber === 'case-a' ? 'A' : ''), loadExisting: async () => verifiedList(existing), save: async (_payload, id) => ({ id: id ?? 'new' }), ...patch });
 
@@ -80,9 +80,18 @@ test('blank date preserves previously reported date; an open action cannot recei
   }));
   assert.equal(denied.failed, 1);
 });
-test('adding a reported date with status omitted does not change a verified state', async () => {
-  const result = await importCorrectiveRows([fixture({ actualCompletionDate: '2020-02-29' })], io({
-    save: async (payload, id) => { assert.equal(Object.hasOwn(payload, 'status'), false); assert.equal(payload.actual_completion_date, '2020-02-29'); return { id }; },
-  }));
-  assert.equal(result.updated, 1);
+test('verified actions reject changes and same-date reimport never writes', async () => {
+  for (const previousDate of ['2020-02-29', null]) {
+    const adapter = io({
+      loadExisting: async () => verifiedList([{ ...existing[0], status: 'verified', actual_completion_date: previousDate }]),
+      save: async () => assert.fail('must not write a verified action'),
+    });
+    for (const row of [fixture({ actualCompletionDate: '2020-03-01' }), fixture({ status: 'completed' }), fixture({ status: 'planned' })]) {
+      assert.equal((await importCorrectiveRows([row], adapter)).failed, 1);
+    }
+    const same = await importCorrectiveRows([fixture({ actualCompletionDate: previousDate ?? '' })], adapter);
+    assert.equal(same.unchanged, 1);
+    assert.equal(same.failed, 0);
+    assert.equal(same.updated, 0);
+  }
 });

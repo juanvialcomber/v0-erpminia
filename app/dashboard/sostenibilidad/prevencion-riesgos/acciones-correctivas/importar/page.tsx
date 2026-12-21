@@ -16,6 +16,7 @@ type ImportResult = {
   created?: number;
   updated?: number;
   failed?: number;
+  unchanged?: number;
   error?: string;
 };
 
@@ -160,7 +161,7 @@ export default function CorrectiveActionsImportPage() {
     try {
       const ncMap = await loadNcMap();
       const rows = await parseFile(file);
-      const { created, updated, failed, firstError } = await importCorrectiveRows(rows, {
+      const { created, updated, failed, unchanged, firstError } = await importCorrectiveRows(rows, {
         resolveNc: (row) => row.ncId || (row.ncNumber ? ncMap.get(normalizeKey(row.ncNumber)) || '' : ''),
         loadExisting: async (ncId) => {
           const response = await fetch(`/api/sostenibilidad/corrective-actions?ncId=${encodeURIComponent(ncId)}`, {
@@ -192,6 +193,7 @@ export default function CorrectiveActionsImportPage() {
         created,
         updated,
         failed,
+        unchanged,
         error: firstError,
       });
     } catch (error) {
@@ -286,7 +288,7 @@ export default function CorrectiveActionsImportPage() {
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
                 Usa <span className="font-medium">NC_ID</span> si lo tienes disponible. Si no, puedes usar <span className="font-medium">NC_NUMBER</span> para buscar la no conformidad.
-                La deduplicación se hace por no conformidad + acción + fecha programada. Para informar un cierre, ingresa la fecha real en formato AAAA-MM-DD. En Excel, escribe la fecha como texto o usa ese formato de celda. Registrar la fecha no equivale a verificar el cierre.
+                La deduplicación se hace por no conformidad + acción + fecha programada. Para informar un cierre, ingresa la fecha real en formato AAAA-MM-DD. En Excel, escribe la fecha como texto o usa ese formato de celda. Registrar la fecha no equivale a verificar el cierre. La planilla no cambia cierres ya verificados.
               </p>
             </AlertDescription>
           </Alert>
@@ -304,6 +306,7 @@ export default function CorrectiveActionsImportPage() {
                 </p>
                 {result.created !== undefined ? <p className="mt-1 text-sm">Creadas: {result.created}</p> : null}
                 {result.updated !== undefined ? <p className="mt-1 text-sm">Actualizadas: {result.updated}</p> : null}
+                {result.unchanged !== undefined ? <p className="mt-1 text-sm">Ya verificadas, sin cambios: {result.unchanged}</p> : null}
                 {result.failed !== undefined ? <p className="mt-1 text-sm">Fallidas: {result.failed}</p> : null}
                 {result.error ? <p className="mt-1 text-sm text-red-700">{result.error}</p> : null}
               </AlertDescription>

@@ -112,7 +112,37 @@ export async function PUT(request: NextRequest) {
     if (actualCompletionDate === false) return NextResponse.json({ error: invalidClosureDate }, { status: 400 });
     const ncId = await resolveNcId(context.supabase, context.organizationId, body.ncId || body.nc_id, body.ncNumber || body.nc_number);
     if (!body.id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
-    const { data, error } = await context.supabase.from('sostenibilidad_corrective_actions').update({ action_description: body.action_description || body.actionDescription ? normalizeText(body.action_description || body.actionDescription) : undefined, responsible_person_name: body.responsible_person_name || body.responsiblePerson ? normalizeText(body.responsible_person_name || body.responsiblePerson) : undefined, scheduled_completion_date: body.scheduled_completion_date !== undefined || body.scheduledCompletionDate !== undefined ? normalizeDate(body.scheduled_completion_date || body.scheduledCompletionDate) : undefined, actual_completion_date: actualCompletionDate, status: body.status ? normalizeStatus(body.status) : undefined, verification_method: body.verification_method !== undefined || body.verificationMethod !== undefined ? normalizeText(body.verification_method || body.verificationMethod) || null : undefined, estimated_cost: body.estimated_cost !== undefined ? normalizeMoney(body.estimated_cost) : body.estimatedCost !== undefined ? normalizeMoney(body.estimatedCost) : undefined, actual_cost: body.actual_cost !== undefined ? normalizeMoney(body.actual_cost) : undefined, updated_at: new Date().toISOString() }).eq('id', body.id).in('nc_id', ncId ? [ncId] : await getOrganizationNcIds(context.supabase, context.organizationId)).select('*').single();
+    const scopedNcIds = ncId ? [ncId] : await getOrganizationNcIds(context.supabase, context.organizationId);
+    let datePatch = actualCompletionDate;
+    let statusPatch = body.status ? normalizeStatus(body.status) : undefined;
+    let snapshot: { status: string | null; actual_completion_date: string | null } | null = null;
+    if (datePatch !== undefined || statusPatch !== undefined) {
+      const { data: current, error: lookupError } = await context.supabase.from('sostenibilidad_corrective_actions')
+        .select('status, actual_completion_date').eq('id', body.id).in('nc_id', scopedNcIds).maybeSingle();
+      if (lookupError) throw lookupError;
+      if (!current) return NextResponse.json({ error: 'Acción correctiva no disponible.' }, { status: 404 });
+      snapshot = current;
+      const requestedStatus = normalizeCorrectiveActionStatus(body.status);
+      const previouslyVerified = normalizeCorrectiveActionStatus(current.status) === 'verified';
+      if (previouslyVerified) {
+        if ((statusPatch !== undefined && requestedStatus !== 'verified') ||
+            (datePatch !== undefined && datePatch !== current.actual_completion_date)) {
+          return NextResponse.json({ error: 'La acción ya está verificada. La corrección de su estado o fecha requiere revisión.' }, { status: 409 });
+        }
+        datePatch = undefined;
+        statusPatch = undefined;
+      } else if (statusPatch !== undefined && requestedStatus === 'verified') {
+        return NextResponse.json({ error: 'La verificación requiere su propio flujo de revisión.' }, { status: 400 });
+      }
+    }
+    let update = context.supabase.from('sostenibilidad_corrective_actions').update({ action_description: body.action_description || body.actionDescription ? normalizeText(body.action_description || body.actionDescription) : undefined, responsible_person_name: body.responsible_person_name || body.responsiblePerson ? normalizeText(body.responsible_person_name || body.responsiblePerson) : undefined, scheduled_completion_date: body.scheduled_completion_date !== undefined || body.scheduledCompletionDate !== undefined ? normalizeDate(body.scheduled_completion_date || body.scheduledCompletionDate) : undefined, actual_completion_date: datePatch, status: statusPatch, verification_method: body.verification_method !== undefined || body.verificationMethod !== undefined ? normalizeText(body.verification_method || body.verificationMethod) || null : undefined, estimated_cost: body.estimated_cost !== undefined ? normalizeMoney(body.estimated_cost) : body.estimatedCost !== undefined ? normalizeMoney(body.estimatedCost) : undefined, actual_cost: body.actual_cost !== undefined ? normalizeMoney(body.actual_cost) : undefined, updated_at: new Date().toISOString() }).eq('id', body.id).in('nc_id', scopedNcIds);
+    if (snapshot) {
+      update = snapshot.status === null ? update.is('status', null) : update.eq('status', snapshot.status);
+      update = snapshot.actual_completion_date === null
+        ? update.is('actual_completion_date', null) : update.eq('actual_completion_date', snapshot.actual_completion_date);
+    }
+    const { data, error } = await update.select('*').maybeSingle();
+    if (!error && !data) return NextResponse.json({ error: 'La acción cambió o ya no está disponible. Recarga la lista y revisa antes de guardar.' }, { status: 409 });
     if (error) throw error;
     return NextResponse.json({ data });
   } catch (error) {
