@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
+const require = createRequire(import.meta.url);
+const { JSDOM } = createRequire(require.resolve('jest-environment-jsdom'))('jsdom');
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://example.com' });
+globalThis.window = dom.window; globalThis.document = dom.window.document;
+Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
+globalThis.HTMLElement = dom.window.HTMLElement;
+const React = require('react');
+const { render, screen, fireEvent, waitFor, cleanup } = require('@testing-library/react');
+const ts = require('typescript');
+const source = readFileSync('components/finance/canonical-budget-workbook.tsx', 'utf8');
+const compiled = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const exports = {};
+const mocks = { react: React, 'react/jsx-runtime': require('react/jsx-runtime'), '@/components/ui/button': { Button: ({children, ...props}) => React.createElement('button', props, children) } };
+const sandbox = { exports, require: name => { if (!Object.hasOwn(mocks, name)) throw new Error(`Unexpected import ${name}`); return mocks[name]; }, fetch: (...args) => globalThis.fetch(...args), URLSearchParams, console };
+runInNewContext(compiled, sandbox);
+const Component = exports.CanonicalBudgetWorkbook;
+const response = (data, ok = true) => ({ ok, json: async () => data });
+const docs = [{ id:'new', original_name:'copia.xlsx', sha256:'abc', created_at:'2026-12-21T12:00:00Z' }, { id:'old', original_name:'original.xlsx', sha256:'def', created_at:'2026-12-20T12:00:00Z' }];
+
+test('abre la copia más reciente y permite consultar el original y otra hoja', async () => {
+ globalThis.fetch = async url => {
+  if (!url.includes('?id=')) return response({ documents:docs, can_edit:false });
+  const id = new URLSearchParams(url.split('?')[1]).get('id');
+  return response({ document:{id,sha256:id}, sheets:[{name:'Ppto Original 2027',range:'A1:B1',cells:[{address:'B1',value:id === 'new' ? 'Contenido nuevo' : 'Contenido original',formula:null}]},{name:'Real 2027',range:'A1:B1',cells:[{address:'B1',value:'Contenido real',formula:null}]}] });
+ };
+ render(React.createElement(Component));
+ assert.ok(await screen.findByText('Contenido nuevo'));
+ fireEvent.click(screen.getByRole('button',{name:/original.xlsx/}));
+ assert.ok(await screen.findByText('Contenido original'));
+ fireEvent.change(screen.getByLabelText('Hoja'), {target:{value:'Real 2027'}});
+ assert.ok(screen.getByText('Contenido real'));
+ cleanup();
+});
+
+test('distingue la carga pendiente y el error de una lista realmente vacía', async () => {
+ let finish; globalThis.fetch = () => new Promise(resolve => { finish = resolve; });
+ render(React.createElement(Component));
+ assert.ok(screen.getByText(/Cargando presupuesto/));
+ assert.equal(screen.queryByText(/No hay documentos/), null);
+ finish(response({error:'No se pudieron consultar los documentos.'}, false));
+ await waitFor(() => assert.match(screen.getByRole('alert').textContent,/No se pudieron consultar/));
+ assert.equal(screen.queryByText(/No hay documentos/), null);
+ cleanup();
+});
