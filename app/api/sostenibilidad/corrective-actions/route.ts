@@ -41,20 +41,29 @@ function normalizeMoney(value: unknown) { const parsed = Number(value); return N
 export async function GET(request: NextRequest) {
   const context = await getSustainabilityContext(request);
   if (!context.ok) return context.response;
+  const headers = { 'Cache-Control': 'private, no-store' };
   try {
     const ncId = request.nextUrl.searchParams.get('ncId') || request.nextUrl.searchParams.get('nc_id') || request.nextUrl.searchParams.get('nonconformanceId');
-    const ncIds = await getOrganizationNcIds(context.supabase, context.organizationId);
-    if (ncIds.length === 0) return NextResponse.json({ data: [], corrective_actions: [] });
-    let query = context.supabase.from('sostenibilidad_corrective_actions').select('*').in('nc_id', ncIds).order('scheduled_completion_date', { ascending: true });
-    if (ncId) query = query.eq('nc_id', ncId);
-    const { data, error } = await query;
-    if (error) throw error;
-    const rows = (data || []).map((row) => ({ ...row, status: normalizeCorrectiveActionStatus(row.status) }));
-    return NextResponse.json({ data: rows, corrective_actions: rows });
+    let ncIds: string[];
+    if (ncId) {
+      if (!await validateNcBelongsToOrganization(context.supabase, ncId, context.organizationId))
+        return NextResponse.json({ error: 'No conformidad no disponible.' }, { status: 404, headers });
+      ncIds = [ncId];
+    } else {
+      const { data, error, count } = await context.supabase.from('sostenibilidad_nonconformances')
+        .select('id', { count: 'exact' }).eq('organization_id', context.organizationId);
+      if (error || !Array.isArray(data) || count !== data.length) throw new Error('Incomplete parent nonconformance list');
+      ncIds = data.map((row) => row.id);
+    }
+    if (ncIds.length === 0) return NextResponse.json({ data: [], corrective_actions: [], total: 0, complete: true }, { headers });
+    const { data, error, count } = await context.supabase.from('sostenibilidad_corrective_actions')
+      .select('*', { count: 'exact' }).in('nc_id', ncIds).order('scheduled_completion_date', { ascending: true });
+    if (error || !Array.isArray(data) || count === null || count < data.length) throw new Error('Unverified corrective action list');
+    const rows = data.map((row) => ({ ...row, status: normalizeCorrectiveActionStatus(row.status) }));
+    return NextResponse.json({ data: rows, corrective_actions: rows, total: count, complete: count === rows.length }, { headers });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'No se pudieron cargar las acciones correctivas';
-    console.error('[sostenibilidad][corrective-actions] GET fallback:', message);
-    return NextResponse.json({ data: [] });
+    console.error('[sostenibilidad][corrective-actions] GET:', error instanceof Error ? error.message : 'source_unavailable');
+    return NextResponse.json({ error: 'No se pudo verificar la lista de acciones correctivas.' }, { status: 503, headers });
   }
 }
 

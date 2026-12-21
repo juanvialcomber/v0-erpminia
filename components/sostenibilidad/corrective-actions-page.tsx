@@ -13,35 +13,29 @@ import { CorrectiveActionCard } from '@/components/sostenibilidad/corrective-act
 import { CorrectiveActionModal } from '@/components/sostenibilidad/corrective-action-modal';
 import type { CorrectiveActionRecord } from '@/components/sostenibilidad/nonconformance-types';
 
-const fetcher = (url: string) => fetch(url).then((res) => res.json());
+import { effectiveActionDay, isActionOverdue, isRecordedClosure, summarizeCorrectiveRows, validActionDay } from '@/lib/hse/corrective-action-summary.mjs';
 
-function formatDate(value: unknown): string {
-  return typeof value === 'string' ? value : '';
-}
+const fetcher = async (url: string) => {
+  const response = await fetch(url, {cache:'no-store'});
+  const json = await response.json().catch(() => null);
+  if (!response.ok || !Array.isArray(json?.data)) throw new Error(json?.error || 'No se pudo verificar la lista de acciones.');
+  return json;
+};
 
 export function CorrectiveActionsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const searchParams = useSearchParams();
   const ncId = searchParams.get('ncId');
 
-  const { data: stats } = useSWR('/api/sostenibilidad/corrective-actions/stats', fetcher);
-  const { data: actions, mutate } = useSWR(
-    ncId ? `/api/sostenibilidad/corrective-actions?ncId=${ncId}` : '/api/sostenibilidad/corrective-actions',
+  const { data: actions, error, isLoading, mutate } = useSWR(
+    ncId ? `/api/sostenibilidad/corrective-actions?ncId=${encodeURIComponent(ncId)}` : '/api/sostenibilidad/corrective-actions',
     fetcher
   );
 
-  const actionList: CorrectiveActionRecord[] = Array.isArray(actions?.data) ? actions.data : [];
-  const statsData: Record<string, number> =
-    stats?.data && typeof stats.data === 'object' ? (stats.data as Record<string, number>) : {};
-
-  const inProgressCount = actionList.filter((a) => a.status === 'in_progress').length || 0;
-  const completedCount = actionList.filter((a) => a.status === 'completed' || a.status === 'verified').length || 0;
-  const overDueCount =
-    actionList.filter((a) => {
-      const dueDate = formatDate(a.scheduled_completion_date);
-      return Boolean(dueDate) && new Date(dueDate) < new Date() && a.status !== 'completed';
-    }).length || 0;
-  const totalActions = actionList.length || 0;
+  const actionList: CorrectiveActionRecord[] = !error && Array.isArray(actions?.data) ? actions.data : [];
+  const sourceComplete = !isLoading && !error && actions?.complete===true;
+  const day = effectiveActionDay();
+  const summary = summarizeCorrectiveRows(actionList,day);
 
   return (
     <div className="space-y-6 p-6">
@@ -81,21 +75,26 @@ export function CorrectiveActionsPage() {
         </CardContent>
       </Card>
 
+      {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm">
+        <p>{error.message}</p><Button type="button" variant="outline" onClick={() => void mutate()}>Reintentar</Button>
+      </div> : null}
+      {actions?.complete===false && !error ? <p role="status" className="text-sm text-muted-foreground">Lista parcial. No se publican totales para un conjunto incompleto.</p> : null}
+      {!isLoading && sourceComplete && actionList.length===0 ? <p className="text-sm text-muted-foreground">No hay acciones registradas para esta selección.</p> : null}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">En progreso</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{inProgressCount || statsData.in_progress || 0}</div>
+            <div className="text-2xl font-bold">{sourceComplete ? summary.inProgress : '—'}</div>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Completadas</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Cierres registrados</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{completedCount || statsData.completed || 0}</div>
+            <div className="text-2xl font-bold">{sourceComplete ? summary.closed : '—'}</div>
           </CardContent>
         </Card>
         <Card>
@@ -103,16 +102,16 @@ export function CorrectiveActionsPage() {
             <CardTitle className="text-sm font-medium text-muted-foreground">Vencidas</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-red-600">{overDueCount || statsData.overdue || 0}</div>
+            <div className="text-2xl font-bold text-red-600">{sourceComplete ? summary.overdue : '—'}</div>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Tasa de cierre</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Cierre registrado</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {totalActions ? Math.round((completedCount / totalActions) * 100) : statsData?.completionRate || 0}%
+              {sourceComplete && summary.recordedClosureRate!==null ? `${summary.recordedClosureRate}%` : '—'}
             </div>
           </CardContent>
         </Card>
@@ -121,7 +120,7 @@ export function CorrectiveActionsPage() {
       <Tabs defaultValue="active" className="w-full">
         <TabsList>
           <TabsTrigger value="active">Activas</TabsTrigger>
-          <TabsTrigger value="completed">Completadas</TabsTrigger>
+          <TabsTrigger value="completed">Cierres registrados</TabsTrigger>
           <TabsTrigger value="overdue">Vencidas</TabsTrigger>
         </TabsList>
 
@@ -136,11 +135,15 @@ export function CorrectiveActionsPage() {
         </TabsContent>
 
         <TabsContent value="completed" className="space-y-4">
+          <p className="text-sm text-muted-foreground">Estado de cierre reportado; no equivale a respaldo verificado. {sourceComplete && summary.closedWithoutDate>0 ? `${summary.closedWithoutDate} sin fecha real de cierre.` : null}</p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {actionList
-              .filter((a) => ['completed', 'verified'].includes(a.status))
+              .filter(isRecordedClosure)
               .map((action) => (
-                <CorrectiveActionCard key={action.id} action={action} onUpdate={() => mutate()} />
+                <div key={action.id} className="space-y-1">
+                  <CorrectiveActionCard action={action} onUpdate={() => mutate()} />
+                  {!validActionDay(action.actual_completion_date) ? <p className="px-1 text-xs text-muted-foreground">Fecha real de cierre: por verificar.</p> : null}
+                </div>
               ))}
           </div>
         </TabsContent>
@@ -148,10 +151,7 @@ export function CorrectiveActionsPage() {
         <TabsContent value="overdue" className="space-y-4">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {actionList
-              .filter((a) => {
-                const dueDate = formatDate(a.scheduled_completion_date);
-                return Boolean(dueDate) && new Date(dueDate) < new Date() && a.status !== 'completed';
-              })
+              .filter((action) => isActionOverdue(action,day))
               .map((action) => (
                 <CorrectiveActionCard key={action.id} action={action} onUpdate={() => mutate()} />
               ))}
