@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { CanonicalBudgetWorkbook } from '@/components/finance/canonical-budget-workbook';
 
 type Version={id:string;version:number;status:'draft'|'approved'|'superseded';source_file_name:string|null;source_reference:string;source_sha256:string|null;base_version_id:string|null;approval_authority:string|null;approval_decision_date:string|null;approval_reference:string|null;approved_by:string|null;approved_at:string|null;approval_document_id:string|null;approval_evidence_sha256:string|null};
 type Allocation={project_id:string;project_name:string;amount_clp:string;reference:string};
@@ -85,6 +86,7 @@ export default function BudgetPage(){
     {message&&<p role="status" className="rounded-md bg-muted p-3 text-sm">{message}</p>}
     {loading&&<p role="status" className="text-sm text-muted-foreground">Consultando presupuesto…</p>}
     {data&&<>
+      <CanonicalBudgetWorkbook />
       {!selected?<section className={panel}><h2 className="font-medium">Todavía no hay un presupuesto para {year}</h2><p className="text-sm text-muted-foreground">Carga el Excel validado para crear la primera versión. No se muestran montos estimados ni valores ficticios.</p></section>:
       <>
       <div className="grid gap-3 sm:grid-cols-3">
