@@ -15,15 +15,35 @@ test('a partial or malformed lookup never triggers create', async () => {
     assert.equal(writes, 0);
   }
 });
-test('reimport matches accents, preserves blank status and skips duplicates across references', async () => {
+test('reimport matches accents and preserves blank status', async () => {
   const calls = [];
-  const result = await importCorrectiveRows([fixture(), fixture({ ncId: '', ncNumber: 'case-a', actionDescription: '  REVISION ' })],
+  const result = await importCorrectiveRows([fixture()],
     io({ save: async (payload, id) => { calls.push([payload, id]); return { id }; } }));
   assert.equal(result.updated, 1);
-  assert.equal(result.failed, 1);
-  assert.equal(calls.length, 1);
+  assert.equal(result.failed, 0);
   assert.equal(calls[0][1], 'record');
   assert.equal(Object.hasOwn(calls[0][0], 'status'), false);
+});
+test('duplicate rows are both reported before writing and clean cases continue', async () => {
+  const calls = [];
+  const result = await importCorrectiveRows([fixture(),
+    fixture({ ncId: '', ncNumber: 'case-a', actionDescription: '  REVISION ', status: 'cancelled' }),
+    fixture({ ncId: 'B' })], io({
+    loadExisting: async () => verifiedList([]),
+    save: async (payload) => { calls.push(payload.nc_id); return { id: 'new' }; },
+  }));
+  assert.deepEqual(calls, ['B']);
+  assert.equal(result.failed, 2);
+  assert.deepEqual(result.issues.map((issue) => issue.row), [1, 2]);
+  assert.ok(result.issues.every((issue) => /filas repetidas/.test(issue.message)));
+});
+test('row numbers retain blank lines and file-level errors have no row', async () => {
+  const blank = fixture({ ncId: '', actionDescription: '', scheduledCompletionDate: '' });
+  const result = await importCorrectiveRows([blank, fixture({status: null})], io({
+    save: async () => assert.fail('invalid rows must not write'),
+  }));
+  assert.deepEqual(result.issues.map((issue) => issue.row), [2]);
+  assert.equal((await importCorrectiveRows([blank], io())).issues[0].row, null);
 });
 test('ambiguous stored rows and unsupported explicit statuses never write', async () => {
   for (const state of ['verificada', 'cerrdao']) assert.equal(readCorrectiveImportStatus(state), null);

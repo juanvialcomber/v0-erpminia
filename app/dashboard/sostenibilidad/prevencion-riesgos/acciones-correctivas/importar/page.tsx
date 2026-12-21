@@ -18,6 +18,7 @@ type ImportResult = {
   failed?: number;
   unchanged?: number;
   error?: string;
+  issues?: Array<{ row: number | null; message: string }>;
 };
 
 type NormalizedRow = {
@@ -161,7 +162,7 @@ export default function CorrectiveActionsImportPage() {
     try {
       const ncMap = await loadNcMap();
       const rows = await parseFile(file);
-      const { created, updated, failed, unchanged, firstError } = await importCorrectiveRows(rows, {
+      const { created, updated, failed, unchanged, firstError, issues } = await importCorrectiveRows(rows, {
         resolveNc: (row) => row.ncId || (row.ncNumber ? ncMap.get(normalizeKey(row.ncNumber)) || '' : ''),
         loadExisting: async (ncId) => {
           const response = await fetch(`/api/sostenibilidad/corrective-actions?ncId=${encodeURIComponent(ncId)}`, {
@@ -194,7 +195,8 @@ export default function CorrectiveActionsImportPage() {
         updated,
         failed,
         unchanged,
-        error: firstError,
+        error: issues.every((issue) => issue.row === null) ? firstError : undefined,
+        issues: issues.filter((issue) => issue.row !== null),
       });
     } catch (error) {
       setResult({
@@ -308,6 +310,17 @@ export default function CorrectiveActionsImportPage() {
                 {result.updated !== undefined ? <p className="mt-1 text-sm">Actualizadas: {result.updated}</p> : null}
                 {result.unchanged !== undefined ? <p className="mt-1 text-sm">Ya verificadas, sin cambios: {result.unchanged}</p> : null}
                 {result.failed !== undefined ? <p className="mt-1 text-sm">Fallidas: {result.failed}</p> : null}
+                {result.issues?.length ? (
+                  <details className="mt-3 text-sm">
+                    <summary className="cursor-pointer font-medium">Ver filas que debes revisar</summary>
+                    <p className="mt-1 text-muted-foreground">La fila 1 es la primera después de los encabezados.</p>
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                      {result.issues.map((issue) => (
+                        <li key={issue.row}><strong>Fila {issue.row}:</strong> {issue.message}</li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
                 {result.error ? <p className="mt-1 text-sm text-red-700">{result.error}</p> : null}
               </AlertDescription>
             </Alert>
