@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptancePreparation,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
+import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptancePreparation,agendaOperationalSources,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
 import {buildAcceptanceFollowup} from '../lib/gerencia/gantt-acceptance-followup.mjs';
 const units=[
   {key:'bodega',name:'Bodega',endsOn:'2026-12-16'},
@@ -81,4 +81,27 @@ test('export includes planning and source states without documentary or person t
   assert.match(csv,/Indicadores parciales/);
   assert.match(csv,/Requisitos técnicos comprobados según el plan/);
   assert.doesNotMatch(csv,/PRIVATE_GATE_EVIDENCE|PRIVATE_SOURCE_NOTE|PERSONAL_ID|PRIVATE_COMMENT|PRIVATE_EVIDENCE/);
+});
+
+test('agenda reuses already-scoped operational readings and labels separate evidence without implying records',()=>{
+  const states=agendaOperationalSources({
+    reviewAreas:[{key:'hse',state:'partial',note:'PRIVATE_HSE'}],
+    minas:{stock:{state:'available',file:'PRIVATE_STOCK'},statistics:{state:'unavailable'},program:{state:'received'}},
+    compras:{state:'available',count:0},planta:{state:'missing'},finanzas:null,
+  });
+  assert.deepEqual(states,[
+    {key:'hse',state:'partial'},{key:'minas',state:'partial'},{key:'compras',state:'available'},
+    {key:'planta',state:'missing'},{key:'finanzas',state:'restricted'},
+    {key:'despacho',state:'documentary_link'},{key:'laboratorio',state:'assay_link'},
+  ]);
+  const roster=Object.fromEntries(states.map(x=>[x.key,x.state]));
+  assert.match(acceptancePreparation(gates,roster.despacho).sourceLabel,/no acredita entregas/);
+  assert.match(acceptancePreparation(gates,roster.laboratorio).sourceLabel,/no acredita vínculo muestra–lote/);
+  assert.equal(acceptancePreparation(gates,roster.geologia).sourceLabel,'Fuente no integrada en esta agenda');
+});
+test('no response never becomes a permissions verdict and real conflicts survive the join',()=>{
+  assert.equal(agendaOperationalSources(null).find(x=>x.key==='minas'),undefined);
+  const sources=agendaOperationalSources({minas:{stock:{state:'available'},statistics:{state:'conflict'},program:{state:'approved'}}});
+  assert.equal(sources.find(x=>x.key==='minas').state,'conflict');
+  assert.equal(sources.find(x=>x.key==='finanzas').state,'unavailable');
 });

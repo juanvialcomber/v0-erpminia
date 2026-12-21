@@ -5,7 +5,9 @@ export function collectGanttAcceptanceCoverage<R extends {unit_key:string}>(unit
 export function acceptanceAreaFromQuery(units:readonly {key:string}[],values:unknown):string|null;
 type Gate={key:string;state:string};
 type Source={key:string;state:string};
-export const reviewSourceLabels:Readonly<Record<'available'|'partial'|'unavailable'|'restricted'|'unknown',string>>;
+type ScopedStatus={state:string};
+export function agendaOperationalSources(evidence?:null|{reviewAreas?:readonly Source[]; minas?:null|{stock?:ScopedStatus;statistics?:ScopedStatus;program?:ScopedStatus}; compras?:ScopedStatus|null; planta?:ScopedStatus|null; finanzas?:ScopedStatus|null}):Source[];
+export const reviewSourceLabels:Readonly<Record<'available'|'partial'|'unavailable'|'restricted'|'missing'|'conflict'|'documentary_link'|'assay_link'|'unknown',string>>;
 export function acceptancePreparation(gates:readonly Gate[]|undefined,sourceState?:string):{
   sourceLabel:string;planLabel:string;outstanding:number|null;nextLabel:string|null;nextState:string|null;
 };
