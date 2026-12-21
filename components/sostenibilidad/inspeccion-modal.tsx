@@ -30,7 +30,10 @@ const inspeccionSchema = z.object({
   fecha_realizada: z.string().optional(),
   faena: z.string().trim().min(2, 'Ingresa el lugar o área de la inspección'),
   inspector: z.string().trim().min(2, 'Ingresa el nombre del inspector'),
-  hallazgos_count: z.coerce.number().int('Debe ser un número entero').min(0, 'No puede ser negativo'),
+  hallazgos_count: z.union([
+    z.number().int().min(0).max(2147483647),
+    z.string().trim().regex(/^\d*$/, 'Ingresa un entero no negativo, o deja el campo vacío'),
+  ]).nullable().optional(),
   estado: z.enum(['planificada', 'realizada', 'cerrada']),
 });
 
@@ -50,7 +53,7 @@ const defaultValues: InspeccionFormData = {
   fecha_planificada: new Date().toISOString().split('T')[0],
   faena: '',
   inspector: '',
-  hallazgos_count: 0,
+  hallazgos_count: '',
   estado: 'planificada',
 };
 

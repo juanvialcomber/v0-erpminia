@@ -33,7 +33,10 @@ const inspeccionExternaSchema = z.object({
   inspector: z.string().min(1, 'Nombre del inspector'),
   empresa_externa: z.string().min(1, 'Nombre de la empresa'),
   contacto_externo: z.string().min(1, 'Nombre del contacto'),
-  hallazgos_count: z.coerce.number().min(0, 'No puede ser negativo'),
+  hallazgos_count: z.union([
+    z.number().int().min(0).max(2147483647),
+    z.string().trim().regex(/^\d*$/, 'Ingresa un entero no negativo, o deja el campo vacío'),
+  ]).nullable().optional(),
   estado: z.enum(['planificada', 'realizada', 'cerrada']),
 });
 
@@ -72,7 +75,7 @@ export function InspeccionExternaModal({
       inspector: '',
       empresa_externa: '',
       contacto_externo: '',
-      hallazgos_count: 0,
+      hallazgos_count: '',
       estado: 'planificada',
     },
   });
@@ -90,7 +93,7 @@ export function InspeccionExternaModal({
         inspector: '',
         empresa_externa: '',
         contacto_externo: '',
-        hallazgos_count: 0,
+        hallazgos_count: '',
         estado: 'planificada',
       });
     }

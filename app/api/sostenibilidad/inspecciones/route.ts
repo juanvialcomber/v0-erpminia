@@ -6,6 +6,8 @@ import { loadXlsxModule, sheetToMatrix } from '@/lib/xlsx';
 
 import { InspectionDateError, parseInspectionActualDate } from '@/lib/hse/inspection-actual-date.mjs';
 
+import { InspectionFindingsError, parseInspectionReportFindings } from '@/lib/hse/inspection-report-findings.mjs';
+
 type ImportInspectionRow = {
   tipo: 'internas' | 'externas';
   numero_inspeccion: string;
@@ -13,7 +15,7 @@ type ImportInspectionRow = {
   fecha_realizada: string | null;
   faena: string;
   inspector: string;
-  hallazgos_count: number;
+  hallazgos_count: number | null;
   estado: 'planificada' | 'realizada' | 'cerrada';
   empresa_externa?: string;
   contacto_externo?: string;
@@ -114,9 +116,14 @@ function parseRows(text: string): ImportInspectionRow[] {
 
     const estado = normalizeEstado(values[columns.estado]);
     let fecha_realizada: string | null;
-    try { fecha_realizada = parseInspectionActualDate(values[columns.fecha_realizada], estado); }
+    let hallazgos_count: number | null;
+    try {
+      fecha_realizada = parseInspectionActualDate(values[columns.fecha_realizada], estado);
+      hallazgos_count = parseInspectionReportFindings(values[columns.hallazgos_count]);
+    }
     catch (error) {
-      if (error instanceof InspectionDateError) throw new InspectionDateError(`Fila ${index+2}: ${error.message}`);
+      if (error instanceof InspectionDateError || error instanceof InspectionFindingsError)
+        throw new InspectionDateError(`Fila ${index+2}: ${error.message}`);
       throw error;
     }
 
@@ -128,7 +135,7 @@ function parseRows(text: string): ImportInspectionRow[] {
         fecha_realizada,
         faena,
         inspector,
-        hallazgos_count: Number(values[columns.hallazgos_count] || 0),
+        hallazgos_count,
         estado,
         empresa_externa: values[columns.empresa_externa] || undefined,
         contacto_externo: values[columns.contacto_externo] || undefined,
@@ -236,6 +243,8 @@ export async function POST(request: NextRequest) {
         }
 
         if (existing?.id) {
+          // A blank cell in a later import is not a correction of an existing count.
+          if (row.hallazgos_count === null) delete payload.hallazgos_count;
           const { error } = await context.supabase.from(table).update(payload).eq('id', existing.id);
           if (error) throw error;
           updated += 1;
@@ -268,7 +277,7 @@ export async function POST(request: NextRequest) {
       fecha_realizada: fechaRealizada,
       faena: normalizeText(body.faena),
       inspector: normalizeText(body.inspector),
-      hallazgos_count: Number(body.hallazgos_count || 0),
+      hallazgos_count: parseInspectionReportFindings(body.hallazgos_count),
       estado,
       created_by: context.userId,
       updated_at: new Date().toISOString(),
@@ -289,7 +298,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ data }, { status: 201 });
   } catch (error) {
-    if (error instanceof InspectionDateError) return NextResponse.json({ error: error.message }, { status: 422 });
+    if (error instanceof InspectionDateError || error instanceof InspectionFindingsError) return NextResponse.json({ error: error.message }, { status: 422 });
     const message = error instanceof Error ? error.message : 'No se pudo crear la inspección';
     return NextResponse.json({ error: message }, { status: 500 });
   }
@@ -310,7 +319,7 @@ export async function PUT(request: NextRequest) {
       fecha_realizada: fechaRealizada,
       faena: normalizeText(body.faena),
       inspector: normalizeText(body.inspector),
-      hallazgos_count: Number(body.hallazgos_count || 0),
+      ...(Object.prototype.hasOwnProperty.call(body, 'hallazgos_count') ? {hallazgos_count: parseInspectionReportFindings(body.hallazgos_count)} : {}),
       estado,
       updated_at: new Date().toISOString(),
     };
@@ -332,7 +341,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ data });
   } catch (error) {
-    if (error instanceof InspectionDateError) return NextResponse.json({ error: error.message }, { status: 422 });
+    if (error instanceof InspectionDateError || error instanceof InspectionFindingsError) return NextResponse.json({ error: error.message }, { status: 422 });
     const message = error instanceof Error ? error.message : 'No se pudo actualizar la inspección';
     return NextResponse.json({ error: message }, { status: 500 });
   }
