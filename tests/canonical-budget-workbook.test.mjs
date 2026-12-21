@@ -16,7 +16,7 @@ async function harness({ allowed = true, org = 'org-a', actualOrg = 'org-a', edi
   for (const method of ['from','select','eq','contains','order']) chain[method] = (...args) => { calls.push([method,...args]); return chain; };
   chain.limit = async () => ({ data: [], error: null });
   chain.maybeSingle = async () => ({ data: document, error: null });
-  chain.rpc = async (...args) => { calls.push(['rpc',...args]); return { data: { can_edit: editable }, error: null }; };
+  chain.rpc = async (...args) => { calls.push(['rpc',...args]); return { data: args[0] === 'budget_workbook_read_access_v1' ? allowed && org === actualOrg : { can_edit: editable }, error: null }; };
   chain.storage = { from: () => ({ download: async () => ({ data: new Blob([bytes]), error: null }) }) };
   const modules = {
     'next/server': { NextResponse: { json: response } },
@@ -34,7 +34,7 @@ test('denies access before querying data when permission or tenant does not matc
   for (const opts of [{ allowed: false }, { actualOrg: 'org-b' }]) {
     const h = await harness(opts);
     assert.equal((await h.get()).status, 403);
-    assert.equal(h.calls.length, 0);
+    assert.equal(h.calls.filter(c => c[0] === 'from').length, 0);
   }
 });
 
