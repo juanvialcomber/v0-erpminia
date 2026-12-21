@@ -17,6 +17,8 @@ import {
 } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
 
+import { actionableHseDate, hseReviewChecklist } from '@/lib/hse/action-review-checklist.mjs';
+
 type HSEKind = 'incident' | 'inspection' | 'risk';
 
 type Task = {
@@ -47,11 +49,7 @@ const fetcher = async (url: string) => {
   return payload;
 };
 
-const formatDate = (value: unknown) => {
-  if (!value) return '—';
-  const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium' }).format(date);
-};
+const formatDate = (value: unknown) => actionableHseDate(value) ?? '—';
 
 const show = (value: unknown) => value === null || value === undefined || value === '' ? '—' : String(value);
 
@@ -76,6 +74,7 @@ export default function HSEActionPage() {
   if (!data) return <StatePanel title="Acción HSE no disponible" actions={<Button asChild variant="outline"><Link href="/dashboard/acciones">Volver a Mis acciones</Link></Button>} className="min-h-64" />;
 
   const record = data.record;
+  const checks = hseReviewChecklist(data.kind, record);
   let fields: Array<[string, unknown]>;
   let detailTitle: string;
   let detailBlocks: Array<[string, unknown]>;
@@ -148,6 +147,22 @@ export default function HSEActionPage() {
     <Card className="shadow-none border-primary/30">
       <CardHeader><div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 text-primary" /><div><CardTitle className="text-base">Qué corresponde hacer</CardTitle><CardDescription>Acción definida para tu cargo sobre este registro.</CardDescription></div></div></CardHeader>
       <CardContent><p className="text-sm font-medium leading-6">{data.task.role_action || 'Revisar la evidencia y coordinar la resolución según el procedimiento HSE.'}</p></CardContent>
+    </Card>
+
+    <Card className="shadow-none">
+      <CardHeader>
+        <CardTitle className="text-base">Qué consta y qué falta revisar</CardTitle>
+        <CardDescription>Ubicación o área no equivale a faena validada. Esta vista no verifica personas, equipos ni documentos externos.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="divide-y">
+          {checks.map(check => <li key={check.label} className="flex flex-wrap items-start justify-between gap-1 py-2 text-sm">
+            <div><p className="font-medium">{check.label}</p>{!check.present && <p className="text-muted-foreground">{check.missing}</p>}</div>
+            <Badge variant="outline">{check.present ? 'Consta en la ficha' : 'Por verificar'}</Badge>
+          </li>)}
+        </ul>
+        <p className="mt-3 text-xs text-muted-foreground">Que conste un dato no acredita cumplimiento ni cierre del registro.</p>
+      </CardContent>
     </Card>
 
     <Card className="shadow-none">
