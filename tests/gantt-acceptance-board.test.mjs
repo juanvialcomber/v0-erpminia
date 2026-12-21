@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {acceptanceAgendaCsv,acceptanceAreaFromQuery,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
+import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptancePreparation,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
 import {buildAcceptanceFollowup} from '../lib/gerencia/gantt-acceptance-followup.mjs';
 const units=[
   {key:'bodega',name:'Bodega',endsOn:'2026-12-16'},
@@ -54,4 +54,31 @@ test('the acceptance API extends read coverage without widening posting roles',(
   assert.match(api,/\.eq\('organization_id',context.organizationId\)\.eq\('unit_key',unit.key\)/);
   assert.match(api,/REVIEWABLE_UNIT_KEYS = \['minas'\]/);
   assert.match(api,/Se requiere el permiso específico de revisor Gantt/);
+});
+
+const gates=['data','flow','access','qa'].map(key=>({key,state:'verified',evidence:'PRIVATE_GATE_EVIDENCE'}));
+test('source availability does not change planned blockers or confirm acceptance',()=>{
+  const choices=gates.map(gate=>({...gate,state:gate.key==='qa'?'blocked':gate.key==='data'?'pending':gate.state}));
+  const result=acceptancePreparation(choices,'available');
+  assert.equal(result.sourceLabel,'Indicadores disponibles');
+  assert.equal(result.outstanding,2);
+  assert.equal(result.nextLabel,'Prueba en producción');
+  assert.equal(result.nextState,'blocked');
+  assert.equal(acceptancePreparation([...gates,{key:'acceptance',state:'blocked'}],'missing').outstanding,0);
+});
+test('unseen, partial or duplicate gates do not imply that preparation is complete',()=>{
+  for(const input of [undefined,gates.slice(0,3),[...gates,gates[0]],[...gates.slice(0,3),{key:'qa',state:'unknown'}]]){
+    const result=acceptancePreparation(input,'restricted');
+    assert.equal(result.outstanding,null);
+    assert.equal(result.nextLabel,null);
+    assert.equal(result.sourceLabel,'Acceso restringido');
+  }
+});
+test('export includes planning and source states without documentary or person text',()=>{
+  const area={...units[0],gates};
+  const r=buildAcceptanceFollowup([area],[review],day);
+  const csv=acceptanceAgendaCsv(r.rows,day,[{key:area.key,state:'partial',note:'PRIVATE_SOURCE_NOTE'}]);
+  assert.match(csv,/Indicadores parciales/);
+  assert.match(csv,/Requisitos técnicos comprobados según el plan/);
+  assert.doesNotMatch(csv,/PRIVATE_GATE_EVIDENCE|PRIVATE_SOURCE_NOTE|PERSONAL_ID|PRIVATE_COMMENT|PRIVATE_EVIDENCE/);
 });

@@ -5,7 +5,7 @@ import {Button} from '@/components/ui/button';
 import type {GanttUnit} from '@/lib/gerencia/gantt-progress';
 import type {ReviewAreaEvidence} from '@/lib/gerencia/operational-review-evidence';
 import {acceptanceStates,buildAcceptanceFollowup,type AcceptanceState} from '@/lib/gerencia/gantt-acceptance-followup.mjs';
-import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptanceBoardLabels,acceptanceBoardSteps} from '@/lib/gerencia/gantt-acceptance-board.mjs';
+import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptanceBoardLabels,acceptanceBoardSteps,acceptancePreparation} from '@/lib/gerencia/gantt-acceptance-board.mjs';
 
 export type AcceptanceSummary={unit_key:string;decision:string;reviewer_name:string;created_at:string;comment:string;evidence_reference:string|null};
 type AreaRow={unit:GanttUnit;review:AcceptanceSummary|null;state:AcceptanceState;due:string|null;pastPlanEnd:boolean};
@@ -27,11 +27,11 @@ const tones:Record<AcceptanceState,string>={
 const gateLabels={verified:'Comprobado en el plan',pending:'Pendiente en el plan',blocked:'Bloqueado en el plan'};
 const date=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeZone:'America/Santiago'});
 const dateTitle=(value:string)=>Number.isFinite(Date.parse(value))?date.format(new Date(value)):'Fecha no disponible';
-const sourceLabels={available:'Indicadores disponibles',partial:'Indicadores parciales',unavailable:'Consulta no disponible',restricted:'Con acceso restringido'};
 
 function AcceptanceDossier({row,reviewable,source}:{row:AreaRow;reviewable:boolean;source?:ReviewAreaEvidence}) {
   const {unit,review,state}=row;
   const steps=unit.gates.filter(gate=>gate.key!=='acceptance');
+  const prep=acceptancePreparation(unit.gates,source?.state);
   return <section id="gantt-ficha-aceptacion" tabIndex={-1} aria-label={'Ficha de '+unit.name} className="order-first scroll-mt-20 lg:order-none min-w-0 space-y-4 rounded-xl bg-muted/35 p-4 sm:p-5">
     <div>
       <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Ficha de revisión</p>
@@ -43,6 +43,15 @@ function AcceptanceDossier({row,reviewable,source}:{row:AreaRow;reviewable:boole
       <p className="text-sm">{acceptanceBoardSteps[state]}</p>
       {unit.nextDelivery&&<p className="text-sm text-muted-foreground">Según el plan: {unit.nextDelivery}</p>}
       {unit.blocker&&<p className="text-xs text-muted-foreground">Bloqueo descrito en el plan: {unit.blocker}</p>}
+    </div>
+    <div className="space-y-2 rounded-lg bg-background/70 p-3">
+      <h4 className="font-semibold">Qué falta para revisar el área</h4>
+      <dl className="grid gap-2 text-sm sm:grid-cols-2">
+        <div><dt className="text-xs text-muted-foreground">Fuente operacional</dt><dd>{prep.sourceLabel}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Preparación según el plan</dt><dd>{prep.planLabel}</dd></div>
+      </dl>
+      {prep.nextLabel&&<p className="text-sm"><strong>Primero por resolver:</strong> {prep.nextLabel}{prep.nextState==='blocked'?' (bloqueado en el plan)':''}.</p>}
+      <p className="text-xs text-muted-foreground">{reviewable?'Tu perfil puede registrar la revisión de esta área.':'Tu perfil no puede registrar la revisión de esta área.'} Los indicadores y el estado del plan no cierran el área.</p>
     </div>
     {review&&<div className="space-y-2 rounded-lg bg-background/70 p-3">
       <h4 className="font-semibold">Última decisión registrada</h4>
@@ -58,10 +67,9 @@ function AcceptanceDossier({row,reviewable,source}:{row:AreaRow;reviewable:boole
       </li>)}</ul>
       <p className="mt-2 text-xs text-muted-foreground">El estado del plan no sustituye el visto bueno ni una prueba de campo.</p>
     </details>
-    {source&&<div className="space-y-1 text-xs">
-      <p className="font-medium">{sourceLabels[source.state]}</p>
-      {source.state!=='restricted'&&<p className="text-muted-foreground">{source.note}</p>}
-      {source.state!=='restricted'&&<a className="underline underline-offset-4" href={source.href}>Abrir el módulo de origen</a>}
+    {source&&source.state!=='restricted'&&<div className="space-y-1 text-xs">
+      <p className="text-muted-foreground">{source.note}</p>
+      <a className="underline underline-offset-4" href={source.href}>Abrir el módulo de origen</a>
     </div>}
     <a className="inline-block text-sm font-medium underline underline-offset-4" href={'#area-'+unit.key}>{reviewable?'Ir a la revisión del área':'Ver tareas y antecedentes del área'}</a>
   </section>;
@@ -79,7 +87,7 @@ export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUn
   const active=options.includes(filter)?filter:'all';
   const showing=active==='all'?rows:active==='followup'?rows.filter(row=>row.state!=='accepted'):rows.filter(row=>row.state===active);
   const selectedRow=rows.find(row=>row.unit.key===selected);
-  const agenda=acceptanceAgendaCsv(rows,verifiedDay);
+  const agenda=acceptanceAgendaCsv(rows,verifiedDay,sourceAreas);
 
   useEffect(()=>{
     const params=new URLSearchParams(window.location.search);
