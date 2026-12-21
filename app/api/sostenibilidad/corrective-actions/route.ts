@@ -4,6 +4,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getSustainabilityContext, normalizeCorrectiveActionStatus, SupabaseServerClient } from '@/lib/api/sostenibilidad-mvp';
 
+import { effectiveActionDay, validActionDay } from '@/lib/hse/corrective-action-summary.mjs';
+
+function parseActualCompletionDate(value: unknown) {
+  if (value === undefined) return undefined;
+  if (value === null || (typeof value === 'string' && value.trim() === '')) return null;
+  const day = typeof value === 'string' ? validActionDay(value.trim()) : null;
+  return day !== null && day <= effectiveActionDay() ? day : false;
+}
+
+const invalidClosureDate = 'La fecha real de cierre debe ser válida, no futura y tener formato AAAA-MM-DD.';
+
 async function getOrganizationNcIds(supabase: SupabaseServerClient, organizationId: string) {
   const { data, error } = await supabase.from('sostenibilidad_nonconformances').select('id').eq('organization_id', organizationId);
   if (error) throw error;
@@ -74,12 +85,14 @@ export async function POST(request: NextRequest) {
   if (!context.ok) return context.response;
   try {
     const body = await request.json();
+    const actualCompletionDate = parseActualCompletionDate(body.actual_completion_date);
+    if (actualCompletionDate === false) return NextResponse.json({ error: invalidClosureDate }, { status: 400 });
     const ncId = await resolveNcId(context.supabase, context.organizationId, body.ncId || body.nc_id, body.ncNumber || body.nc_number);
     if (!ncId) return NextResponse.json({ error: 'ncId or ncNumber is required' }, { status: 400 });
     if (!await validateNcBelongsToOrganization(context.supabase, ncId, context.organizationId)) return NextResponse.json({ error: 'Nonconformance not found' }, { status: 404 });
     const { data: existingForNc } = await context.supabase.from('sostenibilidad_corrective_actions').select('id').eq('nc_id', ncId);
     const caNumber = `CA-${new Date().getFullYear()}-${String(((existingForNc || []).length || 0) + 1).padStart(4, '0')}`;
-    const { data, error } = await context.supabase.from('sostenibilidad_corrective_actions').insert({ nc_id: ncId, ca_number: caNumber, action_description: normalizeText(body.actionDescription || body.action_description), responsible_person: context.userId, responsible_person_name: normalizeText(body.responsiblePerson || context.userName || context.userEmail), scheduled_completion_date: normalizeDate(body.scheduledCompletionDate || body.scheduled_completion_date), status: normalizeStatus(body.status || 'planned'), verification_method: normalizeText(body.verificationMethod || body.verification_method || 'inspection'), estimated_cost: normalizeMoney(body.estimatedCost || body.estimated_cost || 0), updated_at: new Date().toISOString() }).select('*').single();
+    const { data, error } = await context.supabase.from('sostenibilidad_corrective_actions').insert({ nc_id: ncId, ca_number: caNumber, action_description: normalizeText(body.actionDescription || body.action_description), responsible_person: context.userId, responsible_person_name: normalizeText(body.responsiblePerson || context.userName || context.userEmail), scheduled_completion_date: normalizeDate(body.scheduledCompletionDate || body.scheduled_completion_date), status: normalizeStatus(body.status || 'planned'), actual_completion_date: actualCompletionDate, verification_method: normalizeText(body.verificationMethod || body.verification_method || 'inspection'), estimated_cost: normalizeMoney(body.estimatedCost || body.estimated_cost || 0), updated_at: new Date().toISOString() }).select('*').single();
     if (error) throw error;
     return NextResponse.json({ data, id: data.id }, { status: 201 });
   } catch (error) {
@@ -95,9 +108,11 @@ export async function PUT(request: NextRequest) {
   if (!context.ok) return context.response;
   try {
     const body = await request.json();
+    const actualCompletionDate = parseActualCompletionDate(body.actual_completion_date);
+    if (actualCompletionDate === false) return NextResponse.json({ error: invalidClosureDate }, { status: 400 });
     const ncId = await resolveNcId(context.supabase, context.organizationId, body.ncId || body.nc_id, body.ncNumber || body.nc_number);
     if (!body.id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
-    const { data, error } = await context.supabase.from('sostenibilidad_corrective_actions').update({ action_description: body.action_description || body.actionDescription ? normalizeText(body.action_description || body.actionDescription) : undefined, responsible_person_name: body.responsible_person_name || body.responsiblePerson ? normalizeText(body.responsible_person_name || body.responsiblePerson) : undefined, scheduled_completion_date: body.scheduled_completion_date !== undefined || body.scheduledCompletionDate !== undefined ? normalizeDate(body.scheduled_completion_date || body.scheduledCompletionDate) : undefined, actual_completion_date: body.actual_completion_date !== undefined ? normalizeDate(body.actual_completion_date) : undefined, status: body.status ? normalizeStatus(body.status) : undefined, verification_method: body.verification_method !== undefined || body.verificationMethod !== undefined ? normalizeText(body.verification_method || body.verificationMethod) || null : undefined, estimated_cost: body.estimated_cost !== undefined ? normalizeMoney(body.estimated_cost) : body.estimatedCost !== undefined ? normalizeMoney(body.estimatedCost) : undefined, actual_cost: body.actual_cost !== undefined ? normalizeMoney(body.actual_cost) : undefined, updated_at: new Date().toISOString() }).eq('id', body.id).in('nc_id', ncId ? [ncId] : await getOrganizationNcIds(context.supabase, context.organizationId)).select('*').single();
+    const { data, error } = await context.supabase.from('sostenibilidad_corrective_actions').update({ action_description: body.action_description || body.actionDescription ? normalizeText(body.action_description || body.actionDescription) : undefined, responsible_person_name: body.responsible_person_name || body.responsiblePerson ? normalizeText(body.responsible_person_name || body.responsiblePerson) : undefined, scheduled_completion_date: body.scheduled_completion_date !== undefined || body.scheduledCompletionDate !== undefined ? normalizeDate(body.scheduled_completion_date || body.scheduledCompletionDate) : undefined, actual_completion_date: actualCompletionDate, status: body.status ? normalizeStatus(body.status) : undefined, verification_method: body.verification_method !== undefined || body.verificationMethod !== undefined ? normalizeText(body.verification_method || body.verificationMethod) || null : undefined, estimated_cost: body.estimated_cost !== undefined ? normalizeMoney(body.estimated_cost) : body.estimatedCost !== undefined ? normalizeMoney(body.estimatedCost) : undefined, actual_cost: body.actual_cost !== undefined ? normalizeMoney(body.actual_cost) : undefined, updated_at: new Date().toISOString() }).eq('id', body.id).in('nc_id', ncId ? [ncId] : await getOrganizationNcIds(context.supabase, context.organizationId)).select('*').single();
     if (error) throw error;
     return NextResponse.json({ data });
   } catch (error) {

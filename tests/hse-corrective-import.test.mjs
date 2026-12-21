@@ -51,3 +51,38 @@ test('an unconfirmed write halts that case, not other verified cases', async () 
 test('a header-only file does not report success', async () => {
   assert.equal((await importCorrectiveRows([], io())).failed, 1);
 });
+
+test('new closure requires a real valid non-future date, not the scheduled date', async () => {
+  for (const actualCompletionDate of ['', '2020-02-30', '02/03/2020', '9999-01-01']) {
+    const result = await importCorrectiveRows([fixture({ status: 'completed', actualCompletionDate })], io({
+      loadExisting: async () => verifiedList([]), save: async () => assert.fail('must not write invalid closure'),
+    }));
+    assert.equal(result.failed, 1);
+  }
+  const result = await importCorrectiveRows([fixture({ status: 'completed', actualCompletionDate: '2020-02-29' })], io({
+    loadExisting: async () => verifiedList([]), save: async (payload) => {
+      assert.equal(payload.status, 'completed');
+      assert.equal(payload.actual_completion_date, '2020-02-29');
+      assert.equal(payload.scheduled_completion_date, '2026-12-21');
+      return { id: 'new' };
+    },
+  }));
+  assert.equal(result.created, 1);
+});
+test('blank date preserves previously reported date; an open action cannot receive a date', async () => {
+  const result = await importCorrectiveRows([fixture({ status: 'completed', actualCompletionDate: '' })], io({
+    loadExisting: async () => verifiedList([{ ...existing[0], actual_completion_date: '2020-02-29', status: 'completed' }]),
+    save: async (payload, id) => { assert.equal(Object.hasOwn(payload, 'actual_completion_date'), false); return { id }; },
+  }));
+  assert.equal(result.updated, 1);
+  const denied = await importCorrectiveRows([fixture({ status: 'planned', actualCompletionDate: '2020-02-29' })], io({
+    save: async () => assert.fail('must not write closure date on open action'),
+  }));
+  assert.equal(denied.failed, 1);
+});
+test('adding a reported date with status omitted does not change a verified state', async () => {
+  const result = await importCorrectiveRows([fixture({ actualCompletionDate: '2020-02-29' })], io({
+    save: async (payload, id) => { assert.equal(Object.hasOwn(payload, 'status'), false); assert.equal(payload.actual_completion_date, '2020-02-29'); return { id }; },
+  }));
+  assert.equal(result.updated, 1);
+});

@@ -25,6 +25,7 @@ type NormalizedRow = {
   actionDescription: string;
   priority: string;
   scheduledCompletionDate: string;
+  actualCompletionDate: string;
   status: ReturnType<typeof readCorrectiveImportStatus>;
 };
 
@@ -34,6 +35,7 @@ const HEADER_ALIASES = {
   actionDescription: ['ACTION_DESCRIPTION', 'DESCRIPCION_ACCION', 'DESCRIPCION', 'ACCION', 'PLAN_DE_ACCION'],
   priority: ['PRIORITY', 'PRIORIDAD'],
   scheduledCompletionDate: ['SCHEDULED_COMPLETION_DATE', 'FECHA_COMPROMISO', 'FECHA_PLANIFICADA', 'FECHA_VENCIMIENTO'],
+  actualCompletionDate: ['ACTUAL_COMPLETION_DATE', 'FECHA_REAL_CIERRE', 'FECHA_REAL_DE_CIERRE'],
   status: ['STATUS', 'ESTADO'],
 } as const;
 
@@ -79,6 +81,7 @@ function buildTemplateCsv() {
     'PRIORITY',
     'SCHEDULED_COMPLETION_DATE',
     'STATUS',
+    'ACTUAL_COMPLETION_DATE',
   ];
   return headers.join(';');
 }
@@ -137,6 +140,7 @@ export default function CorrectiveActionsImportPage() {
         actionDescription: readCell(record, HEADER_ALIASES.actionDescription),
         priority: normalizePriority(readCell(record, HEADER_ALIASES.priority)),
         scheduledCompletionDate: toIsoDate(readCell(record, HEADER_ALIASES.scheduledCompletionDate)),
+        actualCompletionDate: readCell(record, HEADER_ALIASES.actualCompletionDate),
         status: readCorrectiveImportStatus(readCell(record, HEADER_ALIASES.status)),
       };
     });
@@ -278,11 +282,11 @@ export default function CorrectiveActionsImportPage() {
             <AlertDescription>
               <p className="mb-2 font-semibold">Columnas esperadas:</p>
               <div className="rounded bg-muted p-2 font-mono text-sm">
-                NC_ID | NC_NUMBER | ACTION_DESCRIPTION | PRIORITY | SCHEDULED_COMPLETION_DATE | STATUS
+                NC_ID | NC_NUMBER | ACTION_DESCRIPTION | PRIORITY | SCHEDULED_COMPLETION_DATE | STATUS | ACTUAL_COMPLETION_DATE
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
                 Usa <span className="font-medium">NC_ID</span> si lo tienes disponible. Si no, puedes usar <span className="font-medium">NC_NUMBER</span> para buscar la no conformidad.
-                La deduplicación se hace por no conformidad + acción + fecha programada.
+                La deduplicación se hace por no conformidad + acción + fecha programada. Para informar un cierre, ingresa la fecha real en formato AAAA-MM-DD. En Excel, escribe la fecha como texto o usa ese formato de celda. Registrar la fecha no equivale a verificar el cierre.
               </p>
             </AlertDescription>
           </Alert>

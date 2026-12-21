@@ -142,7 +142,7 @@ export function CorrectiveActionsPage() {
               .map((action) => (
                 <div key={action.id} className="space-y-1">
                   <CorrectiveActionCard action={action} onUpdate={() => mutate()} />
-                  {!validActionDay(action.actual_completion_date) ? <p className="px-1 text-xs text-muted-foreground">Fecha real de cierre: por verificar.</p> : null}
+                  <p className="px-1 text-xs text-muted-foreground">Fecha real de cierre: {validActionDay(action.actual_completion_date)?.split('-').reverse().join('/') ?? 'por verificar'}.</p>
                 </div>
               ))}
           </div>
