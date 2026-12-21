@@ -177,13 +177,13 @@ export async function GET(request: NextRequest) {
     
     if (error) {
       console.error('[v0] Error fetching inspecciones:', error);
-      return NextResponse.json({ data: [] });
+      return NextResponse.json({ error: 'No se pudo verificar la lista de inspecciones.' }, { status: 503 });
     }
 
     return NextResponse.json({ data: data || [] });
   } catch (error) {
     console.error('[v0] Error in inspecciones GET:', error);
-    return NextResponse.json({ data: [] });
+    return NextResponse.json({ error: 'No se pudo verificar la lista de inspecciones.' }, { status: 503 });
   }
 }
 
