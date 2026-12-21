@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
+import { summarizeProcessAssays } from '@/lib/production/process-assay-coverage.mjs';
+
 export async function GET(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.PROD_QUIMICA);
   if (!access.authorized) return access.response;
@@ -57,22 +59,19 @@ export async function GET(request: NextRequest) {
   const periodStart = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-01`;
 
   const [periodResult, recentResult] = await Promise.all([
-    context.supabase.from('production_metallurgy_deterministic_v2').select('plant_shift_id,operation_date,shift_code,head_grade,concentrate_grade,tailings_grade,recovery_reported,recovery_by_grades_pct,metallurgy_state,source_file,source_row').eq('organization_id', context.organizationId).gte('operation_date', periodStart).lte('operation_date', through).order('operation_date').order('shift_code'),
+    context.supabase.from('production_metallurgy_deterministic_v2').select('plant_shift_id,operation_date,shift_code,head_grade,concentrate_grade,tailings_grade,recovery_reported,recovery_by_grades_pct,metallurgy_state,source_file,source_row',{count:'exact'}).eq('organization_id', context.organizationId).gte('operation_date', periodStart).lte('operation_date', through).order('operation_date').order('shift_code'),
     context.supabase.from('production_metallurgy_results').select('id,plant_shift_id,head_grade,concentrate_grade,tailings_grade,recovery_reported,analysis_status,validation_status,validation_notes,source_file,source_sheet,source_row,updated_at').eq('organization_id', context.organizationId).order('updated_at', { ascending: false }).limit(30),
   ]);
   const error = periodResult.error || recentResult.error;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const rows = periodResult.data || [];
-  const assayed = rows.filter((row) => row.metallurgy_state === 'assayed');
-  const pending = rows.filter((row) => row.metallurgy_state !== 'assayed');
-  const vals = (key: 'head_grade'|'concentrate_grade'|'tailings_grade') => assayed.map((row) => Number(row[key])).filter(Number.isFinite);
-  const recovery = assayed.map((row) => Number(row.recovery_reported ?? row.recovery_by_grades_pct)).filter(Number.isFinite);
-  const range = (values: number[]) => values.length ? { min: Math.min(...values), max: Math.max(...values), avg: values.reduce((a, b) => a + b, 0) / values.length } : null;
+  const summary=summarizeProcessAssays(periodResult.data,periodResult.count);
+  if(!summary)return NextResponse.json({error:'No se pudo verificar que el corte de ensayos esté completo.'},{status:503});
+  const {pendingRows,...metrics}=summary;
 
   return NextResponse.json({
-    period: { periodStart, dataThrough: through, totalShifts: rows.length, assayed: assayed.length, pending: pending.length, coveragePct: rows.length ? (assayed.length / rows.length) * 100 : 0, headGrade: range(vals('head_grade')), concentrateGrade: range(vals('concentrate_grade')), tailingsGrade: range(vals('tailings_grade')), recovery: range(recovery) },
-    pending: pending.map((row) => ({ plantShiftId: row.plant_shift_id, operationDate: row.operation_date, shiftCode: row.shift_code, state: row.metallurgy_state, sourceFile: row.source_file, sourceRow: row.source_row })),
+    period: { periodStart, dataThrough: through, ...metrics },
+    pending: pendingRows.map((row) => ({ plantShiftId: row.plant_shift_id, operationDate: row.operation_date, shiftCode: row.shift_code, state: row.metallurgy_state, sourceFile: row.source_file, sourceRow: row.source_row })),
     recent: recentResult.data || [],
     canonical,
     chemistrySectors,

@@ -117,6 +117,11 @@ function DispatchGanttBody(){
 
 function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLiveEvidence|null}) {
   if(unitKey==='despacho')return <DispatchGanttEvidence/>;
+  if(unitKey==='laboratorio')return <div className="space-y-2 rounded-md border px-3 py-2 text-sm">
+    <h4 className="font-medium">Respaldo analítico de Planta</h4>
+    <p>Revisa el corte de ensayos por turno en Química. Para vincular una muestra a un lote falta el registro original de Laboratorio.</p>
+    <Link href="/dashboard/produccion/quimica#cobertura-ensayes" className="font-medium underline underline-offset-4">Revisar cobertura de ensayes</Link>
+  </div>;
   if(!['minas','compras','planta','finanzas'].includes(unitKey))return null;
   if(!evidence)return <p className="text-xs text-muted-foreground">No se pudo consultar el respaldo operacional de esta revisión.</p>;
   if(unitKey==='minas'){
