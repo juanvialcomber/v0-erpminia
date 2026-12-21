@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
+import { trainingAttendanceLabel } from '@/lib/hse/training-attendance.mjs';
 import { toast } from 'sonner';
 import {
   AlertCircle,
@@ -35,6 +36,7 @@ type Capacitacion = {
   proveedor_instructor?: string | null;
   fecha_programada?: string | null;
   duracion_horas?: number | null;
+  cantidad_asistentes?: number | null;
   estado?: string | null;
 };
 
@@ -89,8 +91,8 @@ function formatTipo(value?: string | null) {
 const fetcher = async (url: string): Promise<ResponseData> => {
   const response = await fetch(url, { credentials: 'include' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) return {} as ResponseData;
-  return (payload || {}) as ResponseData;
+  if (!response.ok || !Array.isArray(payload?.data)) throw new Error(payload?.error || 'No se pudo consultar las capacitaciones.');
+  return payload as ResponseData;
 };
 
 export default function CapacitacionesPage() {
@@ -116,10 +118,10 @@ export default function CapacitacionesPage() {
     hora_inicio: '',
     hora_termino: '',
     duracion_horas: 0,
-    cantidad_asistentes: 0,
+    cantidad_asistentes: '',
   });
 
-  const { data, isLoading, mutate } = useSWR<ResponseData>('/api/sostenibilidad/capacitaciones', fetcher);
+  const { data, error, isLoading, mutate } = useSWR<ResponseData>('/api/sostenibilidad/capacitaciones', fetcher);
   const capacitaciones = data?.data ?? [];
 
   const filteredCapacitaciones = useMemo(() => {
@@ -163,7 +165,7 @@ export default function CapacitacionesPage() {
         hora_inicio: '',
         hora_termino: '',
         duracion_horas: 0,
-        cantidad_asistentes: 0,
+        cantidad_asistentes: '',
       });
       reload();
       toast.success('Capacitación creada');
@@ -254,11 +256,12 @@ export default function CapacitacionesPage() {
     if (file) void handleImportFile(file);
   };
 
+  const sourceAvailable = !isLoading && !error && !!data;
   const stats = {
     total: filteredCapacitaciones.length,
     planificadas: filteredCapacitaciones.filter((item) => item.estado === 'planificada').length,
     realizadas: filteredCapacitaciones.filter((item) => item.estado === 'realizada').length,
-    horas: filteredCapacitaciones.reduce((sum, item) => sum + (item.duracion_horas || 0), 0),
+    horas: filteredCapacitaciones.filter((item) => item.estado === 'realizada' && typeof item.duracion_horas==='number' && Number.isFinite(item.duracion_horas) && item.duracion_horas>0).reduce((sum, item) => sum + (item.duracion_horas ?? 0), 0),
   };
 
   return (
@@ -388,13 +391,13 @@ export default function CapacitacionesPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="cantidad_asistentes">Cantidad de asistentes</Label>
+                    <Label htmlFor="cantidad_asistentes">Asistentes previstos (opcional)</Label>
                     <Input
                       id="cantidad_asistentes"
                       type="number"
                       min="0"
                       value={formData.cantidad_asistentes}
-                      onChange={(event) => setFormData((prev) => ({ ...prev, cantidad_asistentes: Number(event.target.value) || 0 }))}
+                      onChange={(event) => setFormData((prev) => ({ ...prev, cantidad_asistentes: event.target.value }))}
                       placeholder="25"
                     />
                   </div>
@@ -527,7 +530,7 @@ export default function CapacitacionesPage() {
             <CardTitle className="text-sm font-medium text-muted-foreground">Planificadas</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.planificadas}</div>
+            <div className="text-2xl font-bold">{sourceAvailable ? stats.planificadas : '—'}</div>
             <p className="text-xs text-muted-foreground">Por realizar</p>
           </CardContent>
         </Card>
@@ -536,7 +539,7 @@ export default function CapacitacionesPage() {
             <CardTitle className="text-sm font-medium text-muted-foreground">Realizadas</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.realizadas}</div>
+            <div className="text-2xl font-bold">{sourceAvailable ? stats.realizadas : '—'}</div>
             <p className="text-xs text-muted-foreground">Completadas</p>
           </CardContent>
         </Card>
@@ -545,8 +548,8 @@ export default function CapacitacionesPage() {
             <CardTitle className="text-sm font-medium text-muted-foreground">Horas totales</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.horas}</div>
-            <p className="text-xs text-muted-foreground">Horas de capacitación</p>
+            <div className="text-2xl font-bold">{sourceAvailable && stats.horas>0 ? stats.horas : '—'}</div>
+            <p className="text-xs text-muted-foreground">Duración informada de sesiones realizadas</p>
           </CardContent>
         </Card>
       </div>
@@ -559,6 +562,11 @@ export default function CapacitacionesPage() {
         <CardContent>
           {isLoading ? (
             <p className="text-muted-foreground">Cargando...</p>
+          ) : !sourceAvailable ? (
+            <div role="alert" className="space-y-3 py-4 text-sm text-muted-foreground">
+              <p>{error?.message || 'No se pudo verificar la fuente de capacitaciones.'}</p>
+              <Button type="button" variant="outline" onClick={reload}>Reintentar</Button>
+            </div>
           ) : filteredCapacitaciones.length === 0 ? (
             <p className="py-8 text-center text-muted-foreground">No hay capacitaciones registradas</p>
           ) : (
@@ -571,6 +579,7 @@ export default function CapacitacionesPage() {
                     <th className="px-4 py-3 text-left font-medium">Proveedor</th>
                     <th className="px-4 py-3 text-left font-medium">Fecha</th>
                     <th className="px-4 py-3 text-left font-medium">Duración</th>
+                    <th className="px-4 py-3 text-left font-medium">Asistencia</th>
                     <th className="px-4 py-3 text-left font-medium">Estado</th>
                     <th className="px-4 py-3 text-right font-medium">Acciones</th>
                   </tr>
@@ -598,6 +607,7 @@ export default function CapacitacionesPage() {
                           {cap.duracion_horas || 0}h
                         </div>
                       </td>
+                      <td className="px-4 py-3">{trainingAttendanceLabel(cap.estado, cap.cantidad_asistentes)}</td>
                       <td className="px-4 py-3">
                         <Badge className={estadoStyles[cap.estado || ''] || 'bg-muted text-muted-foreground'}>
                           {cleanText(cap.estado) || 'Sin estado'}

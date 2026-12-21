@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSustainabilityContext } from '@/lib/api/sostenibilidad-mvp';
 import { loadXlsxModule, sheetToMatrix } from '@/lib/xlsx';
 
+import { AttendanceValueError, parseTrainingAttendance, TrainingStatusError, parseTrainingStatus, trainingImportPatch } from '@/lib/hse/training-attendance.mjs';
+
 type ImportTrainingRow = {
   nombre_capacitacion: string;
   tipo: string;
@@ -14,9 +16,9 @@ type ImportTrainingRow = {
   hora_inicio: string | null;
   hora_termino: string | null;
   duracion_horas: number;
-  cantidad_asistentes: number;
+  cantidad_asistentes: number | null;
   faenas_cargos: string[];
-  estado: 'planificada' | 'realizada' | 'cancelada';
+  estado: ReturnType<typeof parseTrainingStatus>;
 };
 
 function normalizeText(value: unknown) {
@@ -96,13 +98,6 @@ function parseFaenasCargos(value: unknown) {
   return parseList(value);
 }
 
-function normalizeEstado(value: unknown): ImportTrainingRow['estado'] {
-  const text = normalizeText(value).toLowerCase();
-  if (text === 'realizada' || text === 'realizado') return 'realizada';
-  if (text === 'cancelada' || text === 'cancelado') return 'cancelada';
-  return 'planificada';
-}
-
 function parseCsvRows(text: string): ImportTrainingRow[] {
   const lines = text.split(/\r?\n/).filter((line) => line.trim());
   if (lines.length < 2) return [];
@@ -123,13 +118,23 @@ function parseCsvRows(text: string): ImportTrainingRow[] {
     estado: headers.findIndex((h) => h.includes('estado')),
   };
 
-  return lines.slice(1).flatMap((line) => {
+  return lines.slice(1).flatMap((line,index) => {
     const values = line.split(';').map(normalizeText);
     const nombreCapacitacion = values[columns.nombre_capacitacion] || values[0] || '';
     const fechaProgramada = normalizeDate(values[columns.fecha_programada]);
 
     if (!nombreCapacitacion || !fechaProgramada) return [];
 
+    let attendance: number | null;
+    let estado: ReturnType<typeof parseTrainingStatus>;
+    try {
+      attendance = parseTrainingAttendance(values[columns.cantidad_asistentes]);
+      estado = parseTrainingStatus(values[columns.estado]);
+    }
+    catch (error) {
+      if (error instanceof AttendanceValueError || error instanceof TrainingStatusError) throw new AttendanceValueError(`Fila ${index+2}: ${error.message}`);
+      throw error;
+    }
     return [
       {
         nombre_capacitacion: nombreCapacitacion,
@@ -141,9 +146,9 @@ function parseCsvRows(text: string): ImportTrainingRow[] {
         hora_inicio: values[columns.hora_inicio] || null,
         hora_termino: values[columns.hora_termino] || null,
         duracion_horas: Number(values[columns.duracion_horas] || 0),
-        cantidad_asistentes: Number(values[columns.cantidad_asistentes] || 0),
+        cantidad_asistentes: attendance,
         faenas_cargos: parseFaenasCargos(values[columns.faenas_cargos]),
-        estado: normalizeEstado(values[columns.estado]),
+        estado,
       },
     ];
   });
@@ -190,8 +195,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: data || [] });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudieron cargar las capacitaciones';
-    console.error('[sostenibilidad][capacitaciones] GET fallback:', message);
-    return NextResponse.json({ data: [] });
+    console.error('[sostenibilidad][capacitaciones] GET:', message);
+    return NextResponse.json({ error: 'No se pudieron consultar las capacitaciones.' }, { status: 503 });
   }
 }
 
@@ -220,13 +225,14 @@ export async function POST(request: NextRequest) {
       for (const row of rows) {
         const fechaProgramada = normalizeDate(row.fecha_programada);
 
-        const { data: existing } = await context.supabase
+        const { data: existing, error: existingError } = await context.supabase
           .from('sostenibilidad_capacitaciones')
-          .select('id')
+          .select('id,estado')
           .eq('organization_id', context.organizationId)
           .eq('nombre_capacitacion', row.nombre_capacitacion)
           .eq('fecha_programada', fechaProgramada)
           .maybeSingle();
+        if(existingError)throw existingError;
 
         const payload = {
           organization_id: context.organizationId,
@@ -239,9 +245,7 @@ export async function POST(request: NextRequest) {
           hora_inicio: row.hora_inicio ? normalizeText(row.hora_inicio) : null,
           hora_termino: row.hora_termino ? normalizeText(row.hora_termino) : null,
           duracion_horas: row.duracion_horas,
-          cantidad_asistentes: row.cantidad_asistentes,
           faenas_cargos: row.faenas_cargos,
-          estado: row.estado,
           created_by: context.userId,
           updated_at: new Date().toISOString(),
         };
@@ -249,14 +253,14 @@ export async function POST(request: NextRequest) {
         if (existing?.id) {
           const { error } = await context.supabase
             .from('sostenibilidad_capacitaciones')
-            .update(payload)
+            .update({...payload,...trainingImportPatch(row.estado,row.cantidad_asistentes,existing.estado)})
             .eq('id', existing.id)
             .eq('organization_id', context.organizationId);
 
           if (error) throw error;
           updated += 1;
         } else {
-          const { error } = await context.supabase.from('sostenibilidad_capacitaciones').insert(payload);
+          const { error } = await context.supabase.from('sostenibilidad_capacitaciones').insert({...payload,estado:row.estado??'planificada',cantidad_asistentes:row.cantidad_asistentes});
           if (error) throw error;
           imported += 1;
         }
@@ -286,9 +290,9 @@ export async function POST(request: NextRequest) {
         hora_inicio: normalizeText(body.hora_inicio) || null,
         hora_termino: normalizeText(body.hora_termino) || null,
         duracion_horas: Number(body.duracion_horas || 0),
-        cantidad_asistentes: Number(body.cantidad_asistentes || 0),
+        cantidad_asistentes: parseTrainingAttendance(body.cantidad_asistentes),
         faenas_cargos: parseFaenasCargos(body.faenas_cargos),
-        estado: normalizeEstado(body.estado),
+        estado: parseTrainingStatus(body.estado) ?? 'planificada',
         created_by: context.userId,
         updated_at: new Date().toISOString(),
       })
@@ -299,6 +303,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ data }, { status: 201 });
   } catch (error) {
+    if(error instanceof AttendanceValueError || error instanceof TrainingStatusError)return NextResponse.json({error:error.message},{status:422});
     const message = error instanceof Error ? error.message : 'No se pudo crear la capacitacion';
     return NextResponse.json({ error: message }, { status: 500 });
   }
