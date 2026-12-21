@@ -36,6 +36,7 @@ type Capacitacion = {
   proveedor_instructor?: string | null;
   fecha_programada?: string | null;
   duracion_horas?: number | null;
+  cantidad_asistentes?: number | null;
   estado?: string | null;
 };
 
