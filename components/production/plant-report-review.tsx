@@ -5,6 +5,7 @@ import {Button} from '@/components/ui/button';
 import {chileDate} from '@/lib/production/plant-report-review.mjs';
 import type {PlantReviewProjection,PlantReviewScope,PlantReviewDocument} from '@/lib/production/plant-report-review.mjs';
 import type {BalanceReview} from '@/lib/production/metal-balance-review.mjs';
+import {projectBalanceCandidates} from '@/lib/production/balance-review-candidates.mjs';
 
 type Data=PlantReviewProjection & {sourceAvailable:boolean};
 const fetcher=async(url:string):Promise<Data>=>{
@@ -34,25 +35,27 @@ function ReportDetail({document}:{document:PlantReviewDocument}){
   </div>;
 }
 
-function MetalBalanceReview({review,officialCutoff}:{review:BalanceReview;officialCutoff?:string|null}){
+function MetalBalanceReview({review,officialCutoff,scope}:{review:BalanceReview;officialCutoff?:string|null;scope:PlantReviewScope}){
   const [showVersions,setShowVersions]=useState<string|null>(null);
-  const [onlyExceptions,setOnlyExceptions]=useState(true);
+  const [onlyExceptions,setOnlyExceptions]=useState(scope==='plant');
   const value=(n:number|null|undefined,precision=2)=>n==null?'—':n.toLocaleString('es-CL',{minimumFractionDigits:precision,maximumFractionDigits:precision});
   const [afterCutoff,setAfterCutoff]=useState(true);
   const eligible=review.turns.filter(t=>!officialCutoff||!afterCutoff||t.date>officialCutoff);
-  const rows=eligible.filter(t=>!onlyExceptions||t.issues.length>0);
+  const compared=projectBalanceCandidates(eligible);
+  const withIssues=compared.filter(r=>r.turn.issues.length>0||r.conflictingFields.length>0);
+  const rows=(onlyExceptions?withIssues:compared).slice().sort((a,b)=>Number(b.conflictingFields.length>0)-Number(a.conflictingFields.length>0));
   if(!review.turns.length&&!review.checks.length&&!review.unresolved.length)return null;
   const statuses={role_review:'Revisar si es subtotal',coverage_review:'Cobertura insuficiente',arithmetic_match:'Cuadra aritméticamente',mismatch:'Diferencia'};
   const src=(id:string)=>'/api/produccion/whatsapp-evidence/'+encodeURIComponent(id)+'?mode=plant';
   return <div className="space-y-3 border-y py-3">
-    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 className="font-medium">Balance por fecha y turno</h3><p className="text-xs text-muted-foreground">{format(eligible.length)} posiciones candidatas {officialCutoff&&afterCutoff?'posteriores al corte oficial':''} · {format(eligible.filter(t=>t.issues.length>0).length)} con observaciones. No son turnos oficiales ni se suman al cierre.</p></div>
+    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 className="font-medium">Balance por fecha y turno</h3><p className="text-xs text-muted-foreground">{format(eligible.length)} posiciones candidatas {officialCutoff&&afterCutoff?'posteriores al corte oficial':''} · {format(withIssues.length)} con observaciones. No son turnos oficiales ni se suman al cierre. Cuando las versiones discrepan, abre los originales; la tabla no elige un valor.</p></div>
       {officialCutoff?<label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={afterCutoff} onChange={e=>setAfterCutoff(e.target.checked)}/> Posteriores al {date(officialCutoff)}</label>:null}
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={onlyExceptions} onChange={e=>setOnlyExceptions(e.target.checked)}/> Solo excepciones</label></div>
     <div className="overflow-x-auto rounded-md border" tabIndex={0} role="region" aria-label="Conciliación de turnos">
       <table className="w-full text-xs"><thead className="bg-muted/30"><tr>{['Fecha / turno','Tratado (TMS)','Cabeza (%)','Conc. (%)','Relave (%)','Recup. informada / cálculo (%)','Revisión'].map(h=><th key={h} className="px-2 py-2 text-left">{h}</th>)}</tr></thead>
-      <tbody>{rows.map(t=>{const k=t.sourceSeries+'-'+t.date+'-'+t.shift;const v=t.latest;return <Fragment key={k}>
-        <tr className="border-t"><td className="px-2 py-2">{date(t.date)} · {t.shift}{review.turns.some(x=>x.sourceSeries!==t.sourceSeries)?' · Fuente '+t.sourceSeries:''}</td><td className="px-2 py-2 tabular-nums">{value(v?.values.treatedTms,3)}</td><td className="px-2 py-2">{value(v?.values.headGrade)}</td><td className="px-2 py-2">{value(v?.values.concentrateGrade)}</td><td className="px-2 py-2">{value(v?.values.tailGrade)}</td><td className="px-2 py-2">{value(v?.values.reportedRecovery)} / {value(v?.derivedRecovery)}</td><td className="px-2 py-2"><p>{t.issues.length?t.issues.join(' · '):'Cotejar original'}</p>{v?<Button size="sm" variant="ghost" aria-expanded={showVersions===k} onClick={()=>setShowVersions(showVersions===k?null:k)}>{t.versions.length} versiones</Button>:null}</td></tr>
-        {showVersions===k?<tr><td colSpan={7} className="bg-muted/20 p-3 space-y-2">{t.versions.map((version,i)=><div key={version.attachmentId+'-'+version.tableIndex+'-'+version.rowIndex+'-'+i} className="flex flex-wrap justify-between gap-2"><span>#{version.messageId} · Tabla {version.tableIndex+1}, fila {version.rowIndex+1} · {value(version.values.treatedTms,3)} TMS · {value(version.values.reportedRecovery)}% · {version.issues.join(' · ')||'sin diferencia detectada'}</span><a className="underline" href={src(version.attachmentId)} target="_blank" rel="noopener noreferrer">Original</a></div>)}</td></tr>:null}
+      <tbody>{rows.map(({turn:t,visible,conflictingFields})=>{const k=t.sourceSeries+'-'+t.date+'-'+t.shift;const field=(key:keyof typeof visible,precision=2)=>conflictingFields.includes(key)?'En conflicto':value(visible[key],precision);return <Fragment key={k}>
+        <tr className="border-t"><td className="px-2 py-2">{date(t.date)} · {t.shift}{review.turns.some(x=>x.sourceSeries!==t.sourceSeries)?' · Fuente '+t.sourceSeries:''}</td><td className="px-2 py-2 tabular-nums">{field('treatedTms',3)}</td><td className="px-2 py-2">{field('headGrade')}</td><td className="px-2 py-2">{field('concentrateGrade')}</td><td className="px-2 py-2">{field('tailGrade')}</td><td className="px-2 py-2">{field('reportedRecovery')} / {field('derivedRecovery')}</td><td className="px-2 py-2"><p>{conflictingFields.length?'Lecturas distintas: revisar versiones':t.issues.length?t.issues.join(' · '):'Cotejar original'}</p>{t.versions.length?<Button size="sm" variant="ghost" aria-expanded={showVersions===k} onClick={()=>setShowVersions(showVersions===k?null:k)}>{t.versions.length} versiones</Button>:null}</td></tr>
+        {showVersions===k?<tr><td colSpan={7} className="bg-muted/20 p-3 space-y-2">{t.versions.map((version,i)=><div key={version.attachmentId+'-'+version.tableIndex+'-'+version.rowIndex+'-'+i} className="flex flex-wrap justify-between gap-2"><span>#{version.messageId} · Tabla {version.tableIndex+1}, fila {version.rowIndex+1} · {value(version.values.treatedTms,3)} TMS · Cabeza {value(version.values.headGrade)}% · Conc. {value(version.values.concentrateGrade)}% · Relave {value(version.values.tailGrade)}% · Recup. {value(version.values.reportedRecovery)}% · {version.issues.join(' · ')||'Cotejar original'}</span><a className="underline" href={src(version.attachmentId)} target="_blank" rel="noopener noreferrer">Original</a></div>)}</td></tr>:null}
       </Fragment>})}</tbody></table>
     </div>
     {review.checks.length?<details className="text-xs"><summary className="cursor-pointer font-medium py-2">Control de subtotales · {review.checks.length}</summary><div className="space-y-2">{review.checks.map((c,i)=><div key={c.attachmentId+'-'+c.tableIndex+'-'+c.rowIndex+'-'+i} className="flex flex-wrap justify-between gap-2 border-b py-2"><span>#{c.messageId} · {statuses[c.status]} · Informado {value(c.reportedTms,3)} / suma {value(c.sumTms,3)} TMS · Diferencia {value(c.deltaTms,3)}</span><a className="underline" href={src(c.attachmentId)} target="_blank" rel="noopener noreferrer">Original</a></div>)}</div></details>:null}
@@ -92,7 +95,7 @@ export function PlantReportReview({scope='plant',officialCutoff}:{scope?:PlantRe
     {error?<p role="alert" className="text-sm text-destructive">{error.message}</p>:null}
     {!error&&data?<><p className="text-sm"><strong>{format(data.documents.length)}</strong> documentos candidatos · <strong>{format(data.rows)}</strong> filas extraídas{scope==='plant'?<span className="text-muted-foreground"> · {format(data.counts.unclassified)} fotografías sin clasificación de reporte · {format(data.counts.manual)} pendientes de extracción · {format(data.counts.unavailableMedia)} otros adjuntos no recuperados</span>:null}</p>
       {!data.sourceAvailable?<p className="text-sm text-muted-foreground">No hay una fuente de Planta habilitada.</p>:null}
-      {family==='Leyes y balance'&&data.balanceReview?<MetalBalanceReview review={data.balanceReview} officialCutoff={officialCutoff}/>:null}
+      {family==='Leyes y balance'&&data.balanceReview?<MetalBalanceReview key={month+'-'+scope} review={data.balanceReview} officialCutoff={officialCutoff} scope={scope}/>:null}
       {filtered.length?<div className="divide-y border-y">{visible.map(document=><div key={document.id} className="py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0"><p className="text-sm font-medium">{document.family} · {format(document.rows)} filas</p><p className="text-xs text-muted-foreground">Envío {date(document.sentDate)} · Fecha en encabezado: {date(document.documentDateCandidate)}</p></div>
