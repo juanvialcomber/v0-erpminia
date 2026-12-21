@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSustainabilityContext } from '@/lib/api/sostenibilidad-mvp';
 import { loadXlsxModule, sheetToMatrix } from '@/lib/xlsx';
 
+import { AttendanceValueError, parseTrainingAttendance } from '@/lib/hse/training-attendance.mjs';
+
 type ImportTrainingRow = {
   nombre_capacitacion: string;
   tipo: string;
@@ -14,7 +16,7 @@ type ImportTrainingRow = {
   hora_inicio: string | null;
   hora_termino: string | null;
   duracion_horas: number;
-  cantidad_asistentes: number;
+  cantidad_asistentes: number | null;
   faenas_cargos: string[];
   estado: 'planificada' | 'realizada' | 'cancelada';
 };
@@ -123,13 +125,19 @@ function parseCsvRows(text: string): ImportTrainingRow[] {
     estado: headers.findIndex((h) => h.includes('estado')),
   };
 
-  return lines.slice(1).flatMap((line) => {
+  return lines.slice(1).flatMap((line,index) => {
     const values = line.split(';').map(normalizeText);
     const nombreCapacitacion = values[columns.nombre_capacitacion] || values[0] || '';
     const fechaProgramada = normalizeDate(values[columns.fecha_programada]);
 
     if (!nombreCapacitacion || !fechaProgramada) return [];
 
+    let attendance: number | null;
+    try { attendance = parseTrainingAttendance(values[columns.cantidad_asistentes]); }
+    catch (error) {
+      if (error instanceof AttendanceValueError) throw new AttendanceValueError(`Fila ${index+2}: ${error.message}`);
+      throw error;
+    }
     return [
       {
         nombre_capacitacion: nombreCapacitacion,
@@ -141,7 +149,7 @@ function parseCsvRows(text: string): ImportTrainingRow[] {
         hora_inicio: values[columns.hora_inicio] || null,
         hora_termino: values[columns.hora_termino] || null,
         duracion_horas: Number(values[columns.duracion_horas] || 0),
-        cantidad_asistentes: Number(values[columns.cantidad_asistentes] || 0),
+        cantidad_asistentes: attendance,
         faenas_cargos: parseFaenasCargos(values[columns.faenas_cargos]),
         estado: normalizeEstado(values[columns.estado]),
       },
@@ -190,8 +198,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: data || [] });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudieron cargar las capacitaciones';
-    console.error('[sostenibilidad][capacitaciones] GET fallback:', message);
-    return NextResponse.json({ data: [] });
+    console.error('[sostenibilidad][capacitaciones] GET:', message);
+    return NextResponse.json({ error: 'No se pudieron consultar las capacitaciones.' }, { status: 503 });
   }
 }
 
@@ -222,7 +230,7 @@ export async function POST(request: NextRequest) {
 
         const { data: existing } = await context.supabase
           .from('sostenibilidad_capacitaciones')
-          .select('id')
+          .select('id,estado')
           .eq('organization_id', context.organizationId)
           .eq('nombre_capacitacion', row.nombre_capacitacion)
           .eq('fecha_programada', fechaProgramada)
@@ -249,7 +257,7 @@ export async function POST(request: NextRequest) {
         if (existing?.id) {
           const { error } = await context.supabase
             .from('sostenibilidad_capacitaciones')
-            .update(payload)
+            .update(row.cantidad_asistentes===null && existing.estado===row.estado ? Object.fromEntries(Object.entries(payload).filter(([key])=>key!=='cantidad_asistentes')) : payload)
             .eq('id', existing.id)
             .eq('organization_id', context.organizationId);
 
@@ -286,7 +294,7 @@ export async function POST(request: NextRequest) {
         hora_inicio: normalizeText(body.hora_inicio) || null,
         hora_termino: normalizeText(body.hora_termino) || null,
         duracion_horas: Number(body.duracion_horas || 0),
-        cantidad_asistentes: Number(body.cantidad_asistentes || 0),
+        cantidad_asistentes: parseTrainingAttendance(body.cantidad_asistentes),
         faenas_cargos: parseFaenasCargos(body.faenas_cargos),
         estado: normalizeEstado(body.estado),
         created_by: context.userId,
@@ -299,6 +307,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ data }, { status: 201 });
   } catch (error) {
+    if(error instanceof AttendanceValueError)return NextResponse.json({error:error.message},{status:422});
     const message = error instanceof Error ? error.message : 'No se pudo crear la capacitacion';
     return NextResponse.json({ error: message }, { status: 500 });
   }
