@@ -29,7 +29,8 @@ test('dense operational screens use progressive disclosure without removing prim
 
   assert.match(epp, /Nuevo EPP/);
   assert.match(epp, /Importar y catálogo inactivo/);
-  assert.match(epp, /Referencia minera/);
+  assert.match(epp, /Matriz de EPP por Cargo/);
+  assert.doesNotMatch(epp, /Referencia minera|No hay EPP vencidos/);
   assert.match(epp, /Trazabilidad real/);
 
   assert.match(legal, /Estados de pago candidatos/);
