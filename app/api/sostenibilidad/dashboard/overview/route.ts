@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeCorrectiveActionStatus } from '@/lib/api/sostenibilidad-mvp';
 
 type NumericStatsRow = {
   [key: string]: number | string | null | undefined;
@@ -50,7 +51,7 @@ function buildNcStats(rows: NonconformanceStatsRow[]): NumericStatsRow {
 
 function buildCaStats(rows: CorrectiveActionStatsRow[]): NumericStatsRow {
   const today = new Date().toISOString().slice(0, 10);
-  const isCompleted = (status: string | null) => status === 'completada' || status === 'cerrada';
+  const isCompleted = (status: string | null) => ['completed', 'verified'].includes(normalizeCorrectiveActionStatus(status));
   const completed = rows.filter((row) => isCompleted(row.status)).length;
 
   return {
@@ -77,31 +78,6 @@ export async function GET(request: NextRequest) {
     if (!bounds) return NextResponse.json({ error: 'Período inválido' }, { status: 400 });
 
     const orgId = access.organizationId;
-    const DEMO_ORG = '550e8400-e29b-41d4-a716-446655440000';
-
-    // Return mock data for demo organization - never mix with real data
-    if (orgId === DEMO_ORG) {
-      return NextResponse.json({
-        period,
-        overview: {
-          compliance_score: 78,
-          total_ncs: 2,
-          open_ncs: 2,
-          closed_ncs: 0,
-          overdue_cas: 1,
-          trend: 'stable',
-        },
-        nc_stats: { critical: 0, high: 1, medium: 1, low: 0 },
-        ca_stats: { total: 1, planned: 0, in_progress: 0, completed: 0, overdue: 1, completionRate: 0 },
-        trends: [],
-        top_risks: [
-          { id: '1', nc_number: 'NC-2025-001', title: 'Inspección equipo EX-001 vencida', severity: 'alta', status: 'abierta' },
-        ],
-        inspections_completed: 0,
-        generated_at: new Date().toISOString(),
-      });
-    }
-
     // Corrective actions inherit tenant ownership through their parent
     // nonconformance. The corrective-actions table itself has no organization_id.
     const { data: orgNonconformances, error: orgNonconformancesError } = await supabase
@@ -164,12 +140,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       period,
       overview: {
-        compliance_score: complianceData?.compliance_score ?? 0,
+        compliance_score: complianceData?.compliance_score ?? null,
         total_ncs: complianceData?.total_ncs ?? nc.total ?? 0,
         open_ncs: complianceData?.open_ncs ?? nc.open ?? 0,
         closed_ncs: complianceData?.closed_ncs ?? nc.closed ?? 0,
         overdue_cas: complianceData?.overdue_cas ?? ca.overdue ?? 0,
-        trend: complianceData?.trend ?? 'stable',
+        trend: complianceData?.trend ?? null,
       },
       nc_stats: nc,
       ca_stats: ca,
@@ -180,24 +156,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     console.error('Error fetching dashboard overview:', error);
-    const period = getCurrentPeriod();
-    return NextResponse.json({
-      period,
-      overview: {
-        compliance_score: 0,
-        total_ncs: 0,
-        open_ncs: 0,
-        closed_ncs: 0,
-        overdue_cas: 0,
-        trend: 'stable',
-      },
-      nc_stats: { critical: 0, high: 0, medium: 0, low: 0 },
-      ca_stats: { total: 0, planned: 0, in_progress: 0, completed: 0, overdue: 0, completionRate: 0 },
-      trends: [],
-      top_risks: [],
-      inspections_completed: 0,
-      generated_at: new Date().toISOString(),
-    });
+    return NextResponse.json({ error: 'No se pudo verificar el resumen HSE.' }, { status: 503 });
   }
 }
 
