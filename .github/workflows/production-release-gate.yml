@@ -45,8 +45,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm security:secrets
-      - run: pnpm migrations:check
-      - run: pnpm test
       - name: Certify availability concurrency with two PostgreSQL sessions
         run: bash scripts/test-availability-identity-concurrency.sh
+      # prebuild runs migration validation and ESLint; postbuild runs the full suite.
+      # Keep the local build until the exact-commit Vercel Preview is a verified gate.
       - run: pnpm build
