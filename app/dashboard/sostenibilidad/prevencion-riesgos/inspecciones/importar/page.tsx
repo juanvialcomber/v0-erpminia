@@ -22,7 +22,7 @@ export default function InspeccionesImportPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const downloadTemplate = () => {
-    const headers = ['TIPO', 'NUMERO_INSPECCION', 'FECHA_PLANIFICADA', 'FAENA', 'INSPECTOR', 'HALLAZGOS_COUNT', 'ESTADO', 'EMPRESA_EXTERNA', 'CONTACTO_EXTERNO'];
+    const headers = ['TIPO', 'NUMERO_INSPECCION', 'FECHA_PLANIFICADA', 'FECHA_REALIZADA', 'FAENA', 'INSPECTOR', 'HALLAZGOS_COUNT', 'ESTADO', 'EMPRESA_EXTERNA', 'CONTACTO_EXTERNO'];
     const csv = [headers]
       .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';'))
       .join('\n');
@@ -161,10 +161,10 @@ export default function InspeccionesImportPage() {
             <AlertDescription>
               <p className="mb-2 font-semibold">Columnas esperadas:</p>
               <div className="rounded bg-muted p-2 font-mono text-sm">
-                TIPO | NUMERO_INSPECCION | FECHA_PLANIFICADA | FAENA | INSPECTOR | HALLAZGOS_COUNT | ESTADO | EMPRESA_EXTERNA | CONTACTO_EXTERNO
+                TIPO | NUMERO_INSPECCION | FECHA_PLANIFICADA | FECHA_REALIZADA | FAENA | INSPECTOR | HALLAZGOS_COUNT | ESTADO | EMPRESA_EXTERNA | CONTACTO_EXTERNO
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
-                FECHA_PLANIFICADA acepta fechas de Excel o texto en formato YYYY-MM-DD, DD/MM/YYYY o DD-MM-YYYY.
+                FECHA_REALIZADA es obligatoria para inspecciones realizadas o cerradas. Déjala vacía si solo está planificada.
               </p>
             </AlertDescription>
           </Alert>

@@ -4,10 +4,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSustainabilityContext } from '@/lib/api/sostenibilidad-mvp';
 import { loadXlsxModule, sheetToMatrix } from '@/lib/xlsx';
 
+import { InspectionDateError, parseInspectionActualDate } from '@/lib/hse/inspection-actual-date.mjs';
+
 type ImportInspectionRow = {
   tipo: 'internas' | 'externas';
   numero_inspeccion: string;
   fecha_planificada: string;
+  fecha_realizada: string | null;
   faena: string;
   inspector: string;
   hallazgos_count: number;
@@ -92,6 +95,7 @@ function parseRows(text: string): ImportInspectionRow[] {
     tipo: headers.findIndex((h) => h.includes('tipo')),
     numero_inspeccion: headers.findIndex((h) => h.includes('numero') || h.includes('inspeccion')),
     fecha_planificada: headers.findIndex((h) => h.includes('fecha') && (h.includes('plan') || h.includes('program'))),
+    fecha_realizada: headers.findIndex((h) => /^fecha[ _]+realizada$/.test(h)),
     faena: headers.findIndex((h) => h.includes('faena')),
     inspector: headers.findIndex((h) => h.includes('inspector')),
     hallazgos_count: headers.findIndex((h) => h.includes('hallazgo')),
@@ -100,7 +104,7 @@ function parseRows(text: string): ImportInspectionRow[] {
     contacto_externo: headers.findIndex((h) => h.includes('contacto')),
   };
 
-  return lines.slice(1).flatMap((line) => {
+  return lines.slice(1).flatMap((line, index) => {
     const values = line.split(';').map(normalizeText);
     const numero_inspeccion = values[columns.numero_inspeccion] || '';
     const fecha_planificada = normalizeDateValue(values[columns.fecha_planificada]);
@@ -108,15 +112,24 @@ function parseRows(text: string): ImportInspectionRow[] {
     const inspector = values[columns.inspector] || '';
     if (!numero_inspeccion || !fecha_planificada || !faena || !inspector) return [];
 
+    const estado = normalizeEstado(values[columns.estado]);
+    let fecha_realizada: string | null;
+    try { fecha_realizada = parseInspectionActualDate(values[columns.fecha_realizada], estado); }
+    catch (error) {
+      if (error instanceof InspectionDateError) throw new InspectionDateError(`Fila ${index+2}: ${error.message}`);
+      throw error;
+    }
+
     return [
       {
         tipo: normalizeTipo(values[columns.tipo]),
         numero_inspeccion,
         fecha_planificada,
+        fecha_realizada,
         faena,
         inspector,
         hallazgos_count: Number(values[columns.hallazgos_count] || 0),
-        estado: normalizeEstado(values[columns.estado]),
+        estado,
         empresa_externa: values[columns.empresa_externa] || undefined,
         contacto_externo: values[columns.contacto_externo] || undefined,
       },
@@ -132,7 +145,7 @@ async function parseWorkbook(file: File) {
   const rows = sheetToMatrix(xlsx, sheet, true);
   if (!rows.length) return [];
 
-  const csvText = [rows[0].map((value) => normalizeText(value)).join(';'), ...rows.slice(1).map((row) => row.map((value) => normalizeText(value)).join(';'))].join('\n');
+  const csvText = [rows[0].map((value) => normalizeText(value)).join(';'), ...rows.slice(1).map((row) => row.map((value) => value instanceof Date && Number.isFinite(value.getTime()) ? value.toISOString().slice(0,10) : normalizeText(value)).join(';'))].join('\n');
   return parseRows(csvText);
 }
 
@@ -209,7 +222,7 @@ export async function POST(request: NextRequest) {
           organization_id: context.organizationId,
           numero_inspeccion: normalizeNumero(row.numero_inspeccion),
           fecha_planificada: row.fecha_planificada,
-          fecha_realizada: row.estado === 'realizada' ? row.fecha_planificada : null,
+          fecha_realizada: row.fecha_realizada,
           faena: normalizeText(row.faena),
           inspector: normalizeText(row.inspector),
           hallazgos_count: row.hallazgos_count,
@@ -244,17 +257,19 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+    const estado = normalizeEstado(body.estado);
+    const fechaRealizada = parseInspectionActualDate(body.fecha_realizada, estado);
     const table = resolveInspectionTable(normalizeTipo(body.tipo));
 
     const payload: Record<string, unknown> = {
       organization_id: context.organizationId,
       numero_inspeccion: normalizeNumero(body.numero_inspeccion),
       fecha_planificada: body.fecha_planificada,
-      fecha_realizada: body.estado === 'realizada' ? body.fecha_planificada : null,
+      fecha_realizada: fechaRealizada,
       faena: normalizeText(body.faena),
       inspector: normalizeText(body.inspector),
       hallazgos_count: Number(body.hallazgos_count || 0),
-      estado: normalizeEstado(body.estado),
+      estado,
       created_by: context.userId,
       updated_at: new Date().toISOString(),
     };
@@ -274,6 +289,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ data }, { status: 201 });
   } catch (error) {
+    if (error instanceof InspectionDateError) return NextResponse.json({ error: error.message }, { status: 422 });
     const message = error instanceof Error ? error.message : 'No se pudo crear la inspección';
     return NextResponse.json({ error: message }, { status: 500 });
   }
@@ -285,16 +301,17 @@ export async function PUT(request: NextRequest) {
 
   try {
     const body = await request.json();
+    const estado = normalizeEstado(body.estado);
+    const fechaRealizada = parseInspectionActualDate(body.fecha_realizada, estado);
     const table = resolveInspectionTable(normalizeTipo(body.tipo));
 
     const payload: Record<string, unknown> = {
       fecha_planificada: body.fecha_planificada,
-      fecha_realizada:
-        normalizeEstado(body.estado) === 'realizada' ? body.fecha_realizada || body.fecha_planificada : null,
+      fecha_realizada: fechaRealizada,
       faena: normalizeText(body.faena),
       inspector: normalizeText(body.inspector),
       hallazgos_count: Number(body.hallazgos_count || 0),
-      estado: normalizeEstado(body.estado),
+      estado,
       updated_at: new Date().toISOString(),
     };
 
@@ -315,6 +332,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ data });
   } catch (error) {
+    if (error instanceof InspectionDateError) return NextResponse.json({ error: error.message }, { status: 422 });
     const message = error instanceof Error ? error.message : 'No se pudo actualizar la inspección';
     return NextResponse.json({ error: message }, { status: 500 });
   }
