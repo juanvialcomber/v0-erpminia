@@ -19,12 +19,24 @@ test('rejects invalid dates, missing weights and non-integer kg',()=>{
     assert.throws(()=>parse([x]),/formato/);
   assert.throws(()=>parseDispatchReview('a'.repeat(131073)),/grande/);
 });
-test('opens the review on Despachos without API or persistence',()=>{
+test('opens the local review before any explicit storage action',()=>{
   const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
   const page=read('../app/dashboard/produccion/despachos/page.tsx');
   assert.match(page,/<DispatchDocumentReview\s*\/>/);
   const ui=read('../components/production/dispatch-document-review.tsx');
-  assert.match(ui,/parseDispatchReview\(await file.text\(\)\)/);
+  assert.match(ui,/parseDispatchReview\(document\)/);
   assert.match(ui,/No acredita guía, patente, ticket de pesaje ni entrega/);
-  assert.doesNotMatch(ui,/fetch\(|localStorage|sessionStorage|indexedDB|supabase/i);
+  assert.doesNotMatch(ui,/localStorage|sessionStorage|indexedDB|supabase/i);
+  assert.match(ui,/período según filas/);
+});
+
+test('persistence is restricted to admin with production module, exact tenant and immutable content',()=>{
+ const api=readFileSync(new URL('../app/api/produccion/despachos/cotejos/route.ts',import.meta.url),'utf8');
+ assert.match(api,/await requireAdmin\(request\)/);
+ assert.match(api,/admin\.organizationId!==scope\.organizationId/);
+ assert.match(api,/requireModuleAccess\(request,MODULE_KEYS\.PROD_OPERACIONES,write\)/);
+ assert.match(api,/despacho-cotejos-v1\/\$\{scope\.organizationId\}/);
+ assert.match(api,/upsert:false/);
+ assert.doesNotMatch(api,/production_concentrate_shipments|\.rpc\(/);
+ assert.match(api,/Cache-Control':'private, no-store/);
 });
