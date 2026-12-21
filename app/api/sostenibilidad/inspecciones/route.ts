@@ -63,7 +63,7 @@ function normalizeDateValue(value: unknown) {
 }
 
 function normalizeHeader(value: unknown) {
-  return normalizeText(value)
+  return normalizeText(value).replace(/^"(.*)"$/, '$1').trim()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();

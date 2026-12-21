@@ -102,13 +102,7 @@ function buildTemplateCsv() {
     'SCHEDULED_COMPLETION_DATE',
     'STATUS',
   ];
-  const rows = [
-    ['uuid-nc-1', 'NC-2026-0001', 'Inspeccionar y corregir hallazgo principal', 'alta', '2026-07-15', 'planned'],
-    ['', 'NC-2026-0002', 'Cerrar observación secundaria', 'media', '2026-07-20', 'in_progress'],
-  ];
-  return [headers, ...rows]
-    .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';'))
-    .join('\n');
+  return headers.join(';');
 }
 
 export default function CorrectiveActionsImportPage() {
@@ -292,7 +286,7 @@ export default function CorrectiveActionsImportPage() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={downloadTemplate}>
             <Download className="mr-2 h-4 w-4" />
-            Plantilla Excel
+            Plantilla CSV sin datos
           </Button>
           <Button asChild>
             <Link href="/dashboard/sostenibilidad/prevencion-riesgos/acciones-correctivas">

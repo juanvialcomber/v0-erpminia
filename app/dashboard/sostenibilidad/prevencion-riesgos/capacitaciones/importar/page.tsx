@@ -37,13 +37,7 @@ export default function CapacitacionesImportPage() {
       'FAENAS_CARGOS',
       'ESTADO',
     ];
-    const rows = [
-      ['Inducción seguridad minera', 'Inducción', 'Ingreso seguro a faena', 'Programa anual 2026', 'Prevención Chile', '2026-07-10', '09:00', '13:00', '4', '18', 'Operaciones;Mantención', 'planificada'],
-      ['Uso de EPP', 'Charla de Seguridad', 'Refuerzo uso correcto', 'Programa anual 2026', 'Equipo HSE', '2026-07-12', '14:00', '16:00', '2', '25', 'Toda la operación', 'realizada'],
-    ];
-    const csv = [headers, ...rows]
-      .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';'))
-      .join('\n');
+    const csv = headers.join(';');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -137,7 +131,7 @@ export default function CapacitacionesImportPage() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={downloadTemplate}>
             <Download className="mr-2 h-4 w-4" />
-            Plantilla Excel
+            Plantilla CSV sin datos
           </Button>
           <Button asChild>
             <Link href="/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones">
