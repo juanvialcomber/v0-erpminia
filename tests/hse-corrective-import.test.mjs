@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { importCorrectiveRows, readCorrectiveImportStatus } from '../lib/hse/corrective-import.mjs';
 
 const fixture = (overrides = {}) => ({ ncId: 'A', ncNumber: '', actionDescription: 'Revisión', scheduledCompletionDate: '2026-12-21', priority: 'media', status: undefined, ...overrides });
-const existing = [{ id: 'record', action_description: 'revision', scheduled_completion_date: '2026-12-21', status: 'verified' }];
+const existing = [{ id: 'record', action_description: 'revision', scheduled_completion_date: '2026-12-21', status: 'in_progress' }];
 const verifiedList = (data) => ({ complete: true, data, total: data.length });
 const io = (patch = {}) => ({ resolveNc: (row) => row.ncId || (row.ncNumber === 'case-a' ? 'A' : ''), loadExisting: async () => verifiedList(existing), save: async (_payload, id) => ({ id: id ?? 'new' }), ...patch });
 
@@ -50,4 +50,48 @@ test('an unconfirmed write halts that case, not other verified cases', async () 
 });
 test('a header-only file does not report success', async () => {
   assert.equal((await importCorrectiveRows([], io())).failed, 1);
+});
+
+test('new closure requires a real valid non-future date, not the scheduled date', async () => {
+  for (const actualCompletionDate of ['', '2020-02-30', '02/03/2020', '9999-01-01']) {
+    const result = await importCorrectiveRows([fixture({ status: 'completed', actualCompletionDate })], io({
+      loadExisting: async () => verifiedList([]), save: async () => assert.fail('must not write invalid closure'),
+    }));
+    assert.equal(result.failed, 1);
+  }
+  const result = await importCorrectiveRows([fixture({ status: 'completed', actualCompletionDate: '2020-02-29' })], io({
+    loadExisting: async () => verifiedList([]), save: async (payload) => {
+      assert.equal(payload.status, 'completed');
+      assert.equal(payload.actual_completion_date, '2020-02-29');
+      assert.equal(payload.scheduled_completion_date, '2026-12-21');
+      return { id: 'new' };
+    },
+  }));
+  assert.equal(result.created, 1);
+});
+test('blank date preserves previously reported date; an open action cannot receive a date', async () => {
+  const result = await importCorrectiveRows([fixture({ status: 'completed', actualCompletionDate: '' })], io({
+    loadExisting: async () => verifiedList([{ ...existing[0], actual_completion_date: '2020-02-29', status: 'completed' }]),
+    save: async (payload, id) => { assert.equal(Object.hasOwn(payload, 'actual_completion_date'), false); return { id }; },
+  }));
+  assert.equal(result.updated, 1);
+  const denied = await importCorrectiveRows([fixture({ status: 'planned', actualCompletionDate: '2020-02-29' })], io({
+    save: async () => assert.fail('must not write closure date on open action'),
+  }));
+  assert.equal(denied.failed, 1);
+});
+test('verified actions reject changes and same-date reimport never writes', async () => {
+  for (const previousDate of ['2020-02-29', null]) {
+    const adapter = io({
+      loadExisting: async () => verifiedList([{ ...existing[0], status: 'verified', actual_completion_date: previousDate }]),
+      save: async () => assert.fail('must not write a verified action'),
+    });
+    for (const row of [fixture({ actualCompletionDate: '2020-03-01' }), fixture({ status: 'completed' }), fixture({ status: 'planned' })]) {
+      assert.equal((await importCorrectiveRows([row], adapter)).failed, 1);
+    }
+    const same = await importCorrectiveRows([fixture({ actualCompletionDate: previousDate ?? '' })], adapter);
+    assert.equal(same.unchanged, 1);
+    assert.equal(same.failed, 0);
+    assert.equal(same.updated, 0);
+  }
 });
