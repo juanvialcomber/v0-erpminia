@@ -6,6 +6,7 @@ import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { resolveWorkshopHeadScope, workshopHeadOrderFilter } from '@/lib/maintenance/workshop-site-scope';
 import { canBypassAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { canLeaveFluidsUnreported, isScheduledPreventiveOrder } from '@/lib/maintenance/planned-close-policy.mjs';
+import { validDelegatedDeclaration } from '@/lib/maintenance/work-order-close-delegation';
 import { isFluidClosureDeclarationCurrent } from '@/lib/maintenance/fluid-closure-consistency.mjs';
 
 type CloseQueueRow = {
@@ -222,10 +223,12 @@ export async function GET(request: NextRequest) {
       }
       for (const id of chunk) {
         const declaration = latestByOrder.get(id) || null;
+        const delegated = await validDelegatedDeclaration(context, id, declaration);
         const valid = isFluidClosureDeclarationCurrent(
           declaration,
-          mechanicByOrder.get(id),
+          delegated ? declaration?.actor_id : mechanicByOrder.get(id),
           usageByOrder.get(id) || [],
+          delegated,
         );
         if (valid) validFluidDeclarations.add(id);
         else if (declaration) fluidReconfirmationRequired.add(id);

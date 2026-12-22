@@ -5,6 +5,8 @@ import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { canLeaveFluidsUnreported, isScheduledPreventiveOrder } from '@/lib/maintenance/planned-close-policy.mjs';
+import { readCloseDelegation, validDelegatedDeclaration } from '@/lib/maintenance/work-order-close-delegation';
+import { isFluidClosureDeclarationCurrent } from '@/lib/maintenance/fluid-closure-consistency.mjs';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 
 // First production READY deployment enforcing the mechanic's fluid declaration.
@@ -54,7 +56,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const { data: workOrder, error: workOrderError } = await context.supabase
     .from('maintenance_work_orders')
-    .select('id,status,work_order_number,closed_at,created_by,work_type,scheduled_date')
+    .select('id,status,work_order_number,closed_at,closed_by,created_by,work_type,scheduled_date')
     .eq('organization_id', context.organizationId)
     .eq('id', id)
     .maybeSingle();
@@ -97,7 +99,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const { data: fluidUsage, error: fluidUsageError } = await context.supabase
     .from('maintenance_fluid_usage_records')
-    .select('id,fluid_name,quantity_liters,total_cost,cost_state,warehouse_code,used_at')
+    .select('id,fluid_name,quantity_liters,total_cost,cost_state,warehouse_code,used_at,created_at,updated_at')
     .eq('organization_id', context.organizationId)
     .eq('work_order_id', id)
     .order('used_at', { ascending: true });
@@ -115,6 +117,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     plannedFluidsUnreported = capability.data === true && !capability.error
       && canLeaveFluidsUnreported(workOrder, fluidDeclaration, fluidUsage?.length, count);
   }
+  const delegatedDeclaration = await validDelegatedDeclaration(context, id, fluidDeclaration);
+  const validSupervisorEvidence = delegatedDeclaration
+    && isFluidClosureDeclarationCurrent(fluidDeclaration, fluidDeclaration?.actor_id, fluidUsage || [], true);
+  const independentReviewer = !(delegatedDeclaration && fluidDeclaration?.actor_id === context.userId)
+    && !(workOrder.closed_by === context.userId && (await readCloseDelegation(context, id))?.supervisor_profile_id === context.userId);
   const reviewer = await getReviewerPerson(context);
   // A deploy to main can precede its additive database migration. When this
   // capability is absent, preserve the existing confirmation requirement.
@@ -130,14 +137,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     fluidUsage: fluidUsage || [],
     legacyFluidDeclarationExemption,
     plannedFluidsUnreported,
+    reviewRequiresIndependentSupervisor: Boolean(reviewer) && !independentReviewer,
     review: review || {
       status: String(workOrder.status || '') === 'completed' ? 'pending' : null,
       decision_note: null,
       reviewed_by_name: null,
       reviewed_at: null,
     },
-    canApprove: Boolean(reviewer)
-      && (hasValidFluidDeclaration || legacyFluidDeclarationExemption || plannedFluidsUnreported)
+    canApprove: Boolean(reviewer) && independentReviewer
+      && (hasValidFluidDeclaration || legacyFluidDeclarationExemption || plannedFluidsUnreported || validSupervisorEvidence)
       && String(workOrder.status || '') === 'completed'
       && review?.status !== 'approved',
     canReject: Boolean(reviewer)
@@ -164,7 +172,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { data: workOrder, error: workOrderError } = await context.supabase
     .from('maintenance_work_orders')
-    .select('id,status,work_order_number,canonical_asset_id,created_by,closed_at,work_type,scheduled_date')
+    .select('id,status,work_order_number,canonical_asset_id,created_by,closed_at,closed_by,work_type,scheduled_date')
     .eq('organization_id', context.organizationId)
     .eq('id', id)
     .maybeSingle();
@@ -211,6 +219,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   // A previously closed OT must not be silently reclassified as "no oil used".
   // Legacy exception applies only to closures BEFORE the policy was live and with
   // no mechanic declaration or recorded fluid usage. New OT still require the mechanic.
+  const delegatedDeclaration = await validDelegatedDeclaration(context, id, fluidDeclaration);
+  if ((delegatedDeclaration && fluidDeclaration?.actor_id === context.userId)
+      || (workOrder.closed_by === context.userId && (await readCloseDelegation(context, id))?.supervisor_profile_id === context.userId)) {
+    return NextResponse.json({ error: 'Un supervisor distinto debe aprobar el cierre delegado.' }, { status: 409 });
+  }
+  let validSupervisorEvidence = false;
+  if (delegatedDeclaration) {
+    const { data: usages, error } = await context.supabase.from('maintenance_fluid_usage_records')
+      .select('created_at,updated_at').eq('organization_id', context.organizationId).eq('work_order_id', id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    validSupervisorEvidence = isFluidClosureDeclarationCurrent(fluidDeclaration, fluidDeclaration?.actor_id, usages || [], true);
+  }
   let legacyFluidDeclarationExemption = false;
   let plannedFluidsUnreported = false;
   if (!fluidDeclaration) {
@@ -231,7 +251,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         && canLeaveFluidsUnreported(workOrder, fluidDeclaration, fluidUsageCount, count);
     }
   }
-  if (!legacyFluidDeclarationExemption && !plannedFluidsUnreported && (!fluidDeclaration || (fluidDeclaration.payload as any)?.declared_by_assigned_executor !== true)) {
+  if (!legacyFluidDeclarationExemption && !plannedFluidsUnreported && !validSupervisorEvidence && (!fluidDeclaration || (fluidDeclaration.payload as any)?.declared_by_assigned_executor !== true)) {
     return NextResponse.json(
       { error: 'El mecánico asignado debe completar la declaración de aceites/fluidos antes de la aprobación de Ariel o Mauricio.' },
       { status: 409 },
