@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 const BOX_FIELDS = 'id,drill_hole_id,box_code,box_number,from_m,to_m,storage_location,received_at,version';
 const HOLE_FIELDS = 'id,hole_code,drilling_domain,campaign_id,mine_source_id,mine_sector_id,drilled_depth_m,planned_depth_m,drill_rig_asset_id,status';
 const HOLE_DETAIL_FIELDS = `id,hole_code,drilling_domain,campaign_id,mine_source_id,mine_sector_id,drilled_depth_m,planned_depth_m,drill_rig_asset_id,status,collar_easting,collar_northing,collar_elevation,coordinate_reference` as const;
+const MOVEMENT_PAGE_SIZE = 30;
 const headers = { 'Cache-Control': 'private, no-store' };
 const response = (data: object, status = 200) => NextResponse.json(data, { status, headers });
 function migrationMissing(error: { code?: string } | null | undefined) {
@@ -29,6 +30,7 @@ export async function GET(request: NextRequest) {
     if (holeId !== null && !TESTIGOTECA_UUID.test(holeId)) return response({ error: 'Identificador de sondaje inválido.' }, 400);
     if (needle && !boxCode(needle)) return response({ error: 'Busca por código de sondaje o caja.' }, 400);
     const canWrite = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.PROD_GEOLOGIA) === 'ED';
+    if (!holeId && query.get('history') === 'box') return response({ error: 'Selecciona un sondaje.' }, 400);
     if (!holeId) {
       let holeQuery = supabase.from('production_drill_holes').select(HOLE_FIELDS).eq('organization_id', organizationId);
       if (needle) holeQuery = holeQuery.ilike('hole_code', '%' + needle.replace(/_/g, '\\_') + '%');
@@ -48,12 +50,45 @@ export async function GET(request: NextRequest) {
     if (hole.error) return response({ error: 'No se pudo consultar el sondaje.' }, 500);
     if (!hole.data) return response({ error: 'Sondaje no encontrado.' }, 404);
     const h = hole.data;
+    const movementQuery = () => supabase.from('production_geology_core_box_events')
+      .select('box_id,event_type,previous_location,storage_location,reason,actor_id,recorded_at,version,production_geology_core_boxes!inner(drill_hole_id,box_code)')
+      .eq('organization_id', organizationId).eq('production_geology_core_boxes.organization_id', organizationId)
+      .eq('production_geology_core_boxes.drill_hole_id', holeId);
+    type MovementRows = NonNullable<Awaited<ReturnType<typeof movementQuery>>['data']>;
+    async function withActorNames(rows: MovementRows) {
+      const actorIds = [...new Set(rows.map(e => e.actor_id).filter((id): id is string => typeof id === 'string' && TESTIGOTECA_UUID.test(id)))];
+      const actors = actorIds.length ? await supabase.from('profiles').select('id,full_name')
+        .eq('organization_id', organizationId).in('id', actorIds) : {data:[],error:null};
+      if (actors.error) return null;
+      const names = new Map((actors.data || []).map(p => [p.id, p.full_name]));
+      return rows.map(({actor_id, ...event}) => ({...event, actorName: names.get(actor_id) || null}));
+    }
+
+    if (query.get('history') === 'box') {
+      if (!boxId) return response({ error: 'Selecciona una caja para consultar su historial.' }, 400);
+      const before = query.get('beforeVersion');
+      const cursor = before === null ? null : Number(before);
+      if (before !== null && (!/^[1-9][0-9]{0,9}$/.test(before) || cursor === null || cursor > 2147483647)) {
+        return response({ error: 'Página de movimientos inválida.' }, 400);
+      }
+      const box = await supabase.from('production_geology_core_boxes').select('id')
+        .eq('organization_id', organizationId).eq('drill_hole_id', holeId).eq('id', boxId).maybeSingle();
+      if (box.error) return response({ error: 'No se pudo verificar la caja.' }, migrationMissing(box.error) ? 503 : 500);
+      if (!box.data) return response({ error: 'Caja no encontrada en este sondaje.' }, 404);
+      const scoped = movementQuery().eq('box_id', boxId);
+      if (cursor !== null) scoped.lt('version', cursor);
+      const page = await scoped.order('version', {ascending:false}).limit(MOVEMENT_PAGE_SIZE + 1);
+      if (page.error) return response({ error: 'No se pudo consultar el historial de la caja.' }, migrationMissing(page.error) ? 503 : 500);
+      const rows = page.data || [];
+      const visible = rows.slice(0, MOVEMENT_PAGE_SIZE);
+      const movements = await withActorNames(visible);
+      if (!movements) return response({ error: 'No se pudo verificar el historial de custodia.' }, 500);
+      return response({ movements, nextBeforeVersion: rows.length > MOVEMENT_PAGE_SIZE ? visible[MOVEMENT_PAGE_SIZE - 1].version : null });
+    }
     const [boxes, movements, reports, profile, photos, exactBox] = await Promise.all([
       supabase.from('production_geology_core_boxes').select(BOX_FIELDS)
         .eq('organization_id', organizationId).eq('drill_hole_id', holeId).order('box_number').limit(501),
-      supabase.from('production_geology_core_box_events').select('box_id,event_type,previous_location,storage_location,reason,actor_id,recorded_at,version,production_geology_core_boxes!inner(drill_hole_id,box_code)')
-        .eq('organization_id', organizationId).eq('production_geology_core_boxes.organization_id', organizationId)
-        .eq('production_geology_core_boxes.drill_hole_id', holeId).order('recorded_at',{ascending:false}).limit(30),
+      movementQuery().order('recorded_at',{ascending:false}).order('box_id').order('version',{ascending:false}).limit(MOVEMENT_PAGE_SIZE),
       supabase.from('production_drilling_source_reports')
         .select('canonical_asset_id,operation_date,source_file,source_sheet,source_row,box_count')
         .eq('organization_id', organizationId).eq('canonical_drill_hole_id', holeId).order('operation_date',{ascending:false}).limit(1001),
@@ -83,14 +118,11 @@ export async function GET(request: NextRequest) {
     const boxRows = (boxes.data || []).slice(0, 500);
     const matchedBox = exactBox.data;
     if (matchedBox && !boxRows.some(b => b.id === matchedBox.id)) boxRows.push(matchedBox);
-    const eventRows = movements.data || [];
-    const actorIds = [...new Set(eventRows.map(e => e.actor_id).filter((id): id is string => typeof id === 'string' && TESTIGOTECA_UUID.test(id)))];
-    const actors = actorIds.length ? await supabase.from('profiles').select('id,full_name').eq('organization_id', organizationId).in('id', actorIds) : {data:[],error:null};
-    if (actors.error) return response({ error: 'No se pudo verificar el historial de custodia.' }, 500);
-    const actorNames = new Map((actors.data || []).map(p => [p.id, p.full_name]));
+    const eventRows = await withActorNames(movements.data || []);
+    if (!eventRows) return response({ error: 'No se pudo verificar el historial de custodia.' }, 500);
     return response({ hole: h, profile: profile.data, inventoryReady, canWrite,
       boxes: boxRows, moreBoxes: (boxes.data || []).length > 500,
-      movements: eventRows.map(({actor_id, ...event}) => ({...event, actorName: actorNames.get(actor_id) || null})),
+      movements: eventRows,
       holeImages: photos.count,
       rigEvidenceTruncated: (reports.data || []).length > 1000,
       rigs: rigIds.map(id => {

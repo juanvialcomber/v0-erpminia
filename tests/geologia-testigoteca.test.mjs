@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {boxCode,testigotecaAction} from '../lib/geology-ai/testigoteca-input.mjs';
 
 const id='12345678-1234-1234-1234-123456789abc';
@@ -76,4 +77,73 @@ test('box inventory is the default and photos, movements and rig sources have se
   assert.match(screen,/<TabsContent value="photos">[\s\S]*?<GeologiaBoxPhotos key=\{selected.id\} boxId=\{selected.id\}/);
   assert.match(screen,/const movementBox = allMovements \? undefined : selected/);
   assert.match(screen,/detail.inventoryReady && detail.canWrite && showMove \? <form/);
+});
+
+test('box history scopes before the page limit, reaches the receipt and rejects mismatched boxes', async () => {
+  const { default: ts } = await import('typescript');
+  const { NextResponse } = await import('next/server.js');
+  const input = await import('../lib/geology-ai/testigoteca-input.mjs');
+  const uuid = number => '00000000-0000-0000-0000-' + String(number).padStart(12, '0');
+  const [org, outsider, hole, otherHole, box, neighbor, foreignBox, otherHoleBox] = Array.from({length:8}, (_, i) => uuid(i+1));
+  const boxRow = (id, organization_id, drill_hole_id) => ({ id, organization_id, drill_hole_id });
+  const fixtures = {
+    production_drill_holes: [boxRow(hole, org, hole), boxRow(otherHole, org, otherHole)],
+    production_geology_core_boxes: [boxRow(box, org, hole), boxRow(neighbor, org, hole), boxRow(foreignBox, outsider, hole), boxRow(otherHoleBox, org, otherHole)],
+    production_geology_core_box_events: [],
+  };
+  const events = fixtures.production_geology_core_box_events;
+  const append = (box_id, version, organization_id, drill_hole_id) => events.push({
+    box_id, version, organization_id, event_type: version === 1 ? 'received' : 'relocated',
+    production_geology_core_boxes: { organization_id, drill_hole_id },
+  });
+  for (let version = 1; version <= 31; version++) append(box, version, org, hole);
+  for (let version = 1; version <= 35; version++) append(neighbor, version, org, hole);
+  append(box, 999, outsider, hole);
+  append(foreignBox, 1, outsider, hole);
+  append(otherHoleBox, 1, org, otherHole);
+  function query(table) {
+    const clauses = [];
+    const order = [];
+    let limit = Infinity;
+    const field = (row, key) => key.split('.').reduce((value, part) => value?.[part], row);
+    const run = () => (fixtures[table] ?? []).filter(row => clauses.every(fn => fn(row)))
+      .sort((a, b) => order.reduce((n, {key, asc}) => n || ((field(a, key) > field(b, key) ? 1 : field(a, key) < field(b, key) ? -1 : 0) * (asc ? 1 : -1)), 0))
+      .slice(0, limit);
+    return {
+      select() { return this; },
+      eq(key, value) { clauses.push(row => field(row, key) === value); return this; },
+      lt(key, value) { clauses.push(row => field(row, key) < value); return this; },
+      order(key, {ascending = true} = {}) { order.push({key, asc:ascending}); return this; },
+      limit(value) { limit = value; return this; },
+      maybeSingle() { return {data:run()[0] ?? null, error:null}; },
+      then(resolve) { return Promise.resolve({data:run(), error:null}).then(resolve); },
+    };
+  }
+  const source = readFileSync('app/api/produccion/geologia/testigoteca/route.ts','utf8');
+  const { outputText } = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022}});
+  const dependencies = {
+    'next/server': {NextResponse},
+    '@/lib/api/organization-context': {getOrganizationContext: async () => ({ok:true, organizationId:org, supabase:{from:query}})},
+    '@/lib/api/module-access': {MODULE_KEYS:{PROD_GEOLOGIA:'PROD_GEOLOGIA'}, requireModuleAccess:async () => ({authorized:true}), getModuleAccessLevel:async () => 'LEC'},
+    '@/lib/geology-ai/testigoteca-input.mjs': input,
+  };
+  const mod = {exports:{}};
+  runInNewContext(outputText, {exports:mod.exports, require:name => dependencies[name]});
+  const get = (boxId, beforeVersion) => mod.exports.GET({nextUrl:{searchParams:new URLSearchParams({
+    holeId:hole, boxId, history:'box', ...(beforeVersion === undefined ? {} : {beforeVersion}),
+  })}});
+  const first = await get(box);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('cache-control'), 'private, no-store');
+  const firstPage = await first.json();
+  assert.deepEqual(firstPage.movements.map(m => m.version), Array.from({length:30}, (_, i) => 31-i));
+  assert.ok(firstPage.movements.every(m => m.box_id === box));
+  assert.equal(firstPage.nextBeforeVersion, 2);
+  const lastPage = await (await get(box, firstPage.nextBeforeVersion)).json();
+  assert.deepEqual(lastPage.movements.map(m => [m.box_id, m.version, m.event_type]), [[box, 1, 'received']]);
+  assert.equal(lastPage.nextBeforeVersion, null);
+  assert.equal((await get(box,'1.5')).status, 400);
+  assert.equal((await get(box,'2147483648')).status, 400);
+  assert.equal((await get(otherHoleBox)).status, 404);
+  assert.equal((await get(foreignBox)).status, 404);
 });

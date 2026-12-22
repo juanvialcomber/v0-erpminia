@@ -17,8 +17,11 @@ type Detail = {
   hole: Hole; profile: { mine_name: string | null; sector_name: string | null; orientation_confidence?: string | null } | null;
   boxes: CoreBox[]; moreBoxes: boolean; inventoryReady: boolean; canWrite: boolean; holeImages: number | null; rigEvidenceTruncated: boolean;
   rigs: Array<{ id: string; code: string | null; name: string | null; linkedInHole: boolean; reports: number; recent: Array<{date: string | null; file: string | null; sheet: string | null; row: number | null}> }>;
-  movements: Array<{box_id: string; version: number; event_type: 'received' | 'relocated'; previous_location: string | null; storage_location: string; reason: string; actorName: string | null; recorded_at: string; production_geology_core_boxes: {box_code: string} | null }>;
+  movements: CoreMovement[];
 };
+
+type CoreMovement = {box_id: string; version: number; event_type: 'received' | 'relocated'; previous_location: string | null; storage_location: string; reason: string; actorName: string | null; recorded_at: string; production_geology_core_boxes: {box_code: string} | null };
+type HistoryPage = { movements: CoreMovement[]; nextBeforeVersion: number | null };
 
 const root = '/api/produccion/geologia/testigoteca';
 const uiPath = '/dashboard/produccion/geologia';
@@ -32,6 +35,35 @@ const fetchJson = async (url: string, init?: RequestInit) => {
 const metric = (n: number | null | undefined) => n == null ? 'No informado' : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 3 }).format(n) + ' m';
 const displayDate = (s: string) => new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(s));
 const validHoleKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function MovementList({ movements }: { movements: CoreMovement[] }) {
+  return <ul className="mt-2 divide-y">{movements.map(m => <li key={m.box_id + ':' + m.version} className="py-2 text-sm">
+    <p>{m.production_geology_core_boxes?.box_code || 'Caja'} · {m.event_type === 'received' ? 'Recepción' : 'Traslado'} · {displayDate(m.recorded_at)}</p>
+    <p className="text-xs text-muted-foreground">{m.previous_location ? m.previous_location + ' → ' : ''}{m.storage_location} · {m.reason} · {m.actorName || 'Persona sin identificar'}</p>
+  </li>)}</ul>;
+}
+
+function BoxHistory({ box }: { box: CoreBox }) {
+  const [pages, setPages] = useState<Array<number | null>>([null]);
+  const cursor = pages[pages.length - 1];
+  const key = root + '?history=box&holeId=' + encodeURIComponent(box.drill_hole_id) + '&boxId=' + encodeURIComponent(box.id)
+    + (cursor === null ? '' : '&beforeVersion=' + cursor);
+  const { data, error, mutate } = useSWR<HistoryPage>(key, fetchJson);
+  const next = data?.nextBeforeVersion;
+  return <>
+    <p className="mt-1 text-xs text-muted-foreground">Caja {box.box_code} · Página {pages.length}</p>
+    {error ? <div className="mt-2 flex flex-wrap items-center gap-2">
+      <p role="alert" className="text-sm text-destructive">{error.message}</p>
+      <Button variant="outline" size="sm" type="button" onClick={() => void mutate()}>Reintentar</Button>
+    </div> : !data ? <p role="status" className="mt-2 text-sm">Cargando historial de la caja…</p> :
+      data.movements.length ? <MovementList movements={data.movements} /> :
+        <p className="mt-2 text-sm text-muted-foreground">No hay movimientos registrados en esta página.</p>}
+    {pages.length > 1 || (!error && next != null) ? <nav aria-label="Páginas del historial" className="mt-3 flex flex-wrap gap-2">
+      {pages.length > 1 ? <Button type="button" size="sm" variant="outline" onClick={() => setPages(pages.slice(0, -1))}>Más recientes</Button> : null}
+      {!error && next != null ? <Button type="button" size="sm" variant="outline" onClick={() => setPages([...pages, next])}>Más antiguos</Button> : null}
+    </nav> : null}
+  </>;
+}
 
 export function GeologiaTestigoteca() {
   const [phrase, setPhrase] = useState('');
@@ -99,7 +131,6 @@ export function GeologiaTestigoteca() {
 
   const selected = detail?.boxes.find(row => row.id === boxId);
   const movementBox = allMovements ? undefined : selected;
-  const visibleMovements = detail?.movements.filter(m => !movementBox || m.box_id === movementBox.id) ?? [];
   return <section className="space-y-5" aria-label="Testigoteca">
     <header className="rounded-xl border bg-card p-5">
       <div className="flex items-center gap-2"><Archive className="h-5 w-5" /><h2 className="text-xl font-semibold">Testigoteca</h2></div>
@@ -213,14 +244,13 @@ export function GeologiaTestigoteca() {
             </TabsContent>
             <TabsContent value="moves">
               {detail.inventoryReady ? <section className="rounded-xl border bg-card p-5" aria-label="Historial de custodia">
-                <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Últimos movimientos</h4>
+                <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{movementBox ? 'Historial de la caja' : 'Últimos movimientos del sondaje'}</h4>
                   {selected ? <Button type="button" variant="outline" size="sm" onClick={() => setAllMovements(!allMovements)}>{allMovements ? 'Solo esta caja' : 'Todas las cajas'}</Button> : null}</div>
-                <p className="mt-1 text-xs text-muted-foreground">{movementBox ? 'Caja ' + movementBox.box_code + ' · ' : ''}Últimos 30 movimientos del sondaje.</p>
-                {visibleMovements.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">Sin movimientos recientes para esta selección.</p> : null}
-                <ul className="mt-2 divide-y">{visibleMovements.map(m=><li key={m.box_id + ':' + m.version} className="py-2 text-sm">
-                  <p>{m.production_geology_core_boxes?.box_code || 'Caja'} · {m.event_type === 'received' ? 'Recepción' : 'Traslado'} · {displayDate(m.recorded_at)}</p>
-                  <p className="text-xs text-muted-foreground">{m.previous_location ? m.previous_location + ' → ' : ''}{m.storage_location} · {m.reason} · {m.actorName || 'Persona sin identificar'}</p>
-                </li>)}</ul>
+                {movementBox ? <BoxHistory key={movementBox.id + ':' + movementBox.version} box={movementBox} /> : <>
+                  <p className="mt-1 text-xs text-muted-foreground">Últimos 30 movimientos del sondaje.</p>
+                  {detail.movements.length ? <MovementList movements={detail.movements} /> :
+                    <p className="mt-2 text-sm text-muted-foreground">Sin movimientos recientes en el sondaje.</p>}
+                </>}
               </section> : <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">El historial estará disponible al habilitar el inventario.</p>}
             </TabsContent>
             <TabsContent value="rigs">
