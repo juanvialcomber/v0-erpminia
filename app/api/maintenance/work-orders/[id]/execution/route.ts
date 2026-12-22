@@ -5,6 +5,7 @@ import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getMaintenanceWorkOrderScope, requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
+import { summarizeWorkOrderPersonHours } from '@/lib/maintenance/work-order-person-hours.mjs';
 import { changeWorkOrderSupport, isWorkOrderSupportId, readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
 import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopHeadCanAccessAssignee, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
 
@@ -16,7 +17,8 @@ function missingSupportColumn(error: { code?: string; message?: string } | null)
 }
 
 type ExecutionPayload = {
-  action?: 'install_part' | 'return_part' | 'add_labor' | 'add_external_service' | 'add_support' | 'remove_support';
+  action?: 'install_part' | 'return_part' | 'add_labor' | 'add_external_service' | 'add_support' | 'remove_support' | 'set_support_hours';
+  supportHours?: number | string;
   workOrderPartId?: string;
   quantity?: number;
   technicianId?: string | null;
@@ -108,7 +110,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const canChangeOpenOrder = orderResult.supportAvailable && canWriteExecution && !SUPPORT_LOCKED.has(orderResult.data.status);
     const workshopScope = canChangeOpenOrder ? await resolveWorkshopHeadScope(context) : null;
     const canEditSupport = !!workshopScope && workshopHeadCanAccessOrder(workshopScope, orderResult.data);
+    const supportRoster = readWorkOrderSupport(orderResult.data.support_people);
+    const personHours = canAccessExecution ? summarizeWorkOrderPersonHours({
+      responsibleId: orderResult.data.assigned_person_id, responsibleName: orderResult.data.assigned_to_name,
+      actualHours: orderResult.data.actual_duration_hours, support: supportRoster, labor: laborResult.data || [],
+    }) : null;
     return NextResponse.json({
+      personHours,
       workOrder: { ...orderResult.data, support_people: canAccessExecution ? readWorkOrderSupport(orderResult.data.support_people) : [] },
       canEditSupport,
       supportCandidates: canEditSupport && workshopScope ? filterAssigneesForWorkshop(workshopScope, workers || []) : [],
@@ -146,7 +154,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const body = (await request.json()) as ExecutionPayload;
 
-    if (body.action === 'add_support' || body.action === 'remove_support') {
+    if (body.action === 'add_support' || body.action === 'remove_support' || body.action === 'set_support_hours') {
       if (!isWorkOrderSupportId(body.technicianId)) return NextResponse.json({ error: 'Selecciona una persona válida.' }, { status: 400 });
       const personId = body.technicianId.toLowerCase();
       const { data: order, error: orderError } = await context.supabase
@@ -170,7 +178,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         if (!workshopHeadCanAccessAssignee(workshopScope, person)) return NextResponse.json({ error: 'La persona está fuera del taller permitido.' }, { status: 403 });
         personName = person.full_name;
       }
-      const result = changeWorkOrderSupport(order.support_people, order.assigned_person_id, body.action, personId, personName);
+      if (body.action === 'set_support_hours' || body.supportHours !== undefined) {
+        const { count, error } = await context.supabase.from('work_order_labor_entries')
+          .select('id', { head: true, count: 'exact' }).eq('organization_id', context.organizationId)
+          .eq('work_order_id', id).eq('technician_id', personId);
+        if (error) throw error;
+        if (count !== 0) return NextResponse.json({ error: 'Esta persona ya tiene mano de obra registrada. Gestiona sus horas en Mano de obra.' }, { status: 409 });
+      }
+      const result = changeWorkOrderSupport(order.support_people, order.assigned_person_id, body.action, personId, personName, body.supportHours);
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
       if (!result.changed) return NextResponse.json({ data: result.roster });
       const mutation = context.supabase.from('maintenance_work_orders')
@@ -184,8 +199,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         organization_id: context.organizationId, work_order_id: id, canonical_asset_id: order.canonical_asset_id,
         event_type: 'work_order_updated', event_at: new Date().toISOString(), actor_id: context.authUserId,
         source_table: 'maintenance_work_orders', source_record_id: id,
-        summary: body.action === 'add_support' ? 'Apoyo agregado a la orden' : 'Apoyo retirado de la orden',
-        payload: { changed_fields: ['support_people'], person_id: personId, operation: body.action },
+        summary: body.action === 'add_support' ? 'Apoyo agregado a la orden' : body.action === 'remove_support' ? 'Apoyo retirado de la orden' : 'Horas del apoyo actualizadas',
+        payload: { changed_fields: ['support_people'], person_id: personId, operation: body.action,
+          ...(body.supportHours !== undefined ? {
+            worked_hours: result.roster.find(row => row.person_id === personId)?.worked_hours ?? null,
+            previous_worked_hours: readWorkOrderSupport(order.support_people).find(row => row.person_id === personId)?.worked_hours ?? null,
+          } : {}),
+        },
       });
       if (eventError) console.error('Work order support audit event failed', eventError.code);
       return NextResponse.json({ data: result.roster });
