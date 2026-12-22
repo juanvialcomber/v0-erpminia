@@ -89,3 +89,25 @@ revoke all on function public.geology_receive_core_box_v1(uuid,uuid,uuid,text,in
 revoke all on function public.geology_relocate_core_box_v1(uuid,uuid,uuid,integer,text,text) from public,anon,authenticated;
 grant execute on function public.geology_receive_core_box_v1(uuid,uuid,uuid,text,integer,numeric,numeric,text,text) to service_role;
 grant execute on function public.geology_relocate_core_box_v1(uuid,uuid,uuid,integer,text,text) to service_role;
+
+-- Keep the original image in CoreVision; a tenant/hole mismatch cannot be linked.
+alter table public.production_geology_core_boxes
+  add constraint geology_box_tenant_hole_id unique (organization_id,drill_hole_id,id);
+alter table public.production_geology_core_images
+  add column core_box_id uuid,
+  add column box_photo_kind text,
+  add column box_photo_sha256 text,
+  add constraint geology_image_same_box_hole foreign key (organization_id,drill_hole_id,core_box_id)
+    references public.production_geology_core_boxes(organization_id,drill_hole_id,id),
+  add constraint geology_image_box_evidence check (
+    (core_box_id is null and box_photo_kind is null and box_photo_sha256 is null)
+    or (core_box_id is not null and drill_hole_id is not null
+        and box_photo_kind is not null and box_photo_kind in ('general','label','detail')
+        and box_photo_sha256 is not null and box_photo_sha256 ~ '^[a-f0-9]{64}$')
+  );
+create unique index geology_box_image_digest_idx
+  on public.production_geology_core_images(organization_id,core_box_id,box_photo_sha256)
+  where core_box_id is not null;
+create index geology_box_image_recent_idx
+  on public.production_geology_core_images(organization_id,core_box_id,created_at desc)
+  where core_box_id is not null;

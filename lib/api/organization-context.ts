@@ -29,6 +29,9 @@ const productionSelfServiceMutationPaths = new Set([
   '/api/produccion/geologia/assistant',
   '/api/produccion/geologia/hypotheses',
   '/api/produccion/geologia/formal-intervals',
+  // Both routes enforce PROD_GEOLOGIA edit access before any write.
+  '/api/produccion/geologia/testigoteca',
+  '/api/produccion/geologia/testigoteca/fotos',
 ]);
 
 export type OrganizationContext =

@@ -41,3 +41,27 @@ test('hole detail projection remains a literal for Supabase type inference',()=>
   assert.match(route,/const HOLE_DETAIL_FIELDS = `[^$`]*drill_rig_asset_id[^$`]*coordinate_reference` as const;/);
   assert.match(route,/from\('production_drill_holes'\)\.select\(HOLE_DETAIL_FIELDS\)/);
 });
+
+test('photo evidence is linked to one physical box in the same organization and sondaje', () => {
+  const route = readFileSync('app/api/produccion/geologia/testigoteca/fotos/route.ts','utf8');
+  const sql = readFileSync('supabase/migrations/20261222160300_geologia_testigoteca_inventory.sql','utf8');
+  assert.match(sql,/foreign key \(organization_id,drill_hole_id,core_box_id\)/i);
+  assert.match(sql,/unique index geology_box_image_digest_idx/);
+  assert.match(route,/requireModuleAccess\(request, MODULE_KEYS.PROD_GEOLOGIA, true\)/);
+  assert.match(route,/eq\('organization_id', context.organizationId\)\.eq\('core_box_id', boxId\)/);
+  assert.match(route,/drill_hole_id: box.drill_hole_id, core_box_id: box.id/);
+  assert.match(route,/private, no-store/);
+  assert.doesNotMatch(route,/getPublicUrl|cdn\.supabase/);
+});
+
+test('box photo MIME must agree with image signature and accepts only known evidence types', async () => {
+  const { boxPhotoExtension, isBoxPhotoKind } = await import('../lib/geology-ai/testigoteca-photos.mjs');
+  assert.equal(boxPhotoExtension(Uint8Array.from([255,216,255,224]), 'image/jpeg'), 'jpg');
+  assert.equal(boxPhotoExtension(Uint8Array.from([137,80,78,71,13,10,26,10]), 'image/png'), 'png');
+  assert.equal(boxPhotoExtension(Uint8Array.from([82,73,70,70,0,0,0,0,87,69,66,80,86,80,56,32]), 'image/webp'), 'webp');
+  assert.equal(boxPhotoExtension(Uint8Array.from([255,216,255,224]), 'image/png'), null);
+  assert.equal(boxPhotoExtension(Uint8Array.from([60,115,118,103]), 'image/jpeg'), null);
+  assert.equal(isBoxPhotoKind('general'), true);
+  assert.equal(isBoxPhotoKind('detail'), true);
+  assert.equal(isBoxPhotoKind('inferred'), false);
+});

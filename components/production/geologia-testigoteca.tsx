@@ -7,6 +7,7 @@ import { Archive, Box, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { GeologiaBoxPhotos } from '@/components/production/geologia-box-photos';
 
 type Hole = { id: string; hole_code: string; drilling_domain: string; drilled_depth_m?: number | null; planned_depth_m?: number | null; coordinate_reference?: string | null; collar_easting?: number | null; collar_northing?: number | null; collar_elevation?: number | null };
 type CoreBox = { id: string; drill_hole_id: string; box_code: string; box_number: number; from_m: number; to_m: number; storage_location: string; version: number };
@@ -176,6 +177,7 @@ export function GeologiaTestigoteca() {
               </button>
             </li>)}</ul>
             {detail.moreBoxes ? <p className="text-xs text-muted-foreground">Se muestran las primeras 500 cajas. Puedes buscar las demás por código exacto.</p> : null}
+            {selected && detail.inventoryReady ? <GeologiaBoxPhotos key={selected.id} boxId={selected.id} code={selected.box_code} canWrite={detail.canWrite} /> : null}
             {selected && detail.inventoryReady && detail.canWrite ? <form className="mt-3 grid gap-3 rounded-lg border p-4 sm:grid-cols-2" onSubmit={e => void save(e,'relocate')}>
               <p className="text-sm font-medium sm:col-span-2">Trasladar {selected.box_code} · actualmente en {selected.storage_location}</p>
               <div><Label htmlFor="core-move-location">Nueva ubicación</Label><Input id="core-move-location" required value={relocate.location} onChange={e=>setRelocate(old=>({...old,location:e.target.value}))} /></div>
