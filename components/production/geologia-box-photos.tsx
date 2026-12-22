@@ -45,7 +45,7 @@ export function GeologiaBoxPhotos({boxId, code, canWrite}: {boxId: string; code:
     } finally { setBusy(false); }
   }
 
-  return <section className="mt-4 rounded-lg border p-4" aria-label={'Fotos de ' + code}>
+  return <section className="rounded-xl border bg-card p-5" aria-label={'Fotos de ' + code}>
     <h5 className="flex items-center gap-2 text-sm font-semibold"><Camera className="h-4 w-4" />Fotos de {code}</h5>
     {isLoading ? <p className="mt-2 text-sm">Consultando fotos…</p> : null}
     {error ? <p role="alert" className="mt-2 text-sm text-muted-foreground">{error.message}</p> : null}
