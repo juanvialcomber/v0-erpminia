@@ -64,7 +64,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const assigned = await requireAssignedMaintenanceExecution(context, id);
   if (!assigned.ok) {
     const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
-    if (accessLevel !== 'ED') return assigned.response;
+    if (accessLevel !== 'ED' && !(await canSignDelegatedClosure(context, id))) return assigned.response;
   }
 
   try {
@@ -155,7 +155,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       linked_waste_count: linkedWasteCount,
       note: String(body.note || '').trim() || null,
       declared_by_assigned_executor: !delegated,
-      ...(delegated ? { declared_by_closure_supervisor: true, declaration_authority: 'supervisor_per_order' } : {}),
+      ...(delegated && context.role === 'tecnico' ? { declared_by_closure_technician: true, declaration_authority: 'technician_per_order' }
+        : delegated ? { declared_by_closure_supervisor: true, declaration_authority: 'supervisor_per_order' } : {}),
       declaration_version: 'v1',
       declaration_post_close: isPostClose,
     };
@@ -172,7 +173,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         actor_name: context.userName || context.userEmail || null,
         source_table: 'maintenance_fluid_usage_records',
         source_record_id: id,
-        summary: delegated ? 'Supervisor delegado confirmó fluidos y residuos para el cierre' : isPostClose
+        summary: delegated ? 'Responsable de cierre delegado confirmó fluidos y residuos' : isPostClose
           ? (body.fluids_used
             ? 'Mecánico declaró aceites/fluidos posteriormente al cierre'
             : 'Mecánico declaró que no utilizó aceites/fluidos posteriormente al cierre')

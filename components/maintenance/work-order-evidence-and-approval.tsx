@@ -52,6 +52,7 @@ export function WorkOrderEvidenceAndApproval({ workOrderId, status }: { workOrde
   const fluidClosurePayload = (fluidClosure?.payload || {}) as {
     fluids_used?: boolean;
     declared_by_closure_supervisor?: boolean;
+    declared_by_closure_technician?: boolean;
     waste_status?: string;
     fluid_usage_count?: number;
     linked_waste_count?: number;
@@ -197,7 +198,7 @@ export function WorkOrderEvidenceAndApproval({ workOrderId, status }: { workOrde
             {fluidClosure ? (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{fluidClosurePayload.declared_by_closure_supervisor ? 'Firmado por supervisor delegado' : 'Registrado por mecánico'}</Badge>
+                  <Badge variant="outline">{fluidClosurePayload.declared_by_closure_supervisor ? 'Firmado por supervisor delegado' : fluidClosurePayload.declared_by_closure_technician ? 'Firmado por mecánico delegado' : 'Registrado por mecánico'}</Badge>
                   <span className="text-sm text-muted-foreground">{fluidClosure.actor_name || 'Mecánico asignado'} · {formatDate(fluidClosure.event_at)}</span>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-3">

@@ -55,3 +55,44 @@ test('runtime refuses another order, another supervisor, inactive people and exp
   assert.equal(await validDelegatedDeclaration(context(), 'target', {...declaration,event_at:new Date(now).toISOString()}),true);
   assert.equal(await validDelegatedDeclaration(context(), 'another', {...declaration,event_at:new Date(now).toISOString()}),false);
 });
+
+test('handoff technician sees only own active closure orders, across exact scope', async ()=>{
+  const {delegatedTechnicianCloseOrderIds,canSignDelegatedClosure,validDelegatedDeclaration}=await import('../lib/maintenance/work-order-close-delegation.ts');
+  const now=Date.now();
+  const valid={work_order_id:'target',organization_id:'tenant',technician_profile_id:'mechanic',
+    authorized_at:new Date(now-60_000).toISOString(),expires_at:new Date(now+60_000).toISOString()};
+  const expired={...valid,work_order_id:'expired',expires_at:new Date(now-10_000).toISOString()};
+  const other={...valid,work_order_id:'otherPerson',technician_profile_id:'else'};
+  const anotherOrg={...valid,work_order_id:'otherOrg',organization_id:'another'};
+  const staff={id:'person',organization_id:'tenant',profile_id:'mechanic',employment_status:'active'};
+  const ctx={role:'tecnico',userId:'mechanic',organizationId:'tenant',supabase:{from(table){
+    if (table === 'people') return {select(){return this},eq(){return this},async limit(){return {data:[staff]}}};
+    let records=[valid,expired,other,anotherOrg];
+    return {select(){return this},eq(key,value){records=records.filter(r=>r[key]===value);return this},
+      lte(key,value){records=records.filter(r=>r[key]<=value);return this},
+      async gt(key,value){return {data:records.filter(r=>r[key]>value)}},
+      async maybeSingle(){return {data:records[0]||null}}};
+  }}};
+  assert.deepEqual(await delegatedTechnicianCloseOrderIds(ctx),['target']);
+  assert.equal(await canSignDelegatedClosure(ctx,'target'),true);
+  for (const unknown of ['expired','otherPerson','otherOrg','another']) {
+    assert.equal(await canSignDelegatedClosure(ctx,unknown),false);
+  }
+  const declared={actor_id:'mechanic',event_at:new Date(now).toISOString(),payload:{declared_by_assigned_executor:false,declared_by_closure_technician:true}};
+  assert.equal(await validDelegatedDeclaration(ctx,'target',declared),true);
+  assert.equal(await validDelegatedDeclaration(ctx,'target',{...declared,actor_id:'somebody'}),false);
+  assert.equal(await validDelegatedDeclaration(ctx,'expired',declared),false);
+});
+
+test('delegated technician can add waste but not update existing disposal or upload evidence',()=>{
+  const waste=readFileSync('app/api/maintenance/work-orders/[id]/waste/route.ts','utf8');
+  const post=waste.slice(waste.indexOf('export async function POST'),waste.indexOf('export async function PATCH'));
+  const patch=waste.slice(waste.indexOf('export async function PATCH'));
+  assert.match(post,/canSignTechnicianCloseHandoff\(context, id\)/);
+  assert.match(post,/delegated && order.status !== 'in_progress'/);
+  assert.doesNotMatch(patch,/canSignTechnicianCloseHandoff/);
+  const evidence=readFileSync('app/api/maintenance/work-orders/[id]/evidence/route.ts','utf8');
+  assert.match(evidence,/mode === 'read' && await canSignTechnicianCloseHandoff/);
+  const fluids=readFileSync('app/api/maintenance/work-orders/[id]/fluids/route.ts','utf8');
+  assert.doesNotMatch(fluids.slice(fluids.indexOf('export async function POST')),/canSignTechnicianCloseHandoff/);
+});
