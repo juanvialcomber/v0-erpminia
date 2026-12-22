@@ -17,7 +17,7 @@ jobs:
   verify:
     if: github.repository == 'juanvialcomber/v0-erpminia' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 18
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
@@ -36,19 +36,7 @@ jobs:
       - name: Check for secrets in the source tree
         run: pnpm security:secrets
       - name: Build and run MOTIL regression tests
-        id: build
-        continue-on-error: true
         # In MOTIL, prebuild checks migration metadata and lint; postbuild runs tests.
         run: pnpm build
-      - name: Dispatch one scoped repair if explicitly enabled
-        if: steps.build.outcome == 'failure' && vars.MOTIL_NIGHTLY_REPAIR_ENABLED == 'true'
-        env:
-          MOTIL_NIGHTLY_REPAIR_ENABLED: 'true'
-          MOTIL_NIGHTLY_AGENT_TOKEN: ${{ secrets.MOTIL_NIGHTLY_AGENT_TOKEN }}
-          OUTCOME_BUILD: ${{ steps.build.outcome }}
-        run: node scripts/nightly-repair-dispatch.mjs
-      - name: Preserve regression failure
-        if: steps.build.outcome == 'failure'
-        run: exit 1
-      - name: Audit runtime dependencies (report only)
+      - name: Audit runtime dependencies without dispatching repairs
         run: pnpm audit --prod --audit-level high
