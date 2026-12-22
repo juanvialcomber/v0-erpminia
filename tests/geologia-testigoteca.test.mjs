@@ -65,3 +65,15 @@ test('box photo MIME must agree with image signature and accepts only known evid
   assert.equal(isBoxPhotoKind('detail'), true);
   assert.equal(isBoxPhotoKind('inferred'), false);
 });
+
+test('box inventory is the default and photos, movements and rig sources have separate views', () => {
+  const screen = readFileSync('components/production/geologia-testigoteca.tsx', 'utf8');
+  assert.match(screen,/\[section, setSection\] = useState\('boxes'\)/);
+  for (const panel of ['boxes','photos','moves','rigs']) {
+    assert.match(screen,new RegExp('<TabsTrigger value="' + panel + '"'));
+    assert.match(screen,new RegExp('<TabsContent value="' + panel + '"'));
+  }
+  assert.match(screen,/<TabsContent value="photos">[\s\S]*?<GeologiaBoxPhotos key=\{selected.id\} boxId=\{selected.id\}/);
+  assert.match(screen,/const movementBox = allMovements \? undefined : selected/);
+  assert.match(screen,/detail.inventoryReady && detail.canWrite && showMove \? <form/);
+});
