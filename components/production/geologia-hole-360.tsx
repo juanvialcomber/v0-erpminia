@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import useSWR from 'swr';
 import { AlertTriangle, FileSearch, FlaskConical, ListChecks } from 'lucide-react';
 import { StatePanel } from '@/components/ui/state-panel';
@@ -60,6 +61,7 @@ export function GeologiaHole360({holeId}:{holeId:string}){
   return <section aria-label={'Ficha 360 del sondaje '+hole.hole_code} className="space-y-4">
     <div className="rounded-lg border bg-card p-5">
       <div className="flex items-start gap-2"><FileSearch className="mt-0.5 h-4 w-4 text-muted-foreground"/><div><h3 className="font-semibold">Ficha 360 · {hole.hole_code}</h3><p className="mt-1 text-sm text-muted-foreground">Expediente operativo y evidencia verificable del sondaje. No constituye interpretación geológica aprobada.</p></div></div>
+      <Link className="mt-3 inline-block text-sm underline underline-offset-4" href={'/dashboard/produccion/geologia?tab=testigoteca&hole=' + encodeURIComponent(hole.id)}>Ver cajas en Testigoteca</Link>
       <div className="mt-4 grid gap-4 border-t pt-4 sm:grid-cols-2">
         <Fact label="Mina" value={profile?.mine_name||'Sin vínculo acreditado'}/>
         <Fact label="Sector" value={profile?.sector_name||'Sin vínculo acreditado'}/>
