@@ -5,6 +5,7 @@ import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { resolveWorkshopHeadScope, workshopHeadOrderFilter } from '@/lib/maintenance/workshop-site-scope';
 import { canBypassAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
+import { canLeaveFluidsUnreported, isScheduledPreventiveOrder } from '@/lib/maintenance/planned-close-policy.mjs';
 import { isFluidClosureDeclarationCurrent } from '@/lib/maintenance/fluid-closure-consistency.mjs';
 
 type CloseQueueRow = {
@@ -155,8 +156,12 @@ export async function GET(request: NextRequest) {
 
     const rows = (data || []) as CloseQueueRow[];
 
+    const capability = rows.some(row => ['preventive', 'preventivo'].includes(String(row.work_type).toLowerCase()))
+      ? await context.supabase.rpc('motil_scheduled_preventive_close_ready_v1') : null;
+    const optionalFields = capability?.data === true && !capability.error;
     const rowIds = rows.map((row) => row.work_order_id);
     const validFluidDeclarations = new Set<string>();
+    const unreportedFluidAllowed = new Set<string>();
     const fluidReconfirmationRequired = new Set<string>();
     // The queue is tenant scoped. Read evidence in bounded batches and use
     // the same validity rule as the close endpoint, not mere event existence.
@@ -165,7 +170,7 @@ export async function GET(request: NextRequest) {
       const [{ data: orders, error: ordersError }, { data: declarations, error: declarationsError }, { data: usages, error: usagesError }] = await Promise.all([
         context.supabase
           .from('maintenance_work_orders')
-          .select('id,assigned_person_id')
+          .select('id,assigned_person_id,work_type,scheduled_date')
           .eq('organization_id', context.organizationId)
           .in('id', chunk),
         context.supabase
@@ -205,6 +210,16 @@ export async function GET(request: NextRequest) {
         list.push({ created_at: usage.created_at, updated_at: usage.updated_at });
         usageByOrder.set(usage.work_order_id, list);
       }
+      const planned = optionalFields ? (orders || []).filter(order => isScheduledPreventiveOrder(order) && !latestByOrder.has(order.id) && !usageByOrder.has(order.id)) : [];
+      // Query each candidate with a count: truncation in a bulk event list
+      // must never be mistaken for "no fluid or waste recorded".
+      for (const order of planned) {
+        const { count, error } = await context.supabase.from('work_order_events')
+          .select('id', { head: true, count: 'exact' }).eq('organization_id', context.organizationId)
+          .eq('work_order_id', order.id).in('event_type', ['waste_generated', 'fluid_usage_reported', 'fluid_closure_declared']);
+        if (error) throw error;
+        if (canLeaveFluidsUnreported(order, null, 0, count)) unreportedFluidAllowed.add(order.id);
+      }
       for (const id of chunk) {
         const declaration = latestByOrder.get(id) || null;
         const valid = isFluidClosureDeclarationCurrent(
@@ -231,13 +246,14 @@ export async function GET(request: NextRequest) {
     const queue = rows
       .map((row) => {
         const hasFluidClosureDeclaration = validFluidDeclarations.has(row.work_order_id);
-        const nextAction = row.next_action === 'close_work_order' && !hasFluidClosureDeclaration
+        const fluidClosureSatisfied = hasFluidClosureDeclaration || unreportedFluidAllowed.has(row.work_order_id);
+        const nextAction = row.next_action === 'close_work_order' && !fluidClosureSatisfied
           ? 'record_fluid_closure'
           : row.next_action;
         return {
           ...row,
           next_action: nextAction,
-          ready_to_close: Boolean(row.ready_to_close) && hasFluidClosureDeclaration,
+          ready_to_close: Boolean(row.ready_to_close) && fluidClosureSatisfied,
           fluid_closure_declared: hasFluidClosureDeclaration,
           fluid_closure_reconfirmation_required: fluidReconfirmationRequired.has(row.work_order_id),
           asset: row.canonical_asset_id ? assetMap.get(row.canonical_asset_id) || null : null,

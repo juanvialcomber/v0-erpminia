@@ -32,6 +32,7 @@ export function WorkOrderEvidenceAndApproval({ workOrderId, status }: { workOrde
   const currentReview = review.data?.review;
   const canApprove = Boolean(review.data?.canApprove);
   const canReject = Boolean(review.data?.canReject);
+  const plannedFluidsUnreported = Boolean(review.data?.plannedFluidsUnreported);
   const legacyFluidDeclarationExemption = Boolean(review.data?.legacyFluidDeclarationExemption);
   const [confirmMaterialsInstalled, setConfirmMaterialsInstalled] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -214,6 +215,8 @@ export function WorkOrderEvidenceAndApproval({ workOrderId, status }: { workOrde
                 ) : null}
                 {fluidClosurePayload.note ? <p className="text-sm text-muted-foreground">Nota: {fluidClosurePayload.note}</p> : null}
               </>
+            ) : plannedFluidsUnreported ? (
+              <p className="text-sm text-muted-foreground">Mantención programada. Uso de fluidos y residuos no informados. Esto no significa que no se hayan usado.</p>
             ) : currentReview?.status === 'approved' ? (
               <p className="text-sm text-muted-foreground">OT aprobada sin declaración de fluidos en un cierre anterior al requisito. Uso y residuos no informados; esto no significa que no se utilizaran.</p>
             ) : (
@@ -279,7 +282,7 @@ export function WorkOrderEvidenceAndApproval({ workOrderId, status }: { workOrde
               ) : (
                 <>
                   <p className="text-sm font-medium">Pendiente de aprobación</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{legacyFluidDeclarationExemption ? 'Cierre anterior al requisito: Ariel o Mauricio revisan la evidencia disponible y aprueban con una excepción histórica explícita, sin presumir consumo de fluidos.' : 'Ariel López o Mauricio Astudillo revisan la evidencia, los aceites/fluidos y el residuo declarado por el mecánico antes de aprobar la OT.'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{legacyFluidDeclarationExemption ? 'Cierre anterior al requisito: Ariel o Mauricio revisan la evidencia disponible y aprueban con una excepción histórica explícita, sin presumir consumo de fluidos.' : plannedFluidsUnreported ? 'Ariel o Mauricio revisan la evidencia y pueden aprobar dejando explícito que fluidos y residuos no se informaron.' : 'Ariel López o Mauricio Astudillo revisan la evidencia, los aceites/fluidos y el residuo declarado por el mecánico antes de aprobar la OT.'}</p>
                 </>
               )}
             </div>

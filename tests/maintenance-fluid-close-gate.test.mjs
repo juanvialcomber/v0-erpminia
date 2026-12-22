@@ -19,14 +19,14 @@ test('only assigned mechanic can declare and close OT fluid data', () => {
   assert.doesNotMatch(closeRoute, /accessLevel !== 'ED'/);
 });
 
-test('fluid declaration is mandatory before close and becomes stale if fluid records change', () => {
+test('recorded fluids require a current declaration and programmed omissions stay explicit', () => {
   assert.match(closeRoute, /fluid_closure_declared/);
   assert.match(closeRoute, /mecánico asignado debe confirmar los aceites\/fluidos/);
   assert.match(closeRoute, /isFluidClosureDeclarationCurrent/);
   assert.match(closeQueue, /isFluidClosureDeclarationCurrent/);
   assert.match(closeQueue, /fluid_closure_reconfirmation_required/);
   assert.match(closeQueue, /record_fluid_closure/);
-  assert.match(closeQueue, /ready_to_close: Boolean\(row\.ready_to_close\) && hasFluidClosureDeclaration/);
+  assert.match(closeQueue, /ready_to_close: Boolean\(row\.ready_to_close\) && fluidClosureSatisfied/);
 });
 
 test('mechanic must explicitly declare fluid and residue state', () => {
@@ -98,7 +98,7 @@ test('legacy OT closed before policy READY can be approved by authorized reviewe
   assert.match(reviewRoute, /fluidDeclaration \|\| fluidUsageCount !== 0/);
   assert.match(reviewRoute, /closedAt < FLUID_DECLARATION_REQUIRED_FROM/);
   assert.match(reviewRoute, /hasValidFluidDeclaration \|\| legacyFluidDeclarationExemption/);
-  assert.match(reviewRoute, /!legacyFluidDeclarationExemption && \(!fluidDeclaration/);
+  assert.match(reviewRoute, /!legacyFluidDeclarationExemption && !plannedFluidsUnreported && \(!fluidDeclaration/);
   assert.match(reviewRoute, /Excepción histórica: OT cerrada antes de la obligatoriedad/);
   assert.match(reviewUi, /no equivale a “No”/);
   assert.match(reviewUi, /legacyFluidDeclarationExemption/);
