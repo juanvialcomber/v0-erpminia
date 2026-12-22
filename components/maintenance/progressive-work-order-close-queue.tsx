@@ -335,7 +335,7 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
         evidenceInputRef.current?.click();
         return;
       }
-      if (closeAction !== 'ready') return setActionError('Sólo el mecánico asignado puede cerrar la OT cuando su evidencia esté verificada.');
+      if (closeAction !== 'ready') return setActionError('Solo quien tenga autorización para el cierre puede enviarlo con la evidencia verificada.');
       return request(`/api/maintenance/work-orders/${current.work_order_id}/close`, {
         actual_duration_hours: Number(current.actual_duration_hours || 0),
         root_cause: current.root_cause,
@@ -382,9 +382,9 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
   const closeCopy = current.next_action === 'close_work_order'
     ? {
         ...copy,
-        title: closeAction === 'view_only' ? 'Cierre pendiente del mecánico asignado' : closeAction === 'add_photo' ? 'Agregar foto para cerrar la OT' : copy.title,
+        title: closeAction === 'view_only' ? 'Cierre pendiente de la persona autorizada' : closeAction === 'add_photo' ? 'Agregar foto para cerrar la OT' : copy.title,
         description: closeAction === 'view_only'
-          ? 'La supervisión puede revisar esta OT. Sólo el mecánico asignado confirma el cierre.'
+          ? 'La supervisión puede revisar esta OT. Solo la persona autorizada confirma el cierre.'
           : closeAction === 'add_photo'
             ? 'Los controles técnicos están completos; falta una foto de evidencia antes del cierre.'
             : closeAction === 'loading'
@@ -527,7 +527,7 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
                 />
 
                 {!fluidClosureData?.canDeclare ? (
-                  <p className="text-sm text-amber-700">Sólo el mecánico asignado puede confirmar este paso.</p>
+                  <p className="text-sm text-amber-700">Solo la persona autorizada puede confirmar este paso.</p>
                 ) : null}
               </div>
             </div>

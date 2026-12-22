@@ -5,6 +5,7 @@ import { getOrganizationContext } from '@/lib/api/organization-context';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { canLeaveFluidsUnreported, isScheduledPreventiveOrder } from '@/lib/maintenance/planned-close-policy.mjs';
+import { canSignDelegatedClosure, validDelegatedDeclaration } from '@/lib/maintenance/work-order-close-delegation';
 import { isFluidClosureDeclarationCurrent } from '@/lib/maintenance/fluid-closure-consistency.mjs';
 
 type MaintenanceWorkOrderRow = {
@@ -26,7 +27,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
 
     const executionAccess = await requireAssignedMaintenanceExecution(context, id);
-    if (!executionAccess.ok) return executionAccess.response;
+    const delegated = !executionAccess.ok && await canSignDelegatedClosure(context, id);
+    if (!executionAccess.ok && !delegated) return executionAccess.response;
 
     const { data: fluidDeclaration, error: fluidDeclarationError } = await context.supabase
       .from('work_order_events')
@@ -58,8 +60,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       );
     }
 
+    const delegatedDeclaration = delegated && await validDelegatedDeclaration(context, id, fluidDeclaration);
     const fluidPayload = (fluidDeclaration?.payload || {}) as Record<string, unknown>;
-    if (fluidDeclaration && (fluidPayload.declared_by_assigned_executor !== true || typeof fluidPayload.fluids_used !== 'boolean')) {
+    if (fluidDeclaration && ((!delegatedDeclaration && fluidPayload.declared_by_assigned_executor !== true) || typeof fluidPayload.fluids_used !== 'boolean')) {
       return NextResponse.json(
         { error: 'La declaración de aceites/fluidos no es válida para cierre. Vuelve a confirmarla como mecánico asignado.' },
         { status: 409 },
@@ -83,10 +86,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (error) throw error;
       fluidsUnreported = canLeaveFluidsUnreported(closureOrder, fluidDeclaration, currentFluidUsage?.length, count);
     }
-    if (!fluidsUnreported && !isFluidClosureDeclarationCurrent(
+    if ((delegated || !fluidsUnreported) && !isFluidClosureDeclarationCurrent(
       fluidDeclaration,
       context.userId,
       currentFluidUsage || [],
+      delegatedDeclaration,
     )) {
       return NextResponse.json(
         { error: 'Los registros de aceites/fluidos cambiaron o la declaración no coincide. Confirma nuevamente aceites y residuos antes de cerrar.' },
@@ -105,11 +109,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const { data: timerState, error: timerStateError } = await context.supabase
       .from('maintenance_work_orders')
-      .select('timer_status')
+      .select('timer_status,status,actual_duration_hours')
       .eq('organization_id', context.organizationId)
       .eq('id', id)
       .single();
     if (timerStateError) throw timerStateError;
+    if (delegated && (timerState.status !== 'in_progress' || timerState.timer_status === 'running' || !(Number(timerState.actual_duration_hours) > 0) || !delegatedDeclaration)) {
+      return NextResponse.json({ error: 'El cierre delegado exige trabajo en curso, tiempo detenido y evidencia validada por el supervisor.' }, { status: 409 });
+    }
     if (['running', 'paused'].includes(String(timerState.timer_status || ''))) {
       const { error: terminateError } = await context.supabase.rpc('update_work_order_timer', {
         p_organization_id: context.organizationId,
@@ -140,7 +147,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // executor-provided duration. Calendar downtime can include legitimate
     // pauses (overnight, waiting for parts, shift handoff) and must never
     // inflate mechanic labor time.
-    const effectiveHours = Math.max(
+    const effectiveHours = delegated ? timerHours : Math.max(
       Number.isFinite(normalizedHours) && normalizedHours > 0 ? normalizedHours : 0,
       Number.isFinite(timerHours) && timerHours > 0 ? timerHours : 0,
     );
