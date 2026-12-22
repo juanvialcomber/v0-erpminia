@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
-import { Archive, Box, Camera, Drill, History, Search } from 'lucide-react';
+import { Archive, Box, Camera, Drill, History, Search, TestTube2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,6 +35,42 @@ const fetchJson = async (url: string, init?: RequestInit) => {
 const metric = (n: number | null | undefined) => n == null ? 'No informado' : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 3 }).format(n) + ' m';
 const displayDate = (s: string) => new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(s));
 const validHoleKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+const coverageLabels = {
+  complete: 'Intervalo cubierto por cajas registradas',
+  partial: 'Cobertura parcial por cajas',
+  no_box: 'Sin cajas registradas para ese intervalo',
+  no_interval: 'Sin intervalo verificable',
+  unverified: 'Cobertura no concluyente',
+} as const;
+type SampleList = { samples: Array<{
+  id: string; sample_code: string; depth_from_m: number | null; depth_to_m: number | null;
+  sample_date: string | null; validation_status: string | null; source_file: string | null;
+  coverage: {status: keyof typeof coverageLabels; spans: Array<{boxId:string;code:string;fromM:number;toM:number}>};
+}>; moreSamples:boolean; inventoryComplete:boolean };
+
+function SondajeSamples({ holeId }: { holeId: string }) {
+  const { data, error, mutate } = useSWR<SampleList>(root + '/muestras?holeId=' + encodeURIComponent(holeId), fetchJson);
+  return <section className="rounded-xl border bg-card p-5" aria-label="Muestras de laboratorio">
+    <h4 className="font-semibold">Muestras de laboratorio</h4>
+    <p className="mt-1 text-sm text-muted-foreground">Cruce por metros del mismo sondaje. No acredita la extracción ni reemplaza el informe de laboratorio.</p>
+    {error ? <div className="mt-3 flex flex-wrap items-center gap-2">
+      <p role="alert" className="text-sm text-destructive">{error.message}</p>
+      <Button size="sm" type="button" variant="outline" onClick={() => void mutate()}>Reintentar</Button>
+    </div> : !data ? <p role="status" className="mt-3 text-sm">Cargando muestras…</p> : <>
+      {!data.inventoryComplete ? <p className="mt-2 text-xs text-muted-foreground">El cruce incluye las primeras 500 cajas registradas.</p> : null}
+      {!data.samples.length ? <p className="mt-3 text-sm text-muted-foreground">No hay muestras de laboratorio vinculadas a este sondaje.</p> : null}
+      <ul className="mt-3 divide-y">{data.samples.map(sample => <li key={sample.id} className="py-3 text-sm">
+        <p className="font-medium">{sample.sample_code} · {coverageLabels[sample.coverage.status]}</p>
+        <p className="text-xs text-muted-foreground">{metric(sample.depth_from_m)} a {metric(sample.depth_to_m)} · {sample.sample_date || 'Sin fecha'}</p>
+        <p className="text-xs text-muted-foreground">Validación de la muestra: {sample.validation_status || 'Sin informar'} · Fuente: {sample.source_file || 'Sin informar'}</p>
+        {sample.coverage.spans.length ? <ul className="mt-2 space-y-1 pl-3 text-xs">{sample.coverage.spans.map(span =>
+          <li key={span.boxId}>Caja {span.code}: {metric(span.fromM)} a {metric(span.toM)}</li>)}</ul> : null}
+      </li>)}</ul>
+      {data.moreSamples ? <p className="text-xs text-muted-foreground">Se muestran las 100 muestras más recientes.</p> : null}
+    </>}
+  </section>;
+}
 
 function MovementList({ movements }: { movements: CoreMovement[] }) {
   return <ul className="mt-2 divide-y">{movements.map(m => <li key={m.box_id + ':' + m.version} className="py-2 text-sm">
@@ -183,10 +219,11 @@ export function GeologiaTestigoteca() {
           </section>
 
           <Tabs value={section} onValueChange={setSection} className="gap-3" aria-label="Secciones de Testigoteca">
-            <TabsList aria-label="Vistas del sondaje" className="grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
+            <TabsList aria-label="Vistas del sondaje" className="grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-5">
               <TabsTrigger value="boxes"><Box aria-hidden="true" />Cajas</TabsTrigger>
               <TabsTrigger value="photos"><Camera aria-hidden="true" />Fotos</TabsTrigger>
               <TabsTrigger value="moves"><History aria-hidden="true" />Movimientos</TabsTrigger>
+              <TabsTrigger value="samples"><TestTube2 aria-hidden="true" />Muestras</TabsTrigger>
               <TabsTrigger value="rigs"><Drill aria-hidden="true" />Sondas y fuentes</TabsTrigger>
             </TabsList>
             {message ? <p role="status" className="rounded-md border bg-card p-3 text-sm">{message}</p> : null}
@@ -252,6 +289,9 @@ export function GeologiaTestigoteca() {
                     <p className="mt-2 text-sm text-muted-foreground">Sin movimientos recientes en el sondaje.</p>}
                 </>}
               </section> : <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">El historial estará disponible al habilitar el inventario.</p>}
+            </TabsContent>
+            <TabsContent value="samples">
+              <SondajeSamples key={holeId} holeId={holeId} />
             </TabsContent>
             <TabsContent value="rigs">
               <div className="rounded-xl border bg-card p-5">
