@@ -35,3 +35,9 @@ test('tenant gates, no inventory inference and per-box append-only trail',()=>{
   assert.match(screen,/inventario físico no habilitado|inventario físico aún no está habilitado/i);
   assert.match(screen,/Expediente geológico/i);
 });
+
+test('hole detail projection remains a literal for Supabase type inference',()=>{
+  const route=readFileSync('app/api/produccion/geologia/testigoteca/route.ts','utf8');
+  assert.match(route,/const HOLE_DETAIL_FIELDS = `[^$`]*drill_rig_asset_id[^$`]*coordinate_reference` as const;/);
+  assert.match(route,/from\('production_drill_holes'\)\.select\(HOLE_DETAIL_FIELDS\)/);
+});

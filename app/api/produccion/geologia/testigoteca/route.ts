@@ -6,6 +6,7 @@ import { boxCode, TESTIGOTECA_UUID, testigotecaAction } from '@/lib/geology-ai/t
 export const dynamic = 'force-dynamic';
 const BOX_FIELDS = 'id,drill_hole_id,box_code,box_number,from_m,to_m,storage_location,received_at,version';
 const HOLE_FIELDS = 'id,hole_code,drilling_domain,campaign_id,mine_source_id,mine_sector_id,drilled_depth_m,planned_depth_m,drill_rig_asset_id,status';
+const HOLE_DETAIL_FIELDS = `id,hole_code,drilling_domain,campaign_id,mine_source_id,mine_sector_id,drilled_depth_m,planned_depth_m,drill_rig_asset_id,status,collar_easting,collar_northing,collar_elevation,coordinate_reference` as const;
 const headers = { 'Cache-Control': 'private, no-store' };
 const response = (data: object, status = 200) => NextResponse.json(data, { status, headers });
 function migrationMissing(error: { code?: string } | null | undefined) {
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
         boxMatch: needle ? physical.data : null, inventoryReady: !physical.error, canWrite });
     }
 
-    const hole = await supabase.from('production_drill_holes').select(HOLE_FIELDS + ',collar_easting,collar_northing,collar_elevation,coordinate_reference')
+    const hole = await supabase.from('production_drill_holes').select(HOLE_DETAIL_FIELDS)
       .eq('organization_id', organizationId).eq('id', holeId).maybeSingle();
     if (hole.error) return response({ error: 'No se pudo consultar el sondaje.' }, 500);
     if (!hole.data) return response({ error: 'Sondaje no encontrado.' }, 404);
@@ -69,10 +70,11 @@ export async function GET(request: NextRequest) {
     }
     const reportsByRig = new Map<string, NonNullable<typeof reports.data>>();
     for (const row of (reports.data || []).slice(0, 1000)) {
-      if (!TESTIGOTECA_UUID.test(row.canonical_asset_id || '')) continue;
-      const list = reportsByRig.get(row.canonical_asset_id) || [];
+      const assetId = row.canonical_asset_id;
+      if (typeof assetId !== 'string' || !TESTIGOTECA_UUID.test(assetId)) continue;
+      const list = reportsByRig.get(assetId) || [];
       list.push(row);
-      reportsByRig.set(row.canonical_asset_id, list);
+      reportsByRig.set(assetId, list);
     }
     const rigIds = [...new Set([...reportsByRig.keys(), ...[h.drill_rig_asset_id].filter((id): id is string => typeof id === 'string' && TESTIGOTECA_UUID.test(id))])];
     const rigs = rigIds.length ? await supabase.from('maintenance_canonical_assets_v1').select('id,asset_code,name').eq('organization_id', organizationId).in('id', rigIds) : { data: [], error: null };
