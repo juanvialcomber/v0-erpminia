@@ -42,10 +42,11 @@ test('assigned executor does not require general maintenance edit access to read
   assert.match(workOrder, /actual_duration_hours/);
 });
 
-test('timer keeps technician module writers scoped to canonical assignee, while close remains assigned only', () => {
+test('timer keeps technician module writers scoped to canonical assignee, while close needs the assigned mechanic or verified delegation', () => {
   assert.match(timer, /accessLevel !== 'ED' \\|\\| context\.role === 'tecnico'/);
   assert.match(close, /requireAssignedMaintenanceExecution/);
-  assert.match(close, /if \(!executionAccess\.ok\) return executionAccess\.response/);
+  assert.match(close, /const delegated = !executionAccess\.ok && await canSignDelegatedClosure\(context, id\)/);
+  assert.match(close, /if \(!executionAccess\.ok && !delegated\) return executionAccess\.response/);
   assert.doesNotMatch(close, /accessLevel !== 'ED'/);
 });
 
