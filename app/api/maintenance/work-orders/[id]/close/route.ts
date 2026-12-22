@@ -115,7 +115,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       .single();
     if (timerStateError) throw timerStateError;
     if (delegated && (timerState.status !== 'in_progress' || timerState.timer_status === 'running' || !(Number(timerState.actual_duration_hours) > 0) || !delegatedDeclaration)) {
-      return NextResponse.json({ error: 'El cierre delegado exige trabajo en curso, tiempo detenido y evidencia validada por el supervisor.' }, { status: 409 });
+      return NextResponse.json({ error: 'El cierre delegado exige trabajo en curso, tiempo detenido y evidencia validada por la persona delegada.' }, { status: 409 });
     }
     if (['running', 'paused'].includes(String(timerState.timer_status || ''))) {
       const { error: terminateError } = await context.supabase.rpc('update_work_order_timer', {

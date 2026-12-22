@@ -6,7 +6,7 @@ import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { resolveWorkshopHeadScope, workshopHeadOrderFilter } from '@/lib/maintenance/workshop-site-scope';
 import { canBypassAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { canLeaveFluidsUnreported, isScheduledPreventiveOrder } from '@/lib/maintenance/planned-close-policy.mjs';
-import { validDelegatedDeclaration } from '@/lib/maintenance/work-order-close-delegation';
+import { validDelegatedDeclaration, delegatedTechnicianCloseOrderIds } from '@/lib/maintenance/work-order-close-delegation';
 import { isFluidClosureDeclarationCurrent } from '@/lib/maintenance/fluid-closure-consistency.mjs';
 
 type CloseQueueRow = {
@@ -106,7 +106,7 @@ export async function GET(request: NextRequest) {
           .eq('assigned_person_id', person.id)
           .not('status', 'in', '("completed","closed","cancelled","canceled")');
         if (assignedError) throw assignedError;
-        allowedWorkOrderIds = (assignedOrders || []).map((row) => row.id);
+        allowedWorkOrderIds = [...new Set([...(assignedOrders || []).map((row) => String(row.id)), ...(await delegatedTechnicianCloseOrderIds(context))])];
         canEditAssigned = allowedWorkOrderIds.length > 0;
       }
 

@@ -103,7 +103,7 @@ function isAssignedWorkOrderExecutionMutation(request: NextRequest) {
     return true;
   }
 
-  if (method === 'POST' && /^\/api\/maintenance\/work-orders\/[^/]+\/fluids\/closure$/.test(path)) {
+  if (method === 'POST' && /^\/api\/maintenance\/work-orders\/[^/]+\/(?:fluids\/closure|waste)$/.test(path)) {
     return true;
   }
 

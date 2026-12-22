@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import type { Dictionary, Locale } from '@/lib/i18n/dictionaries';
 import { formatAssetIdentity, formatWorkOrderNumber } from '@/lib/maintenance/work-order-display';
 import { createClient as createSupabaseClient } from '@/lib/supabase/client';
+import { WorkOrderWastePanel } from '@/components/maintenance/work-order-waste-panel';
 import { WorkOrderFluidUsagePanel } from '@/components/maintenance/work-order-fluid-usage-panel';
 import { classifyCloseAction } from '@/lib/maintenance/close-action-state.mjs';
 
@@ -503,7 +504,10 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
 
                 {fluidUsedChoice === 'yes' ? (
                   <div className="space-y-4">
-                    <WorkOrderFluidUsagePanel workOrderId={current.work_order_id} readOnly={!fluidClosureData?.canDeclare} />
+                    <WorkOrderFluidUsagePanel workOrderId={current.work_order_id} readOnly={!fluidClosureData?.canDeclare || fluidClosureData?.delegated === true} />
+                    {fluidClosureData?.delegated === true ? (
+                      <WorkOrderWastePanel key={current.work_order_id} workOrderId={current.work_order_id} />
+                    ) : null}
                     <div className="space-y-2">
                       <p className="text-sm font-medium">¿Qué ocurrió con el residuo?</p>
                       <div className="flex flex-wrap gap-2">
