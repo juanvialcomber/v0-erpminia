@@ -7,7 +7,7 @@ import { requireDocumentModuleAccess } from '@/lib/api/document-module-access';
 export const dynamic = 'force-dynamic';
 
 const bulkUpdateSchema = z.object({
-  documentIds: z.array(z.string().uuid()),
+  documentIds: z.array(z.guid()),
   tagsToAdd: z.array(z.string()).optional().default([]),
   tagsToRemove: z.array(z.string()).optional().default([]),
   module: z.string().default('prevención'),
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error('[v0] Bulk update tags error:', error);
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Parámetros inválidos', details: error.errors }, { status: 400 });
+      return NextResponse.json({ error: 'Parámetros inválidos', details: error.issues }, { status: 400 });
     }
     return NextResponse.json({ error: 'La actualización masiva falló' }, { status: 500 });
   }

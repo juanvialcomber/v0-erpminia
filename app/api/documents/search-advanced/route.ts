@@ -165,7 +165,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Parametros invalidos', details: error.errors }, { status: 400 });
+      return NextResponse.json({ error: 'Parametros invalidos', details: error.issues }, { status: 400 });
     }
 
     console.error('[v0] Advanced search error:', error);
