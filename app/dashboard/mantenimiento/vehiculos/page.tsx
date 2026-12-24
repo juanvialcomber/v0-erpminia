@@ -14,9 +14,10 @@ type Vehicle = {
   manufacturer: string | null; plate: string | null; costCenter: string | null; recordedStatus: string | null;
   availability: {state: string; pct: number | null; days: number | null; asOf: string | null};
   preventive: {state: string; overdue: number | null; unknown: number | null; nextHours: number | null};
+  calendar: {state: string; overdue: number | null; upcoming: number | null; unknown: number | null; nextDate: string | null};
   openOrders: number | null;
   documents: {state: string; total: number | null; expired: number | null; upcoming: number | null; review: number | null; nextExpiry: string | null};
-  meter: {state: string; hours: number | null; at: string | null};
+  meter: {state: string; value: number | null; unit: 'h' | 'km' | null; at: string | null};
 };
 type Fleet = {
   vehicles: Vehicle[];
@@ -36,16 +37,16 @@ const fetcher = async (url: string): Promise<Fleet> => {
 const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short' });
 const day = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', dateStyle: 'short' });
-const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos', orders:'OT', documents:'documentos', runtime:'lecturas' };
+const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad' };
 
 function attention(vehicle: Vehicle) {
-  return (vehicle.preventive.overdue ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
+  return (vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
 }
 function unknown(vehicle: Vehicle) {
   return vehicle.availability.state!=='observed' || vehicle.meter.state!=='recorded' ||
-    ['unavailable','review','not_configured'].includes(vehicle.preventive.state) ||
+    ['unavailable','review'].includes(vehicle.preventive.state) || ['unavailable','review'].includes(vehicle.calendar.state) || (vehicle.preventive.state==='not_configured'&&vehicle.calendar.state==='not_configured') ||
     ['unavailable','review','not_registered'].includes(vehicle.documents.state) ||
-    (vehicle.documents.review ?? 0)>0 || (vehicle.preventive.unknown ?? 0)>0 || vehicle.openOrders===null;
+    (vehicle.documents.review ?? 0)>0 || (vehicle.preventive.unknown ?? 0)>0 || (vehicle.calendar.unknown ?? 0)>0 || vehicle.openOrders===null;
 }
 
 function Metric({ label, value, detail }: { label: string; value: number | null; detail: string }) {
@@ -57,7 +58,7 @@ function Metric({ label, value, detail }: { label: string; value: number | null;
 }
 
 function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
-  const p=vehicle.preventive, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter;
+  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter;
   return <article className="min-w-0 rounded-lg border bg-card p-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
@@ -79,10 +80,13 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
         {a.state==='observed' && a.asOf?<dd className="mt-1 text-xs text-muted-foreground">{a.days} días con datos · último {day.format(new Date(a.asOf))}</dd>:null}
       </div>
       <div className="min-w-0 rounded-md bg-muted/40 p-3">
-        <dt className="text-xs text-muted-foreground">Preventivos por horómetro</dt>
+        <dt className="text-xs text-muted-foreground">Preventivos por horas y fecha</dt>
         <dd className="mt-1 font-semibold">{p.state==='unavailable'?'Fuente no disponible':p.state==='not_configured'?'Sin plan por horas':(p.overdue??0)>0?`${p.overdue} vencido(s)`:p.state==='review'?'Requiere revisión':'Sin vencidos comprobados'}</dd>
         {p.nextHours!==null?<dd className="mt-1 text-xs text-muted-foreground">Próximo en {number.format(p.nextHours)} h</dd>:null}
         {(p.unknown??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{p.unknown} sin base comprobada</dd>:null}
+        <dd className="mt-2 text-xs font-medium">{c.state==='unavailable'?'Calendario no disponible':c.state==='not_configured'?'Sin fechas programadas':(c.overdue??0)>0?`${c.overdue} fecha(s) vencida(s)`:c.state==='review'?'Calendario requiere revisión':(c.upcoming??0)>0?`${c.upcoming} fecha(s) próxima(s)`:'Sin fechas vencidas comprobadas'}</dd>
+        {c.nextDate?<dd className="mt-1 text-xs text-muted-foreground">Próxima fecha: {day.format(new Date(c.nextDate))}</dd>:null}
+        {(c.unknown??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{c.unknown} sin fecha verificada</dd>:null}
       </div>
       <div className="min-w-0 rounded-md bg-muted/40 p-3">
         <dt className="text-xs text-muted-foreground">OT abiertas</dt>
@@ -95,8 +99,8 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
         {(d.review??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{d.review} sin vigencia aprobada y fechada</dd>:null}
       </div>
       <div className="min-w-0 rounded-md bg-muted/40 p-3">
-        <dt className="text-xs text-muted-foreground">Último horómetro registrado</dt>
-        <dd className="mt-1 font-semibold">{m.hours!==null?number.format(m.hours)+' h':m.state==='unavailable'?'Fuente no disponible':'Sin lectura confiable'}</dd>
+        <dt className="text-xs text-muted-foreground">Última lectura con unidad</dt>
+        <dd className="mt-1 font-semibold">{m.value!==null&&m.unit?number.format(m.value)+' '+m.unit:m.state==='unavailable'?'Fuente no disponible':m.state==='unit_unknown'?'Unidad no verificada':'Sin lectura confiable'}</dd>
         {m.at?<dd className="mt-1 text-xs text-muted-foreground">{date.format(new Date(m.at))}</dd>:null}
       </div>
     </dl>
@@ -138,7 +142,7 @@ export default function VehiclesPage() {
         <Metric label="Con OT abiertas" value={data.summary.vehiclesWithOrders} detail="Órdenes de trabajo registradas"/>
       </div>
       {Object.values(data.sourceStates).includes('unavailable')?<p role="status" className="rounded-md border border-destructive/30 p-3 text-sm">Lectura incompleta: {Object.entries(data.sourceStates).filter(([,state])=>state==='unavailable').map(([key])=>sourceNames[key]||key).join(', ')}. N/D no equivale a cero.</p>:null}
-      <p className="text-xs text-muted-foreground">La disponibilidad es histórica, no ubicación GPS ni condición instantánea. Documentos vigentes registrados no certifican todos los requisitos de circulación. Se muestran datos conocidos de cada fuente.</p>
+      <p className="text-xs text-muted-foreground">La disponibilidad es histórica, no ubicación GPS ni condición instantánea. Documentos vigentes registrados no certifican todos los requisitos de circulación. Los preventivos por kilometraje no se incluyen sin una fuente de vencimientos en km. Se muestran datos conocidos de cada fuente.</p>
       <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-wrap gap-2" aria-label="Filtrar vehículos">
           {([['all','Todos'],['attention','Con alertas'],['unknown','Datos pendientes']] as const).map(([key,label])=><Button key={key} type="button" size="sm" variant={filter===key?'default':'outline'} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</Button>)}
