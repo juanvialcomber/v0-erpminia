@@ -18,6 +18,7 @@ type Vehicle = {
   openOrders: number | null;
   documents: {state: string; total: number | null; expired: number | null; upcoming: number | null; review: number | null; nextExpiry: string | null};
   meter: {state: string; value: number | null; unit: 'h' | 'km' | null; at: string | null};
+  reportedEmail: {state:string; reportDate:string|null; unit:'h'|'km'|null; value:number|null; interval:number|null; lastMaintenance:number|null; nextMaintenance:number|null; reportedStatus:string|null; reportedWork:string|null; reportedIssue:string|null; sourceRow:number|null; sourceSheet:string|null; cacheVariance:boolean; remaining:number|null};
 };
 type Fleet = {
   vehicles: Vehicle[];
@@ -37,7 +38,7 @@ const fetcher = async (url: string): Promise<Fleet> => {
 const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short' });
 const day = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', dateStyle: 'short' });
-const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad' };
+const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad', reportedEmail:'reportes de correo' };
 
 function attention(vehicle: Vehicle) {
   return (vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
@@ -58,7 +59,7 @@ function Metric({ label, value, detail }: { label: string; value: number | null;
 }
 
 function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
-  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter;
+  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter, e=vehicle.reportedEmail;
   return <article className="min-w-0 rounded-lg border bg-card p-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
@@ -99,11 +100,20 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
         {(d.review??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{d.review} sin vigencia aprobada y fechada</dd>:null}
       </div>
       <div className="min-w-0 rounded-md bg-muted/40 p-3">
-        <dt className="text-xs text-muted-foreground">Última lectura con unidad</dt>
+        <dt className="text-xs text-muted-foreground">Última lectura registrada con unidad</dt>
         <dd className="mt-1 font-semibold">{m.value!==null&&m.unit?number.format(m.value)+' '+m.unit:m.state==='unavailable'?'Fuente no disponible':m.state==='unit_unknown'?'Unidad no verificada':'Sin lectura confiable'}</dd>
         {m.at?<dd className="mt-1 text-xs text-muted-foreground">{date.format(new Date(m.at))}</dd>:null}
       </div>
     </dl>
+    {e.state!=='not_reported'?<section className="mt-3 rounded-md border border-amber-500/40 p-3" aria-label="Reporte de correo pendiente de validación">
+      <div className="flex flex-wrap gap-2 items-center"><h3 className="text-sm font-semibold">Reportado por correo · pendiente validación</h3><Badge variant="outline">No oficial</Badge></div>
+      {e.state==='pending_validation'?<><p className="text-xs text-muted-foreground mt-1">{e.reportDate?day.format(new Date(e.reportDate)):''} · Identidad candidata, no confirmada · Hoja {e.sourceSheet}, fila {e.sourceRow}</p>
+      <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{([['Lectura reportada',e.value],['Intervalo reportado',e.interval],['Última mantención reportada',e.lastMaintenance],['Próxima mantención reportada',e.nextMaintenance]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{value!==null&&e.unit?number.format(value)+' '+e.unit:'N/D'}</dd></div>)}</dl>
+      {e.remaining!==null&&e.unit?<p className="mt-2 text-xs font-medium">Saldo reportado recalculado: {number.format(e.remaining)} {e.unit} (no oficial)</p>:null}
+      {e.cacheVariance?<p className="mt-2 text-xs text-muted-foreground">Diferencia de fórmula en origen: saldo recalculado únicamente si el próximo objetivo coincide con última mantención + intervalo.</p>:null}
+      {[['Estado reportado',e.reportedStatus],['Trabajo reportado',e.reportedWork],['Observación reportada',e.reportedIssue]].filter(([,v])=>v).map(([label,value])=><p key={label} className="mt-2 text-xs break-words"><span className="font-medium">{label}: </span>{value}</p>)}</>:<p className="mt-1 text-xs text-muted-foreground">{e.state==='conflict'?'Reportes contradictorios de la misma fecha. Requiere revisión.':e.state==='unavailable'?'Fuente de correo no disponible.':'Fecha o respaldo pendiente de comprobación.'}</p>}
+      <p className="mt-2 text-xs text-muted-foreground">No modifica lecturas, planes, disponibilidad ni OT oficiales.</p>
+    </section>:null}
   </article>;
 }
 
