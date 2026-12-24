@@ -7,7 +7,7 @@ const source = await readFile(new URL('../app/api/actions/inbox/route.ts', impor
 test('actions inbox avoids the monolithic frontend view', () => {
   assert.doesNotMatch(source, /\.from\('role_task_frontend_v1'\)/);
   assert.match(source, /\.from\('role_tasks_actionable_v1'\)/);
-  assert.match(source, /\.from\('role_task_escalations_v1'\)/);
+  assert.match(source, /loadScopedRoleEscalations\(/);
   assert.match(source, /\.eq\('organization_id', context\.organizationId\)/);
   assert.match(source, /\.eq\('cargo_id', profile\.cargo_id\)/);
 });
