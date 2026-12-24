@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { buildFleetDashboard, completeRows, loadFleetDashboard } from '../lib/maintenance/fleet-dashboard.mjs';
+import { buildFleetDashboard, completeRows, loadFleetDashboard, projectFleetWhatsapp } from '../lib/maintenance/fleet-dashboard.mjs';
 
 const now=Date.parse('2026-12-24T12:00:00Z');
 const ids=['v1','v2','v3','v4','v5'];
@@ -76,16 +76,17 @@ test('source error cannot masquerade as zero; reject truncated or uncounted resu
 });
 test('batch aggregator scopes every query to the tenant and only identified vehicle ids',async()=>{
  const calls=[];
- const tables={canonical_assets_current:[...assets,{id:'excluded',name:'Molino'}],asset_operational_state_v1:sources.availability,preventive_maintenance_hour_status_v1:sources.preventive,preventive_maintenance_schedules:sources.calendar,maintenance_work_orders:sources.orders,module_documents:sources.documents,asset_runtime_summary_v1:sources.runtime,planning_asset_meter_readings:sources.planningMeter};
+ const tables={canonical_assets_current:[...assets,{id:'excluded',name:'Molino'}],asset_operational_state_v1:sources.availability,preventive_maintenance_hour_status_v1:sources.preventive,preventive_maintenance_schedules:sources.calendar,maintenance_work_orders:sources.orders,module_documents:sources.documents,asset_runtime_summary_v1:sources.runtime,planning_asset_meter_readings:sources.planningMeter,motil_email_equipment_meter_stage:[]};
  const supabase={from(table){
    const call={table,eq:[],in:[],select:null};calls.push(call);
    return {select(cols,options){call.select=[cols,options];return this;},eq(...args){call.eq.push(args);return this;},in(...args){call.in.push(args);return this;},not(...args){call.not=args;return this;},order(){return this;},limit(n){call.limit=n;return this;},then(resolve){const data=tables[table];return Promise.resolve(resolve({data,count:data.length,error:null}));}};
  }};
  const d=await loadFleetDashboard(supabase,'org',now);
- assert.equal(d.summary.total,5);assert.equal(calls.length,8);assert.deepEqual(calls.find(c=>c.table==='maintenance_work_orders').not,['status','in','(completed,closed,cancelled,canceled)']);
+ assert.equal(d.summary.total,5);assert.equal(calls.length,9);assert.deepEqual(calls.find(c=>c.table==='maintenance_work_orders').not,['status','in','(completed,closed,cancelled,canceled)']);
  assert.ok(calls.every(c=>c.eq.some(([k,v])=>k==='organization_id'&&v==='org')));
  assert.ok(calls.every(c=>c.limit===1000&&c.select[1].count==='exact'));
  assert.ok(calls.slice(1).every(c=>c.in.length===1&&JSON.stringify(c.in[0][1])===JSON.stringify(ids)));
+ assert.deepEqual(calls.find(c=>c.table==='motil_email_equipment_meter_stage').in,[['candidate_asset_id',ids]]);
  assert.ok(calls.find(c=>c.table==='module_documents').eq.some(([k,v])=>k==='category'&&v==='equipos'));
 });
 test('conflicting units, same-time values or material meter decreases stay unknown',()=>{
@@ -102,10 +103,73 @@ test('route keeps read gate and organization binding; page uses one bounded endp
  assert.match(route,/requireModuleAccess\(request, MODULE_KEYS.MANT_OPERACIONES\)/);
  assert.match(route,/access.organizationId !== context.organizationId/);
  assert.match(route,/access.user\?\.id !== context.userId/);
- assert.match(route,/loadFleetDashboard\(context.supabase, context.organizationId, Date.now\(\)\)/);
+ assert.match(route,/loadFleetDashboard\(context.supabase, context.organizationId, Date.now\(\), policy\)/);
  assert.doesNotMatch(route,/export async function (POST|PATCH|DELETE)/);
  assert.match(page,/useSWR<Fleet>\('\/api\/maintenance\/fleet-dashboard'/);
  assert.match(page,/grid-cols-2 gap-3 xl:grid-cols-5/);
  assert.match(page,/sm:grid-cols-2 xl:grid-cols-5/);
  assert.match(page,/N\/D no equivale a cero/);
+});
+
+const reported={candidate_asset_id:'v1',source_manifest_id:'manifest-1',source_file_sha256:'a'.repeat(64),source_sheet:'Equipos',source_row:7,report_date:'2026-12-24',meter_unit:'km',meter_value:92000,maintenance_interval:10000,last_maintenance_meter:90000,next_maintenance_meter:100000,reported_equipment_status:'Operativo',reported_work:'Cambio de aceite',review_status:'needs_review',evidence_status:'email_workbook_no_meter_photo',official_meter_written:false};
+test('pending email evidence never overwrites official readings, preventive alerts or OT',()=>{
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[reported,{...reported,candidate_asset_id:'outside'}]},now);
+ assert.equal(d.vehicles[0].reportedEmail.state,'pending_validation'); assert.equal(d.vehicles[0].reportedEmail.value,92000); assert.equal(d.vehicles[0].reportedEmail.unit,'km'); assert.equal(d.vehicles[0].reportedEmail.nextMaintenance,100000);
+ assert.equal(d.vehicles[0].meter.value,1241); assert.equal(d.vehicles[0].meter.unit,'h'); assert.equal(d.vehicles[0].preventive.nextHours,50); assert.equal(d.vehicles[0].openOrders,0); assert.deepEqual(d.summary,dashboard().summary);
+ assert.equal(d.vehicles[1].reportedEmail.state,'not_reported');
+});
+test('ambiguous or invalid email evidence cannot masquerade as a verified report',()=>{
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[reported,{...reported,meter_value:93000},{...reported,candidate_asset_id:'v2',report_date:'2026-11-31'},{...reported,candidate_asset_id:'v3',official_meter_written:true},{...reported,candidate_asset_id:'v4',source_file_sha256:'missing'},{...reported,candidate_asset_id:'v5',meter_unit:'Anual'}]},now);
+ assert.equal(d.vehicles[0].reportedEmail.state,'conflict');assert.equal(d.vehicles[0].reportedEmail.value,null);
+ assert.equal(d.vehicles[1].reportedEmail.state,'review');assert.equal(d.vehicles[2].reportedEmail.state,'not_reported');assert.equal(d.vehicles[3].reportedEmail.state,'not_reported');
+ assert.equal(d.vehicles[4].reportedEmail.value,null);assert.equal(d.vehicles[4].reportedEmail.unit,null);
+ assert.equal(buildFleetDashboard(assets,{...sources,reportedEmail:null},now).vehicles[0].reportedEmail.state,'unavailable');
+});
+
+test('blocked meter and plan review cannot produce usable maintenance values',()=>{
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[{...reported,review_reason:'METER_BLOCKED'},{...reported,candidate_asset_id:'v2',review_reason:'PLAN_REVIEW'}]},now);
+ assert.equal(d.vehicles[0].reportedEmail.value,null); assert.equal(d.vehicles[0].reportedEmail.nextMaintenance,null);assert.equal(d.vehicles[1].reportedEmail.value,92000);assert.equal(d.vehicles[1].reportedEmail.nextMaintenance,null);
+});
+
+test('cached target variance recomputes only from verified numeric report inputs',()=>{
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[{...reported,review_reason:'CACHE_DISCREPANCY',next_maintenance_meter:100000},{...reported,candidate_asset_id:'v2',review_reason:'CACHE_DISCREPANCY | PLAN_REVIEW'}]},now);
+ assert.equal(d.vehicles[0].reportedEmail.nextMaintenance,100000);assert.equal(d.vehicles[0].reportedEmail.cacheVariance,true);assert.equal(d.vehicles[0].reportedEmail.remaining,8000);assert.equal(d.vehicles[1].reportedEmail.nextMaintenance,null);
+});
+
+test('cache variance with inconsistent target withholds target and residual',()=>{
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[{...reported,review_reason:'CACHE_DISCREPANCY',next_maintenance_meter:99999}]},now);
+ assert.equal(d.vehicles[0].reportedEmail.nextMaintenance,null);assert.equal(d.vehicles[0].reportedEmail.remaining,null);
+});
+
+const waAssets=[{...assets[0],license_plate:'ZZQA-01'},{...assets[1],license_plate:'ZZQB-02'},{...assets[2],license_plate:'ZZQC-03'},{...assets[3],license_plate:'ZZQD-04'}];
+const waMessages=[{id:101,occurred_at:'2026-12-24T09:13:00Z',body:'Vehículo ZZQA-01: operativa, observación de prueba sintética\nVehículo ZZQD-04: Operativa, observación sintética.'},{id:102,occurred_at:'2026-12-24T08:35:43Z',body:'Vehículo ZZQB-02 (112000km) operativa\nVehículo ZZQC-03 (81000 km)'},{id:103,occurred_at:'2026-12-23T08:35:43Z',body:'Vehículo ZZQB-02 (112000km) operativa\nVehículo ZZQC-03 (81000 km)'}];
+test('exact plate observations report synthetic fleet discrepancies without adopting status or readings',()=>{
+ const w=projectFleetWhatsapp(waAssets,waMessages,now);
+ assert.equal(w.length,4);assert.equal(w.find(r=>r.asset_id==='v2').repeated,true);assert.equal(w.find(r=>r.asset_id==='v2').firstReportedAt,'2026-12-23T08:35:43Z');
+ assert.equal(w.find(r=>r.asset_id==='v3').status,null);assert.equal(w.find(r=>r.asset_id==='v3').value,81000);
+ const d=buildFleetDashboard(waAssets,{...sources,reportedEmail:[{...reported,reported_equipment_status:'FUERA DE SERVICIO'},{...reported,candidate_asset_id:'v2',report_date:'2026-12-22',meter_value:114000},{...reported,candidate_asset_id:'v3',report_date:'2026-12-22',meter_value:83000}],whatsapp:w},now);
+ assert.deepEqual(d.vehicles[0].whatsapp.differences,['Estado distinto al correo']);assert.deepEqual(d.vehicles[1].whatsapp.differences,['Lectura distinta al correo']);assert.deepEqual(d.vehicles[2].whatsapp.differences,['Lectura distinta al correo']);
+ assert.equal(d.vehicles[0].recordedStatus,null);assert.equal(d.vehicles[0].meter.value,1241);assert.equal(d.vehicles[1].meter.value,0);assert.ok(!JSON.stringify(d).includes('observación de prueba sintética'));
+});
+test('ambiguous plates, out-of-window, copied lines, mixed meters and status must not be projected',()=>{
+ const w=projectFleetWhatsapp([...waAssets,{...assets[4],license_plate:'ZZQA01'}],[...waMessages,{id:12,occurred_at:'2026-12-24T10:00:00Z',body:'ZZQB-02 ZZQC-03 fuera de servicio'},{id:13,occurred_at:'2026-12-24T10:00:00Z',body:'> ZZQB-02 99999 km'},{id:14,occurred_at:'2026-12-24T10:00:00Z',body:'ZZQB-02 1234 km 2345 km operativa fuera de servicio'},{id:15,occurred_at:'2026-12-01T10:00:00Z',body:'ZZQB-02 fuera de servicio'}],now);
+ assert.ok(!w.some(r=>r.asset_id==='v1'||r.asset_id==='v5'));assert.equal(w.find(r=>r.asset_id==='v2').value,112000);
+});
+
+test('WhatsApp query scoped to verified group and tenant, revalidated before projection',async()=>{
+ const calls=[];const groups=[{id:'g1',enabled:true,display_name:'Grupo 2',chat_id:'approved'},{id:'g2',enabled:true,display_name:'Grupo 2',chat_id:'excluded'}];
+ const tables={canonical_assets_current:waAssets,asset_operational_state_v1:[],preventive_maintenance_hour_status_v1:[],preventive_maintenance_schedules:[],maintenance_work_orders:[],module_documents:[],asset_runtime_summary_v1:[],planning_asset_meter_readings:[],motil_email_equipment_meter_stage:[],motil_whatsapp_groups:groups,motil_whatsapp_messages:waMessages.map(m=>({...m,group_id:'g1'}))};
+ const supabase={from(table){const c={table,eq:[],in:[],gte:[],lte:[]};calls.push(c);return {select(){return this;},eq(...v){c.eq.push(v);return this;},in(...v){c.in.push(v);return this;},gte(...v){c.gte.push(v);return this;},lte(...v){c.lte.push(v);return this;},order(){return this;},not(){return this;},limit(){return this;},then(resolve){const data=tables[table].filter(r=>table!=='motil_whatsapp_groups'||!c.in.length||c.in[0][1].includes(r.id));return Promise.resolve(resolve({data,count:data.length,error:null}));}};}};
+ const d=await loadFleetDashboard(supabase,'org',now,g=>g.enabled&&g.chat_id==='approved');
+ const m=calls.find(c=>c.table==='motil_whatsapp_messages');assert.deepEqual(m.in,[['group_id',['g1']]]);assert.equal(m.gte.length,1);assert.equal(m.lte.length,1);assert.equal(calls.filter(c=>c.table==='motil_whatsapp_groups').length,2);assert.ok(calls.every(c=>c.eq.some(([k,v])=>k==='organization_id'&&v==='org')));assert.equal(d.vehicles[0].whatsapp.state,'reported');
+});
+
+test('conflicting email readings are visible as a reported discrepancy, without a guessed value',()=>{
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[reported,{...reported,meter_value:93000}]},now);
+ assert.equal(d.vehicles[0].reportedEmail.state,'conflict');assert.equal(d.vehicles[0].reportedEmail.value,null);assert.equal(d.vehicles[0].reportedEmail.remaining,null);
+ const page=readFileSync(new URL('../app/dashboard/mantenimiento/vehiculos/page.tsx',import.meta.url),'utf8');
+ assert.match(page,/function reportedReview\(vehicle:Vehicle\)\{return vehicle\.reportedEmail\.state==='conflict'/);
+ assert.match(page,/function attention\(vehicle: Vehicle\) \{\s*return reportedReview\(vehicle\)/);
+ assert.match(page,/filter==='reported'\?\(reportedPlan\(vehicle\)\|\|reportedReview\(vehicle\)\)/);
+ assert.match(page,/Number\(reportedReview\(b\)\)-Number\(reportedReview\(a\)\)/);
 });

@@ -18,13 +18,15 @@ type Vehicle = {
   openOrders: number | null;
   documents: {state: string; total: number | null; expired: number | null; upcoming: number | null; review: number | null; nextExpiry: string | null};
   meter: {state: string; value: number | null; unit: 'h' | 'km' | null; at: string | null};
+  whatsapp:{state:string; status?:string|null; value?:number|null; unit?:'h'|'km'|null; firstReportedAt?:string;lastReportedAt?:string;messageId?:string;firstMessageId?:string;repeated?:boolean;differences?:string[]};
+  reportedEmail: {state:string; reportDate:string|null; unit:'h'|'km'|null; value:number|null; interval:number|null; lastMaintenance:number|null; nextMaintenance:number|null; reportedStatus:string|null; reportedWork:string|null; reportedIssue:string|null; sourceRow:number|null; sourceSheet:string|null; cacheVariance:boolean; remaining:number|null};
 };
 type Fleet = {
   vehicles: Vehicle[];
   summary: {total: number; availabilityObserved: number | null; preventiveAlerts: number | null; documentAlerts: number | null; vehiclesWithOrders: number | null; meterRecorded: number | null};
   sourceStates: Record<string, string>;
 };
-type Filter = 'all' | 'attention' | 'unknown';
+type Filter = 'all' | 'attention' | 'unknown' | 'reported';
 
 const fetcher = async (url: string): Promise<Fleet> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
@@ -37,10 +39,13 @@ const fetcher = async (url: string): Promise<Fleet> => {
 const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short' });
 const day = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', dateStyle: 'short' });
-const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad' };
+const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad', reportedEmail:'reportes de correo',whatsapp:'WhatsApp (alcance autorizado)' };
 
+function reportedDue(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null&&vehicle.reportedEmail.remaining<=0;}
+function reportedPlan(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null;}
+function reportedReview(vehicle:Vehicle){return vehicle.reportedEmail.state==='conflict'||reportedDue(vehicle)||(vehicle.whatsapp.differences?.length??0)>0||vehicle.whatsapp.state==='conflict';}
 function attention(vehicle: Vehicle) {
-  return (vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
+  return reportedReview(vehicle)||(vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
 }
 function unknown(vehicle: Vehicle) {
   return vehicle.availability.state!=='observed' || vehicle.meter.state!=='recorded' ||
@@ -58,12 +63,13 @@ function Metric({ label, value, detail }: { label: string; value: number | null;
 }
 
 function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
-  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter;
+  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter, e=vehicle.reportedEmail;
   return <article className="min-w-0 rounded-lg border bg-card p-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="break-words font-semibold">{vehicle.code || 'Sin código'} · {vehicle.name || 'Vehículo sin nombre'}</h2>
+          {reportedReview(vehicle)?<Badge variant="outline" className="border-amber-500/60">{reportedDue(vehicle)?'Vencimiento reportado · no oficial':'Discrepancia reportada'}</Badge>:null}
           {attention(vehicle)?<Badge variant="outline" className="text-destructive">Requiere atención</Badge>:null}
         </div>
         <p className="mt-1 break-words text-sm text-muted-foreground">{[vehicle.plate,vehicle.manufacturer,vehicle.model,vehicle.costCenter].filter(Boolean).join(' · ') || 'Identidad complementaria pendiente'}</p>
@@ -99,11 +105,28 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
         {(d.review??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{d.review} sin vigencia aprobada y fechada</dd>:null}
       </div>
       <div className="min-w-0 rounded-md bg-muted/40 p-3">
-        <dt className="text-xs text-muted-foreground">Última lectura con unidad</dt>
+        <dt className="text-xs text-muted-foreground">Última lectura registrada con unidad</dt>
         <dd className="mt-1 font-semibold">{m.value!==null&&m.unit?number.format(m.value)+' '+m.unit:m.state==='unavailable'?'Fuente no disponible':m.state==='unit_unknown'?'Unidad no verificada':'Sin lectura confiable'}</dd>
         {m.at?<dd className="mt-1 text-xs text-muted-foreground">{date.format(new Date(m.at))}</dd>:null}
       </div>
     </dl>
+    {e.state!=='not_reported'?<section className="mt-3 rounded-md border border-amber-500/40 p-3" aria-label="Reporte de correo pendiente de validación">
+      <div className="flex flex-wrap gap-2 items-center"><h3 className="text-sm font-semibold">Reportado por correo · pendiente validación</h3><Badge variant="outline">No oficial</Badge></div>
+      {e.state==='pending_validation'?<><p className="text-xs text-muted-foreground mt-1">{e.reportDate?day.format(new Date(e.reportDate)):''} · Identidad candidata, no confirmada · Hoja {e.sourceSheet}, fila {e.sourceRow}</p>
+      <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{([['Lectura reportada',e.value],['Intervalo reportado',e.interval],['Última mantención reportada',e.lastMaintenance],['Próxima mantención reportada',e.nextMaintenance]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{value!==null&&e.unit?number.format(value)+' '+e.unit:'N/D'}</dd></div>)}</dl>
+      {e.remaining!==null&&e.unit?<p className="mt-2 text-xs font-medium">Saldo reportado recalculado: {number.format(e.remaining)} {e.unit} (no oficial)</p>:null}
+      {e.cacheVariance?<p className="mt-2 text-xs text-muted-foreground">Diferencia de fórmula en origen: saldo recalculado únicamente si el próximo objetivo coincide con última mantención + intervalo.</p>:null}
+      {[['Estado reportado',e.reportedStatus],['Trabajo reportado',e.reportedWork],['Observación reportada',e.reportedIssue]].filter(([,v])=>v).map(([label,value])=><p key={label} className="mt-2 text-xs break-words"><span className="font-medium">{label}: </span>{value}</p>)}</>:<p className="mt-1 text-xs text-muted-foreground">{e.state==='conflict'?'Reportes contradictorios de la misma fecha. Requiere revisión.':e.state==='unavailable'?'Fuente de correo no disponible.':'Fecha o respaldo pendiente de comprobación.'}</p>}
+      <p className="mt-2 text-xs text-muted-foreground">No modifica lecturas, planes, disponibilidad ni OT oficiales.</p>
+    </section>:null}
+    {vehicle.whatsapp.state==='reported'||vehicle.whatsapp.state==='conflict'?<section className="mt-3 rounded-md border p-3" aria-label="Observación WhatsApp no oficial">
+      <h3 className="text-sm font-semibold">WhatsApp · reportado, no oficial</h3>
+      {vehicle.whatsapp.state==='conflict'?<p className="text-xs">Observaciones simultáneas incompatibles. Requiere revisión.</p>:<>
+      <p className="mt-1 text-xs text-muted-foreground">Último mensaje {vehicle.whatsapp.lastReportedAt?date.format(new Date(vehicle.whatsapp.lastReportedAt)):''} · ID {vehicle.whatsapp.messageId}</p>
+      {vehicle.whatsapp.repeated?<p className="text-xs text-muted-foreground">Contenido repetido desde {vehicle.whatsapp.firstReportedAt?date.format(new Date(vehicle.whatsapp.firstReportedAt)):''} · No demuestra una lectura nueva.</p>:null}
+      <p className="mt-2 text-sm">{vehicle.whatsapp.status||'Estado no indicado'} · {vehicle.whatsapp.value!=null&&vehicle.whatsapp.unit?number.format(vehicle.whatsapp.value)+' '+vehicle.whatsapp.unit:'Sin lectura explícita'}</p>
+      {vehicle.whatsapp.differences?.map(d=><p key={d} className="text-xs font-medium text-amber-700">{d} · Contrastar fuentes antes de actuar</p>)}</>}
+    </section>:null}
   </article>;
 }
 
@@ -114,9 +137,9 @@ export default function VehiclesPage() {
   const filtered=useMemo(()=>{
     const q=query.trim().toLowerCase();
     return (data?.vehicles || []).filter(vehicle=>
-      (filter==='all'||(filter==='attention'?attention(vehicle):unknown(vehicle))) &&
+      (filter==='all'||(filter==='attention'?attention(vehicle):filter==='reported'?(reportedPlan(vehicle)||reportedReview(vehicle)):unknown(vehicle))) &&
       (!q||[vehicle.code,vehicle.name,vehicle.plate,vehicle.manufacturer,vehicle.model,vehicle.costCenter].filter(Boolean).join(' ').toLowerCase().includes(q)))
-      .sort((a,b)=>Number(attention(b))-Number(attention(a))||String(a.code||a.name||'').localeCompare(String(b.code||b.name||''),'es'));
+      .sort((a,b)=>Number(reportedDue(b))-Number(reportedDue(a))||Number(reportedReview(b))-Number(reportedReview(a))||Number(attention(b))-Number(attention(a))||String(a.code||a.name||'').localeCompare(String(b.code||b.name||''),'es'));
   },[data?.vehicles,query,filter]);
 
   return <div className="space-y-5">
@@ -142,10 +165,11 @@ export default function VehiclesPage() {
         <Metric label="Con OT abiertas" value={data.summary.vehiclesWithOrders} detail="Órdenes de trabajo registradas"/>
       </div>
       {Object.values(data.sourceStates).includes('unavailable')?<p role="status" className="rounded-md border border-destructive/30 p-3 text-sm">Lectura incompleta: {Object.entries(data.sourceStates).filter(([,state])=>state==='unavailable').map(([key])=>sourceNames[key]||key).join(', ')}. N/D no equivale a cero.</p>:null}
+      <p className="text-sm font-medium">Vencidos reportados: {data.vehicles.filter(reportedDue).length} · Otras discrepancias por revisar: {data.vehicles.filter(v=>reportedReview(v)&&!reportedDue(v)).length} · Próximos reportados con saldo positivo: {data.vehicles.filter(v=>reportedPlan(v)&&!reportedDue(v)).length} (no oficiales; fuera de indicadores comprobados).</p>
       <p className="text-xs text-muted-foreground">La disponibilidad es histórica, no ubicación GPS ni condición instantánea. Documentos vigentes registrados no certifican todos los requisitos de circulación. Los preventivos por kilometraje no se incluyen sin una fuente de vencimientos en km. Se muestran datos conocidos de cada fuente.</p>
       <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-wrap gap-2" aria-label="Filtrar vehículos">
-          {([['all','Todos'],['attention','Con alertas'],['unknown','Datos pendientes']] as const).map(([key,label])=><Button key={key} type="button" size="sm" variant={filter===key?'default':'outline'} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</Button>)}
+          {([['all','Todos'],['attention','Con alertas'],['unknown','Datos pendientes'],['reported','Planes e incidencias reportados']] as const).map(([key,label])=><Button key={key} type="button" size="sm" variant={filter===key?'default':'outline'} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</Button>)}
         </div>
         <div className="relative w-full sm:w-80">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true"/>
