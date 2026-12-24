@@ -3,154 +3,158 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
-import { ArrowRight, Search, Upload } from 'lucide-react';
+import { ArrowRight, RefreshCw, Search, Upload } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  PageHeader,
-  PageHeaderActions,
-  PageHeaderContent,
-  PageHeaderDescription,
-  PageHeaderEyebrow,
-  PageHeaderTitle,
-} from '@/components/ui/page-header';
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
-
-type CanonicalVehicle = {
-  id: string;
-  code: string | null;
-  name: string | null;
-  model: string | null;
-  type: string | null;
-  status: string | null;
-  specs?: {
-    manufacturer?: string | null;
-    category?: string | null;
-    license_plate?: string | null;
-    cost_center_code?: string | null;
-    validation_status?: string | null;
-    updated_at?: string | null;
-  };
+type Vehicle = {
+  id: string; code: string | null; name: string | null; model: string | null; type: string | null;
+  manufacturer: string | null; plate: string | null; costCenter: string | null; recordedStatus: string | null;
+  availability: {state: string; pct: number | null; days: number | null; asOf: string | null};
+  preventive: {state: string; overdue: number | null; unknown: number | null; nextHours: number | null};
+  calendar: {state: string; overdue: number | null; upcoming: number | null; unknown: number | null; nextDate: string | null};
+  openOrders: number | null;
+  documents: {state: string; total: number | null; expired: number | null; upcoming: number | null; review: number | null; nextExpiry: string | null};
+  meter: {state: string; value: number | null; unit: 'h' | 'km' | null; at: string | null};
 };
-
-type EquipmentPayload = {
-  equipment?: CanonicalVehicle[];
+type Fleet = {
+  vehicles: Vehicle[];
+  summary: {total: number; availabilityObserved: number | null; preventiveAlerts: number | null; documentAlerts: number | null; vehiclesWithOrders: number | null; meterRecorded: number | null};
+  sourceStates: Record<string, string>;
 };
+type Filter = 'all' | 'attention' | 'unknown';
 
-const fetcher = async (url: string): Promise<EquipmentPayload> => {
-  const response = await fetch(url, { credentials: 'include' });
+const fetcher = async (url: string): Promise<Fleet> => {
+  const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error || 'No fue posible cargar los vehículos');
+  if (!response.ok || !Array.isArray(payload?.vehicles) || !payload.summary || !payload.sourceStates)
+    throw new Error(payload?.error || 'No fue posible verificar la flota');
   return payload;
 };
 
-function isVehicle(asset: CanonicalVehicle) {
-  const text = [asset.type, asset.specs?.category, asset.name, asset.code, asset.specs?.license_plate]
-    .filter(Boolean)
-    .join(' ')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 });
+const date = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short' });
+const day = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', dateStyle: 'short' });
+const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad' };
 
-  return Boolean(asset.specs?.license_plate) || /(vehiculo|camion|camioneta|pickup|bus|furgon|tractor|tolva|aljibe|minibus)/.test(text);
+function attention(vehicle: Vehicle) {
+  return (vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
+}
+function unknown(vehicle: Vehicle) {
+  return vehicle.availability.state!=='observed' || vehicle.meter.state!=='recorded' ||
+    ['unavailable','review'].includes(vehicle.preventive.state) || ['unavailable','review'].includes(vehicle.calendar.state) || (vehicle.preventive.state==='not_configured'&&vehicle.calendar.state==='not_configured') ||
+    ['unavailable','review','not_registered'].includes(vehicle.documents.state) ||
+    (vehicle.documents.review ?? 0)>0 || (vehicle.preventive.unknown ?? 0)>0 || (vehicle.calendar.unknown ?? 0)>0 || vehicle.openOrders===null;
 }
 
-function statusLabel(value: string | null | undefined) {
-  const normalized = String(value || '').toLowerCase();
-  if (['activo', 'active', 'operativo'].includes(normalized)) return 'Activo';
-  if (['inactivo', 'inactive'].includes(normalized)) return 'Inactivo';
-  return value || 'Sin estado';
+function Metric({ label, value, detail }: { label: string; value: number | null; detail: string }) {
+  return <div className="min-w-0 rounded-lg border bg-card p-3 sm:p-4">
+    <p className="text-xs font-medium text-muted-foreground">{label}</p>
+    <p className="mt-2 text-2xl font-semibold tabular-nums">{value===null?'N/D':number.format(value)}</p>
+    <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+  </div>;
+}
+
+function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
+  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter;
+  return <article className="min-w-0 rounded-lg border bg-card p-4">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="break-words font-semibold">{vehicle.code || 'Sin código'} · {vehicle.name || 'Vehículo sin nombre'}</h2>
+          {attention(vehicle)?<Badge variant="outline" className="text-destructive">Requiere atención</Badge>:null}
+        </div>
+        <p className="mt-1 break-words text-sm text-muted-foreground">{[vehicle.plate,vehicle.manufacturer,vehicle.model,vehicle.costCenter].filter(Boolean).join(' · ') || 'Identidad complementaria pendiente'}</p>
+        <p className="mt-1 text-xs text-muted-foreground">Estado registrado: {vehicle.recordedStatus || 'Sin evidencia de estado'}</p>
+      </div>
+      <Link href={`/dashboard/mantenimiento/vehiculos/${encodeURIComponent(vehicle.id)}/ficha`} className="inline-flex min-h-10 items-center gap-2 text-sm font-medium underline-offset-4 hover:underline">
+        Ver ficha 360 <ArrowRight className="h-4 w-4" aria-hidden="true"/>
+      </Link>
+    </div>
+    <dl className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="min-w-0 rounded-md bg-muted/40 p-3">
+        <dt className="text-xs text-muted-foreground">Disponibilidad observada · 30 días</dt>
+        <dd className="mt-1 font-semibold">{a.state==='observed' && a.pct!==null?number.format(a.pct)+'%':a.state==='unavailable'?'Fuente no disponible':'Sin evidencia'}</dd>
+        {a.state==='observed' && a.asOf?<dd className="mt-1 text-xs text-muted-foreground">{a.days} días con datos · último {day.format(new Date(a.asOf))}</dd>:null}
+      </div>
+      <div className="min-w-0 rounded-md bg-muted/40 p-3">
+        <dt className="text-xs text-muted-foreground">Preventivos por horas y fecha</dt>
+        <dd className="mt-1 font-semibold">{p.state==='unavailable'?'Fuente no disponible':p.state==='not_configured'?'Sin plan por horas':(p.overdue??0)>0?`${p.overdue} vencido(s)`:p.state==='review'?'Requiere revisión':'Sin vencidos comprobados'}</dd>
+        {p.nextHours!==null?<dd className="mt-1 text-xs text-muted-foreground">Próximo en {number.format(p.nextHours)} h</dd>:null}
+        {(p.unknown??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{p.unknown} sin base comprobada</dd>:null}
+        <dd className="mt-2 text-xs font-medium">{c.state==='unavailable'?'Calendario no disponible':c.state==='not_configured'?'Sin fechas programadas':(c.overdue??0)>0?`${c.overdue} fecha(s) vencida(s)`:c.state==='review'?'Calendario requiere revisión':(c.upcoming??0)>0?`${c.upcoming} fecha(s) próxima(s)`:'Sin fechas vencidas comprobadas'}</dd>
+        {c.nextDate?<dd className="mt-1 text-xs text-muted-foreground">Próxima fecha: {day.format(new Date(c.nextDate))}</dd>:null}
+        {(c.unknown??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{c.unknown} sin fecha verificada</dd>:null}
+      </div>
+      <div className="min-w-0 rounded-md bg-muted/40 p-3">
+        <dt className="text-xs text-muted-foreground">OT abiertas</dt>
+        <dd className="mt-1 font-semibold">{vehicle.openOrders===null?'Fuente no disponible':vehicle.openOrders}</dd>
+      </div>
+      <div className="min-w-0 rounded-md bg-muted/40 p-3">
+        <dt className="text-xs text-muted-foreground">Documentos registrados</dt>
+        <dd className="mt-1 font-semibold">{d.state==='unavailable'?'Fuente no disponible':d.state==='not_registered'?'Sin documentos registrados':(d.expired??0)>0?`${d.expired} vencido(s)`:d.state==='upcoming'?`${d.upcoming} por vencer`:d.state==='review'?'Requiere revisión':'Registrados vigentes'}</dd>
+        {d.nextExpiry?<dd className="mt-1 text-xs text-muted-foreground">Próxima vigencia: {date.format(new Date(d.nextExpiry))}</dd>:null}
+        {(d.review??0)>0?<dd className="mt-1 text-xs text-muted-foreground">{d.review} sin vigencia aprobada y fechada</dd>:null}
+      </div>
+      <div className="min-w-0 rounded-md bg-muted/40 p-3">
+        <dt className="text-xs text-muted-foreground">Última lectura con unidad</dt>
+        <dd className="mt-1 font-semibold">{m.value!==null&&m.unit?number.format(m.value)+' '+m.unit:m.state==='unavailable'?'Fuente no disponible':m.state==='unit_unknown'?'Unidad no verificada':'Sin lectura confiable'}</dd>
+        {m.at?<dd className="mt-1 text-xs text-muted-foreground">{date.format(new Date(m.at))}</dd>:null}
+      </div>
+    </dl>
+  </article>;
 }
 
 export default function VehiclesPage() {
-  const { data, error, isLoading, mutate } = useSWR<EquipmentPayload>('/api/maintenance/equipment', fetcher, { revalidateOnFocus: false });
-  const [query, setQuery] = useState('');
+  const { data, error, isLoading, isValidating, mutate } = useSWR<Fleet>('/api/maintenance/fleet-dashboard', fetcher, { revalidateOnFocus: false, shouldRetryOnError: false });
+  const [query,setQuery]=useState('');
+  const [filter,setFilter]=useState<Filter>('all');
+  const filtered=useMemo(()=>{
+    const q=query.trim().toLowerCase();
+    return (data?.vehicles || []).filter(vehicle=>
+      (filter==='all'||(filter==='attention'?attention(vehicle):unknown(vehicle))) &&
+      (!q||[vehicle.code,vehicle.name,vehicle.plate,vehicle.manufacturer,vehicle.model,vehicle.costCenter].filter(Boolean).join(' ').toLowerCase().includes(q)))
+      .sort((a,b)=>Number(attention(b))-Number(attention(a))||String(a.code||a.name||'').localeCompare(String(b.code||b.name||''),'es'));
+  },[data?.vehicles,query,filter]);
 
-  const vehicles = useMemo(() => (data?.equipment || []).filter(isVehicle), [data?.equipment]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return vehicles;
-    return vehicles.filter((vehicle) => [vehicle.code, vehicle.name, vehicle.model, vehicle.type, vehicle.specs?.manufacturer, vehicle.specs?.license_plate, vehicle.specs?.cost_center_code]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-      .includes(q));
-  }, [query, vehicles]);
-
-  return (
-    <div className="space-y-5">
-      <PageHeader>
-        <PageHeaderContent>
-          <PageHeaderEyebrow>Mantenimiento · Activos móviles</PageHeaderEyebrow>
-          <PageHeaderTitle>Vehículos</PageHeaderTitle>
-          <PageHeaderDescription>
-            Abre un vehículo para revisar su ficha 360°, órdenes de trabajo, costos, componentes e historial completo.
-          </PageHeaderDescription>
-        </PageHeaderContent>
-        <PageHeaderActions>
-          <Button asChild>
-            <Link href="/dashboard/mantenimiento/vehiculos/importar"><Upload className="h-4 w-4" />Importar vehículos</Link>
-          </Button>
-        </PageHeaderActions>
-      </PageHeader>
-
-      {error ? (
-        <StatePanel tone="error" title="No fue posible cargar los vehículos" description={error.message} actions={<Button variant="outline" onClick={() => void mutate()}>Reintentar</Button>} />
-      ) : null}
-
-      {!error ? (
-        <section className="space-y-3">
-          <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium">{isLoading ? 'Cargando…' : `${vehicles.length} vehículos canónicos`}</p>
-              <p className="text-xs text-muted-foreground">Fuente única para ficha, OT e historial de mantenimiento.</p>
-            </div>
-            <div className="relative w-full sm:w-80">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar código, patente, modelo…" className="pl-9" />
-            </div>
-          </div>
-
-          {isLoading ? <StatePanel tone="loading" title="Cargando vehículos" description="Consultando el maestro canónico de activos." /> : null}
-
-          {!isLoading && filtered.length === 0 ? (
-            <StatePanel tone="neutral" title={query ? 'Sin coincidencias' : 'No hay vehículos identificados'} description={query ? 'Prueba con otro código, patente, fabricante o modelo.' : 'El maestro canónico no contiene activos clasificados como vehículos.'} />
-          ) : null}
-
-          {filtered.length > 0 ? (
-            <div className="divide-y border-y">
-              {filtered.map((vehicle) => (
-                <Link
-                  key={vehicle.id}
-                  href={`/dashboard/mantenimiento/vehiculos/${encodeURIComponent(vehicle.id)}/ficha`}
-                  className="group grid gap-3 px-1 py-4 transition-colors hover:bg-muted/40 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,.8fr)_auto] sm:items-center sm:px-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold">{vehicle.code || 'Sin código'}</p>
-                      <Badge variant="outline">{statusLabel(vehicle.status)}</Badge>
-                    </div>
-                    <p className="mt-1 truncate text-sm">{vehicle.name || 'Vehículo sin nombre'}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{vehicle.specs?.license_plate || 'Sin patente registrada'}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Fabricante / modelo</p>
-                    <p className="mt-1 text-sm font-medium">{[vehicle.specs?.manufacturer, vehicle.model].filter(Boolean).join(' · ') || 'Sin dato'}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground">Centro de costo</p>
-                    <p className="mt-1 text-sm font-medium">{vehicle.specs?.cost_center_code || 'Sin asignar'}</p>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground group-hover:text-foreground">
-                    Ver ficha <ArrowRight className="h-4 w-4" />
-                  </div>
-                </Link>
-              ))}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-    </div>
-  );
+  return <div className="space-y-5">
+    <PageHeader>
+      <PageHeaderContent>
+        <PageHeaderEyebrow>Mantenimiento · Activos móviles</PageHeaderEyebrow>
+        <PageHeaderTitle>Flota 360</PageHeaderTitle>
+        <PageHeaderDescription>Verifica disponibilidad, mantenimiento y vigencia de documentos desde el maestro de vehículos existente. Las cifras sin respaldo no se muestran como cero.</PageHeaderDescription>
+      </PageHeaderContent>
+      <PageHeaderActions>
+        <Button variant="outline" onClick={()=>void mutate()} disabled={isValidating}><RefreshCw className="h-4 w-4" aria-hidden="true"/>Actualizar</Button>
+        <Button asChild><Link href="/dashboard/mantenimiento/vehiculos/importar"><Upload className="h-4 w-4"/>Importar vehículos</Link></Button>
+      </PageHeaderActions>
+    </PageHeader>
+    {error?<StatePanel tone="error" title="No fue posible verificar la flota" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}
+    {!error&&isLoading?<StatePanel tone="loading" title="Consultando vehículos y fuentes operacionales"/>:null}
+    {!error&&data?<section className="space-y-4" aria-label="Control de flota">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+        <Metric label="Vehículos canónicos" value={data.summary.total} detail="Maestro activo"/>
+        <Metric label="Con disponibilidad observada" value={data.summary.availabilityObserved} detail="Ventana de 30 días"/>
+        <Metric label="Con preventivos vencidos" value={data.summary.preventiveAlerts} detail="Vencimientos comprobados"/>
+        <Metric label="Con documentos vencidos o próximos" value={data.summary.documentAlerts} detail="Documentos registrados, próximos 30 días"/>
+        <Metric label="Con OT abiertas" value={data.summary.vehiclesWithOrders} detail="Órdenes de trabajo registradas"/>
+      </div>
+      {Object.values(data.sourceStates).includes('unavailable')?<p role="status" className="rounded-md border border-destructive/30 p-3 text-sm">Lectura incompleta: {Object.entries(data.sourceStates).filter(([,state])=>state==='unavailable').map(([key])=>sourceNames[key]||key).join(', ')}. N/D no equivale a cero.</p>:null}
+      <p className="text-xs text-muted-foreground">La disponibilidad es histórica, no ubicación GPS ni condición instantánea. Documentos vigentes registrados no certifican todos los requisitos de circulación. Los preventivos por kilometraje no se incluyen sin una fuente de vencimientos en km. Se muestran datos conocidos de cada fuente.</p>
+      <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-wrap gap-2" aria-label="Filtrar vehículos">
+          {([['all','Todos'],['attention','Con alertas'],['unknown','Datos pendientes']] as const).map(([key,label])=><Button key={key} type="button" size="sm" variant={filter===key?'default':'outline'} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{label}</Button>)}
+        </div>
+        <div className="relative w-full sm:w-80">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true"/>
+          <Input aria-label="Buscar código, patente o modelo" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar código, patente, modelo…" className="pl-9"/>
+        </div>
+      </div>
+      <p className="text-sm text-muted-foreground">{filtered.length} de {data.summary.total} vehículos</p>
+      {filtered.length===0?<StatePanel tone="neutral" title={data.summary.total?'Sin coincidencias':'No hay vehículos identificados'} description={data.summary.total?'Prueba otro filtro o búsqueda.':'El maestro canónico no contiene vehículos activos identificados.'}/>:null}
+      <div className="space-y-3">{filtered.map(vehicle=><VehicleRow key={vehicle.id} vehicle={vehicle}/>)}</div>
+    </section>:null}
+  </div>;
 }
