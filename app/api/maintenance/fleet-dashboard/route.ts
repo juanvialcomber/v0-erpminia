@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
     // Mixed Grupo 2 messages are not safely separable by faena, as in the existing maintenance WhatsApp route.
     const scope=await resolveWorkshopHeadScope(context);
     const policy=scope.isWorkshopHead?null:(group: Parameters<typeof groupPermittedForMode>[0])=>groupPermittedForMode(group,'maintenance');
-    const result = await loadFleetDashboard(context.supabase, context.organizationId, Date.now(), policy);
+    const result = await loadFleetDashboard(context.supabase, context.organizationId, Date.now(), policy, !scope.isWorkshopHead);
     if (!result) return NextResponse.json({ error: 'El maestro de activos no pudo verificarse completo.' }, { status: 503 });
     return NextResponse.json(result, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {

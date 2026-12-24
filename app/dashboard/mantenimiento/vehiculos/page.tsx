@@ -18,11 +18,13 @@ type Vehicle = {
   openOrders: number | null;
   documents: {state: string; total: number | null; expired: number | null; upcoming: number | null; review: number | null; nextExpiry: string | null};
   meter: {state: string; value: number | null; unit: 'h' | 'km' | null; at: string | null};
+  maintenanceEstimate:{state:string;reason:string|null;date:string|null;daysUntil:number|null;ratePerDay:number|null;sampleDays:number|null;spanDays:number|null};
   whatsapp:{state:string; status?:string|null; value?:number|null; unit?:'h'|'km'|null; firstReportedAt?:string;lastReportedAt?:string;messageId?:string;firstMessageId?:string;repeated?:boolean;differences?:string[]};
   reportedEmail: {state:string; reportDate:string|null; unit:'h'|'km'|null; value:number|null; interval:number|null; lastMaintenance:number|null; nextMaintenance:number|null; reportedStatus:string|null; reportedWork:string|null; reportedIssue:string|null; sourceRow:number|null; sourceSheet:string|null; cacheVariance:boolean; remaining:number|null};
 };
 type Fleet = {
   vehicles: Vehicle[];
+  reportedEquipment: Vehicle[];
   summary: {total: number; availabilityObserved: number | null; preventiveAlerts: number | null; documentAlerts: number | null; vehiclesWithOrders: number | null; meterRecorded: number | null};
   sourceStates: Record<string, string>;
 };
@@ -31,7 +33,7 @@ type Filter = 'all' | 'attention' | 'unknown' | 'reported';
 const fetcher = async (url: string): Promise<Fleet> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !Array.isArray(payload?.vehicles) || !payload.summary || !payload.sourceStates)
+  if (!response.ok || !Array.isArray(payload?.vehicles) || !Array.isArray(payload?.reportedEquipment) || !payload.summary || !payload.sourceStates)
     throw new Error(payload?.error || 'No fue posible verificar la flota');
   return payload;
 };
@@ -39,13 +41,17 @@ const fetcher = async (url: string): Promise<Fleet> => {
 const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 });
 const date = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short' });
 const day = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', dateStyle: 'short' });
+const estimateReason:Record<string,string>={source_unavailable:'Fuente de historial no disponible',same_day_conflict:'Fechas con lecturas contradictorias',no_report:'Sin reporte elegible',cross_source_conflict:'Fuentes contradictorias; verificar antes de estimar',reported_overdue:'Objetivo ya alcanzado según lectura reportada; no se proyecta fecha futura',plan_unverified:'Objetivo e intervalo no verificables',stale_reading:'Última lectura supera 3 días',date_unverified:'Fecha de reporte no verificable',identity_unverified:'Identidad candidata no unívoca',meter_blocked:'Horómetro o lectura no aptos',meter_unit_or_value_conflict:'Unidades o valores incompatibles',insufficient_history:'Faltan 3 fechas distintas y al menos 5 días de historial',latest_evidence_mismatch:'Última lectura no coincide con el historial',regressive_meter:'Lectura regresiva',zero_or_unstable_rate:'Tasa cero o inestable',outside_horizon:'Proyección fuera del horizonte de 90 días'};
 const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad', reportedEmail:'reportes de correo',whatsapp:'WhatsApp (alcance autorizado)' };
 
 function reportedDue(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null&&vehicle.reportedEmail.remaining<=0;}
 function reportedPlan(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null;}
-function reportedReview(vehicle:Vehicle){return vehicle.reportedEmail.state==='conflict'||reportedDue(vehicle)||(vehicle.whatsapp.differences?.length??0)>0||vehicle.whatsapp.state==='conflict';}
+function estimatedUpcoming(vehicle:Vehicle){return ['estimate_due','estimate_upcoming'].includes(vehicle.maintenanceEstimate.state);}
+function estimateReview(vehicle:Vehicle){return vehicle.maintenanceEstimate.state==='review';}
+function reportedReview(vehicle:Vehicle){return vehicle.reportedEmail.state==='conflict'||reportedDue(vehicle)||(vehicle.whatsapp.differences?.length??0)>0||vehicle.whatsapp.state==='conflict'||estimateReview(vehicle);}
+function reportedDiscrepancy(vehicle:Vehicle){return vehicle.reportedEmail.state==='conflict'||(vehicle.whatsapp.differences?.length??0)>0||vehicle.whatsapp.state==='conflict'||estimateReview(vehicle);}
 function attention(vehicle: Vehicle) {
-  return reportedReview(vehicle)||(vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
+  return reportedReview(vehicle)||estimatedUpcoming(vehicle)||(vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
 }
 function unknown(vehicle: Vehicle) {
   return vehicle.availability.state!=='observed' || vehicle.meter.state!=='recorded' ||
@@ -62,14 +68,45 @@ function Metric({ label, value, detail }: { label: string; value: number | null;
   </div>;
 }
 
+function ReportedEmailPanel({vehicle}:{vehicle:Pick<Vehicle,'reportedEmail'|'maintenanceEstimate'>}){
+  const e=vehicle.reportedEmail;
+  return <>{e.state!=='not_reported'?<section className="mt-3 rounded-md border border-amber-500/40 p-3" aria-label="Reporte de correo pendiente de validación">
+      <div className="flex flex-wrap gap-2 items-center"><h3 className="text-sm font-semibold">Reportado por correo · pendiente validación</h3><Badge variant="outline">No oficial</Badge></div>
+      {e.state==='pending_validation'?<><p className="text-xs text-muted-foreground mt-1">{e.reportDate?day.format(new Date(e.reportDate)):''} · Identidad candidata, no confirmada · Hoja {e.sourceSheet}, fila {e.sourceRow}</p>
+      <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{([['Lectura reportada',e.value],['Intervalo reportado',e.interval],['Última mantención reportada',e.lastMaintenance],['Próxima mantención reportada',e.nextMaintenance]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{value!==null&&e.unit?number.format(value)+' '+e.unit:'N/D'}</dd></div>)}</dl>
+      {e.remaining!==null&&e.unit?<p className="mt-2 text-xs font-medium">Saldo reportado recalculado: {number.format(e.remaining)} {e.unit} (no oficial)</p>:null}
+      <div className="mt-2 border-t pt-2 text-xs">
+        <p className="font-medium">Fecha estimada de mantención (no oficial)</p>
+        {vehicle.maintenanceEstimate.date?<><p>{day.format(new Date(vehicle.maintenanceEstimate.date))} · {vehicle.maintenanceEstimate.daysUntil! <= 0?'Fecha estimada alcanzada':vehicle.maintenanceEstimate.daysUntil+' día(s) estimado(s) restantes'}</p><p className="text-muted-foreground">{vehicle.maintenanceEstimate.sampleDays} fechas · {vehicle.maintenanceEstimate.spanDays} días observados · {number.format(vehicle.maintenanceEstimate.ratePerDay!)} {e.unit}/día estimados</p></>:<p className="text-muted-foreground">N/D · {estimateReason[vehicle.maintenanceEstimate.reason||'']||'No hay base suficiente'}</p>}
+      </div>
+      {e.cacheVariance?<p className="mt-2 text-xs text-muted-foreground">Diferencia de fórmula en origen: saldo recalculado únicamente si el próximo objetivo coincide con última mantención + intervalo.</p>:null}
+      {[['Estado reportado',e.reportedStatus],['Trabajo reportado',e.reportedWork],['Observación reportada',e.reportedIssue]].filter(([,v])=>v).map(([label,value])=><p key={label} className="mt-2 text-xs break-words"><span className="font-medium">{label}: </span>{value}</p>)}</>:<p className="mt-1 text-xs text-muted-foreground">{e.state==='conflict'?'Reportes contradictorios de la misma fecha. Requiere revisión.':e.state==='unavailable'?'Fuente de correo no disponible.':'Fecha o respaldo pendiente de comprobación.'}</p>}
+      <p className="mt-2 text-xs text-muted-foreground">No modifica lecturas, planes, disponibilidad ni OT oficiales.</p>
+    </section>:null}</>;
+}
+function ReportedEquipmentRow({vehicle}:{vehicle:Vehicle}){
+  return <article className="rounded-lg border bg-card p-4">
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className="font-semibold break-words">{vehicle.code || 'Sin código'} · {vehicle.name || 'Equipo sin nombre'}</h3>
+      {reportedDue(vehicle)?<Badge variant="outline" className="border-amber-500/60">Vencimiento reportado · no oficial</Badge>:null}
+      {reportedDiscrepancy(vehicle)?<Badge variant="outline" className="border-amber-500/60">Discrepancia reportada</Badge>:null}
+      {estimatedUpcoming(vehicle)?<Badge variant="outline" className="border-amber-500/60">Próxima estimada · hasta 7 días</Badge>:null}
+    </div>
+    <p className="mt-1 text-xs text-muted-foreground">{[vehicle.manufacturer,vehicle.model,vehicle.costCenter].filter(Boolean).join(' · ')}</p>
+    {vehicle.meter.state==='recorded'&&vehicle.meter.value!==null&&vehicle.meter.unit?<p className="mt-2 text-sm">Última lectura registrada: {number.format(vehicle.meter.value)} {vehicle.meter.unit}{vehicle.meter.at?' · '+date.format(new Date(vehicle.meter.at)):''}</p>:null}
+    <ReportedEmailPanel vehicle={vehicle}/>
+  </article>;
+}
 function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
-  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter, e=vehicle.reportedEmail;
+  const p=vehicle.preventive, c=vehicle.calendar, d=vehicle.documents, a=vehicle.availability, m=vehicle.meter;
   return <article className="min-w-0 rounded-lg border bg-card p-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="break-words font-semibold">{vehicle.code || 'Sin código'} · {vehicle.name || 'Vehículo sin nombre'}</h2>
-          {reportedReview(vehicle)?<Badge variant="outline" className="border-amber-500/60">{reportedDue(vehicle)?'Vencimiento reportado · no oficial':'Discrepancia reportada'}</Badge>:null}
+          {reportedDue(vehicle)?<Badge variant="outline" className="border-amber-500/60">Vencimiento reportado · no oficial</Badge>:null}
+          {reportedDiscrepancy(vehicle)?<Badge variant="outline" className="border-amber-500/60">Discrepancia reportada</Badge>:null}
+          {estimatedUpcoming(vehicle)?<Badge variant="outline" className="border-amber-500/60">{vehicle.maintenanceEstimate.state==='estimate_due'?'Fecha estimada alcanzada':'Próxima estimada · 7 días'}</Badge>:null}
           {attention(vehicle)?<Badge variant="outline" className="text-destructive">Requiere atención</Badge>:null}
         </div>
         <p className="mt-1 break-words text-sm text-muted-foreground">{[vehicle.plate,vehicle.manufacturer,vehicle.model,vehicle.costCenter].filter(Boolean).join(' · ') || 'Identidad complementaria pendiente'}</p>
@@ -110,15 +147,7 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
         {m.at?<dd className="mt-1 text-xs text-muted-foreground">{date.format(new Date(m.at))}</dd>:null}
       </div>
     </dl>
-    {e.state!=='not_reported'?<section className="mt-3 rounded-md border border-amber-500/40 p-3" aria-label="Reporte de correo pendiente de validación">
-      <div className="flex flex-wrap gap-2 items-center"><h3 className="text-sm font-semibold">Reportado por correo · pendiente validación</h3><Badge variant="outline">No oficial</Badge></div>
-      {e.state==='pending_validation'?<><p className="text-xs text-muted-foreground mt-1">{e.reportDate?day.format(new Date(e.reportDate)):''} · Identidad candidata, no confirmada · Hoja {e.sourceSheet}, fila {e.sourceRow}</p>
-      <dl className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">{([['Lectura reportada',e.value],['Intervalo reportado',e.interval],['Última mantención reportada',e.lastMaintenance],['Próxima mantención reportada',e.nextMaintenance]] as const).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{value!==null&&e.unit?number.format(value)+' '+e.unit:'N/D'}</dd></div>)}</dl>
-      {e.remaining!==null&&e.unit?<p className="mt-2 text-xs font-medium">Saldo reportado recalculado: {number.format(e.remaining)} {e.unit} (no oficial)</p>:null}
-      {e.cacheVariance?<p className="mt-2 text-xs text-muted-foreground">Diferencia de fórmula en origen: saldo recalculado únicamente si el próximo objetivo coincide con última mantención + intervalo.</p>:null}
-      {[['Estado reportado',e.reportedStatus],['Trabajo reportado',e.reportedWork],['Observación reportada',e.reportedIssue]].filter(([,v])=>v).map(([label,value])=><p key={label} className="mt-2 text-xs break-words"><span className="font-medium">{label}: </span>{value}</p>)}</>:<p className="mt-1 text-xs text-muted-foreground">{e.state==='conflict'?'Reportes contradictorios de la misma fecha. Requiere revisión.':e.state==='unavailable'?'Fuente de correo no disponible.':'Fecha o respaldo pendiente de comprobación.'}</p>}
-      <p className="mt-2 text-xs text-muted-foreground">No modifica lecturas, planes, disponibilidad ni OT oficiales.</p>
-    </section>:null}
+    <ReportedEmailPanel vehicle={vehicle}/>
     {vehicle.whatsapp.state==='reported'||vehicle.whatsapp.state==='conflict'?<section className="mt-3 rounded-md border p-3" aria-label="Observación WhatsApp no oficial">
       <h3 className="text-sm font-semibold">WhatsApp · reportado, no oficial</h3>
       {vehicle.whatsapp.state==='conflict'?<p className="text-xs">Observaciones simultáneas incompatibles. Requiere revisión.</p>:<>
@@ -139,9 +168,10 @@ export default function VehiclesPage() {
     return (data?.vehicles || []).filter(vehicle=>
       (filter==='all'||(filter==='attention'?attention(vehicle):filter==='reported'?(reportedPlan(vehicle)||reportedReview(vehicle)):unknown(vehicle))) &&
       (!q||[vehicle.code,vehicle.name,vehicle.plate,vehicle.manufacturer,vehicle.model,vehicle.costCenter].filter(Boolean).join(' ').toLowerCase().includes(q)))
-      .sort((a,b)=>Number(reportedDue(b))-Number(reportedDue(a))||Number(reportedReview(b))-Number(reportedReview(a))||Number(attention(b))-Number(attention(a))||String(a.code||a.name||'').localeCompare(String(b.code||b.name||''),'es'));
+      .sort((a,b)=>Number(reportedDue(b))-Number(reportedDue(a))||Number(reportedReview(b))-Number(reportedReview(a))||Number(estimatedUpcoming(b))-Number(estimatedUpcoming(a))||(estimatedUpcoming(a)&&estimatedUpcoming(b)?a.maintenanceEstimate.daysUntil! - b.maintenanceEstimate.daysUntil!:0)||Number(attention(b))-Number(attention(a))||String(a.code||a.name||'').localeCompare(String(b.code||b.name||''),'es'));
   },[data?.vehicles,query,filter]);
 
+  const equipment=useMemo(()=>{const q=query.trim().toLowerCase();return (data?.reportedEquipment||[]).filter(v=>!q||[v.code,v.name,v.manufacturer,v.model,v.costCenter].filter(Boolean).join(' ').toLowerCase().includes(q)).sort((a,b)=>Number(reportedDue(b))-Number(reportedDue(a))||Number(reportedDiscrepancy(b))-Number(reportedDiscrepancy(a))||Number(estimatedUpcoming(b))-Number(estimatedUpcoming(a))||String(a.code||a.name||'').localeCompare(String(b.code||b.name||''),'es'));},[data?.reportedEquipment,query]);
   return <div className="space-y-5">
     <PageHeader>
       <PageHeaderContent>
@@ -165,7 +195,8 @@ export default function VehiclesPage() {
         <Metric label="Con OT abiertas" value={data.summary.vehiclesWithOrders} detail="Órdenes de trabajo registradas"/>
       </div>
       {Object.values(data.sourceStates).includes('unavailable')?<p role="status" className="rounded-md border border-destructive/30 p-3 text-sm">Lectura incompleta: {Object.entries(data.sourceStates).filter(([,state])=>state==='unavailable').map(([key])=>sourceNames[key]||key).join(', ')}. N/D no equivale a cero.</p>:null}
-      <p className="text-sm font-medium">Vencidos reportados: {data.vehicles.filter(reportedDue).length} · Otras discrepancias por revisar: {data.vehicles.filter(v=>reportedReview(v)&&!reportedDue(v)).length} · Próximos reportados con saldo positivo: {data.vehicles.filter(v=>reportedPlan(v)&&!reportedDue(v)).length} (no oficiales; fuera de indicadores comprobados).</p>
+      <p className="text-sm font-medium">Vencidos reportados: {data.vehicles.filter(reportedDue).length} · Discrepancias por revisar: {data.vehicles.filter(reportedDiscrepancy).length} · Próximas estimadas (≤7 días o fecha alcanzada): {data.vehicles.filter(estimatedUpcoming).length} (no oficiales; fuera de indicadores comprobados).</p>
+      <p className="text-xs text-muted-foreground">Estimación: mínimo 3 fechas y 5 días, lectura de hasta 3 días, unidad e intervalo consistentes, tasas positivas con variación máxima 3×. Horizonte máximo 90 días; no sustituye un plan aprobado.</p>
       <p className="text-xs text-muted-foreground">La disponibilidad es histórica, no ubicación GPS ni condición instantánea. Documentos vigentes registrados no certifican todos los requisitos de circulación. Los preventivos por kilometraje no se incluyen sin una fuente de vencimientos en km. Se muestran datos conocidos de cada fuente.</p>
       <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-wrap gap-2" aria-label="Filtrar vehículos">
@@ -179,6 +210,12 @@ export default function VehiclesPage() {
       <p className="text-sm text-muted-foreground">{filtered.length} de {data.summary.total} vehículos</p>
       {filtered.length===0?<StatePanel tone="neutral" title={data.summary.total?'Sin coincidencias':'No hay vehículos identificados'} description={data.summary.total?'Prueba otro filtro o búsqueda.':'El maestro canónico no contiene vehículos activos identificados.'}/>:null}
       <div className="space-y-3">{filtered.map(vehicle=><VehicleRow key={vehicle.id} vehicle={vehicle}/>)}</div>
+      {data.reportedEquipment.length>0?<section className="space-y-3 border-t pt-5" aria-label="Otros equipos con reportes">
+        <h2 className="text-lg font-semibold">Otros equipos con reportes · {data.reportedEquipment.length}</h2>
+        <p className="text-xs text-muted-foreground">Equipos canónicos no clasificados como vehículos. No incluidos en los indicadores oficiales de flota.</p>
+        <p className="text-sm">Vencidos reportados: {data.reportedEquipment.filter(reportedDue).length} · Discrepancias: {data.reportedEquipment.filter(reportedDiscrepancy).length} · Próximas estimadas: {data.reportedEquipment.filter(estimatedUpcoming).length}</p>
+        {equipment.length?equipment.map(vehicle=><ReportedEquipmentRow key={vehicle.id} vehicle={vehicle}/>):<p className="text-sm text-muted-foreground">Sin equipos coincidentes con la búsqueda.</p>}
+      </section>:null}
     </section>:null}
   </div>;
 }
