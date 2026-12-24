@@ -43,7 +43,7 @@ const sourceNames: Record<string,string> = { availability:'disponibilidad', prev
 
 function reportedDue(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null&&vehicle.reportedEmail.remaining<=0;}
 function reportedPlan(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null;}
-function reportedReview(vehicle:Vehicle){return reportedDue(vehicle)||(vehicle.whatsapp.differences?.length??0)>0||vehicle.whatsapp.state==='conflict';}
+function reportedReview(vehicle:Vehicle){return vehicle.reportedEmail.state==='conflict'||reportedDue(vehicle)||(vehicle.whatsapp.differences?.length??0)>0||vehicle.whatsapp.state==='conflict';}
 function attention(vehicle: Vehicle) {
   return reportedReview(vehicle)||(vehicle.preventive.overdue ?? 0)>0 || (vehicle.calendar.overdue ?? 0)>0 || (vehicle.calendar.upcoming ?? 0)>0 || (vehicle.documents.expired ?? 0)>0 || (vehicle.documents.upcoming ?? 0)>0 || (vehicle.openOrders ?? 0)>0;
 }
@@ -165,7 +165,7 @@ export default function VehiclesPage() {
         <Metric label="Con OT abiertas" value={data.summary.vehiclesWithOrders} detail="Órdenes de trabajo registradas"/>
       </div>
       {Object.values(data.sourceStates).includes('unavailable')?<p role="status" className="rounded-md border border-destructive/30 p-3 text-sm">Lectura incompleta: {Object.entries(data.sourceStates).filter(([,state])=>state==='unavailable').map(([key])=>sourceNames[key]||key).join(', ')}. N/D no equivale a cero.</p>:null}
-      <p className="text-sm font-medium">Vencidos reportados / por revisar: {data.vehicles.filter(reportedDue).length} · Próximos reportados con saldo positivo: {data.vehicles.filter(v=>reportedPlan(v)&&!reportedDue(v)).length} (no oficiales; fuera de indicadores comprobados).</p>
+      <p className="text-sm font-medium">Vencidos reportados: {data.vehicles.filter(reportedDue).length} · Otras discrepancias por revisar: {data.vehicles.filter(v=>reportedReview(v)&&!reportedDue(v)).length} · Próximos reportados con saldo positivo: {data.vehicles.filter(v=>reportedPlan(v)&&!reportedDue(v)).length} (no oficiales; fuera de indicadores comprobados).</p>
       <p className="text-xs text-muted-foreground">La disponibilidad es histórica, no ubicación GPS ni condición instantánea. Documentos vigentes registrados no certifican todos los requisitos de circulación. Los preventivos por kilometraje no se incluyen sin una fuente de vencimientos en km. Se muestran datos conocidos de cada fuente.</p>
       <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-wrap gap-2" aria-label="Filtrar vehículos">

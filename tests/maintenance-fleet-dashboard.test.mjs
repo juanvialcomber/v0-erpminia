@@ -163,3 +163,13 @@ test('WhatsApp query scoped to verified group and tenant, revalidated before pro
  const d=await loadFleetDashboard(supabase,'org',now,g=>g.enabled&&g.chat_id==='approved');
  const m=calls.find(c=>c.table==='motil_whatsapp_messages');assert.deepEqual(m.in,[['group_id',['g1']]]);assert.equal(m.gte.length,1);assert.equal(m.lte.length,1);assert.equal(calls.filter(c=>c.table==='motil_whatsapp_groups').length,2);assert.ok(calls.every(c=>c.eq.some(([k,v])=>k==='organization_id'&&v==='org')));assert.equal(d.vehicles[0].whatsapp.state,'reported');
 });
+
+test('conflicting email readings are visible as a reported discrepancy, without a guessed value',()=>{
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[reported,{...reported,meter_value:93000}]},now);
+ assert.equal(d.vehicles[0].reportedEmail.state,'conflict');assert.equal(d.vehicles[0].reportedEmail.value,null);assert.equal(d.vehicles[0].reportedEmail.remaining,null);
+ const page=readFileSync(new URL('../app/dashboard/mantenimiento/vehiculos/page.tsx',import.meta.url),'utf8');
+ assert.match(page,/function reportedReview\(vehicle:Vehicle\)\{return vehicle\.reportedEmail\.state==='conflict'/);
+ assert.match(page,/function attention\(vehicle: Vehicle\) \{\s*return reportedReview\(vehicle\)/);
+ assert.match(page,/filter==='reported'\?\(reportedPlan\(vehicle\)\|\|reportedReview\(vehicle\)\)/);
+ assert.match(page,/Number\(reportedReview\(b\)\)-Number\(reportedReview\(a\)\)/);
+});
