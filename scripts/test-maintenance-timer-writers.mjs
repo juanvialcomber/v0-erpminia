@@ -130,6 +130,8 @@ test('MB-11 timer/switch/recovery SQL on disposable actual PostgreSQL only',asyn
    assert.equal(r.total_seconds,7261);assert.equal(r.timer_status,'paused');assert.equal((await state(c,order)).status,'in_progress');assert.equal(await events(c,order),1);
   });
   await t.test('real atomic closure rejects stale timer and wins parent lock against timer play',async()=>{
+   // Only this disposable fixture may enable the otherwise false preview marker.
+   await c.query("CREATE OR REPLACE FUNCTION public.motil_atomic_close_preview_ready_v1() RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS 'SELECT true'");
    const {order:stale,start}=await seedClose(c,{timerState:'running',hoursAgo:13,seconds:61});
    await denyWithoutMutating(c,stale,()=>close(c,stale),/TIMER_RECOVERY_REQUIRED/);
    assert.equal((await c.query('SELECT count(*)::int n FROM work_order_closure_cost_snapshots WHERE work_order_id=$1',[stale])).rows[0].n,0);
