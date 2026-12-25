@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {closurePreviewDecision,qaPreviewConfiguration,qaPreviewRouteAllowed,isMotilClosurePreview} from '../lib/maintenance/closure-preview-isolation.mjs';
 const ref='abcdefghijklmnopqrst';
 const key=(ref,role)=>['eyJhbGciOiJIUzI1NiJ9',Buffer.from(JSON.stringify({ref,role})).toString('base64url'),'fixture-signature'].join('.');
-const env={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'fix/preventive-close-semantics',MOTIL_ATOMIC_CLOSE_PREVIEW_ENABLED:'true',MOTIL_ATOMIC_CLOSE_PREVIEW_PROJECT_REF:ref,MOTIL_QA_NO_OUTBOUND:'true',NEXT_PUBLIC_SUPABASE_URL:'https://'+ref+'.supabase.co',NEXT_PUBLIC_SUPABASE_ANON_KEY:key(ref,'anon'),SUPABASE_SERVICE_ROLE_KEY:key(ref,'service_role'),AUTH_SESSION_SECRET:'fixture-session-only-not-a-real-secret-1234'};
+const env={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'fix/preventive-close-semantics',MOTIL_ATOMIC_CLOSE_PREVIEW_ENABLED:'true',MOTIL_ATOMIC_CLOSE_PREVIEW_PROJECT_REF:ref,MOTIL_QA_NO_OUTBOUND:'true',MOTIL_QA_SCHEMA_ONLY_RESTORED:'true',MOTIL_QA_SCHEMA_ONLY_SHA256:'a'.repeat(64),VERCEL_GIT_COMMIT_SHA:'b'.repeat(40),MOTIL_QA_QUALIFIED_COMMIT_SHA:'b'.repeat(40),NEXT_PUBLIC_SUPABASE_URL:'https://'+ref+'.supabase.co',NEXT_PUBLIC_SUPABASE_ANON_KEY:key(ref,'anon'),SUPABASE_SERVICE_ROLE_KEY:key(ref,'service_role'),AUTH_SESSION_SECRET:'fixture-session-only-not-a-real-secret-1234'};
 const wrong='ttlptyheuqeotadtcbaw';
 const order='00000000-0000-4000-8000-000000000001';
 test('candidate exact preview fails closed before flag and qualified branch binding; production and unrelated preview untouched',()=>{
@@ -51,3 +51,12 @@ test('MB14 preview admits only reviewed preventive generation paths',()=>{
  for(const [path,method] of [['/api/maintenance/preventive/import','POST'],['/api/maintenance/preventive/'+order+'/generate','GET'],['/api/maintenance/preventive/not-an-id/generate','POST']])assert.equal(closurePreviewDecision(env,path,method).allowed,false,path);
 });
 
+
+test('MB15 exact private baseline/commit receipt and destructive legacy route exclusion',()=>{
+ for(const patch of [
+ {MOTIL_QA_SCHEMA_ONLY_RESTORED:'false'},{MOTIL_QA_SCHEMA_ONLY_SHA256:''},{MOTIL_QA_SCHEMA_ONLY_SHA256:'fake'},
+ {MOTIL_QA_QUALIFIED_COMMIT_SHA:'c'.repeat(40)},{VERCEL_GIT_COMMIT_SHA:undefined}
+ ])assert.equal(qaPreviewConfiguration({...env,...patch}),false);
+ for(const [path,method] of [['/api/maintenance/preventive/import','POST'],['/api/maintenance/feedback-change-proposals/decision','POST'],['/api/mining-os/maintenance-review-queue','POST'],['/api/maintenance/tires/create-damage-wo','POST'],['/api/maintenance/work-orders/'+order,'DELETE']])assert.equal(qaPreviewRouteAllowed(path,method),false,path);
+ assert.equal(qaPreviewRouteAllowed('/api/maintenance/preventive','PATCH'),true);
+});

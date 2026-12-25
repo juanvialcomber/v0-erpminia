@@ -60,3 +60,38 @@ async function schedulePlanPreview(context:OrganizationSuccessContext,scheduleId
 }
 export const applyPreventivePlanPreview=(context:OrganizationSuccessContext,scheduleId:string,planId:string)=>schedulePlanPreview(context,scheduleId,planId);
 export const proposePreventivePlanPreview=(context:OrganizationSuccessContext,scheduleId:string)=>schedulePlanPreview(context,scheduleId,null);
+
+// MB15 editor transport; don't fall back to direct schedule writes.
+export async function administerPreventiveSchedulePreview(context:OrganizationSuccessContext,action:'create'|'toggle',input:Record<string,unknown>){
+ const unavailable=()=>{const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});};
+ if(!atomicClosePreviewAllowed(process.env))return unavailable();
+ if(action==='create'&&(typeof input.p_asset!=='string'||!uuid.test(input.p_asset)||typeof input.p_next!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.p_next)))return NextResponse.json({error:'Selecciona un equipo y fecha válidos.'},{status:400});
+ if(action==='toggle'&&(typeof input.p_schedule!=='string'||!uuid.test(input.p_schedule)||typeof input.p_expected!=='boolean'||typeof input.p_enabled!=='boolean'||input.p_expected===input.p_enabled))return NextResponse.json({error:'Actualiza la pauta antes de cambiar su estado.'},{status:400});
+ const ready=await context.supabase.rpc('motil_preventive_generation_preview_ready_v1');
+ if(ready.error||ready.data!==true)return unavailable();
+ const result=action==='create'
+  ? await context.supabase.rpc('motil_create_preventive_schedule_preview_v2',{...input,p_org:context.organizationId,p_actor:context.userId})
+  : await context.supabase.rpc('motil_set_preventive_schedule_enabled_preview_v2',{...input,p_org:context.organizationId,p_actor:context.userId});
+ if(result.error){
+  const code=result.error.message;
+  if(code==='CLOSE_PREVIEW_UNAVAILABLE')return unavailable();
+  const messages:Record<string,string>={
+   PREVENTIVE_SCHEDULE_INPUT_INVALID:'Revisa el equipo, frecuencia, fecha y duración de la pauta.',
+   PREVENTIVE_LINK_REVIEW_REQUIRED:'La pauta está vinculada a una OT que requiere revisión. No se cambió su estado.',
+   PREVENTIVE_POINTER_CHANGED:'La pauta cambió. Actualiza antes de volver a intentarlo.',
+   PREVENTIVE_LINK_INVALID:'No se pudo confirmar la OT vinculada.',
+   PREVENTIVE_SCOPE_DENIED:'No se encontró la pauta en tu organización.',
+   PREVENTIVE_ASSET_INVALID:'El equipo no tiene una identidad canónica activa y verificada.',
+   CLOSE_WORKSHOP_DENIED:'La pauta está fuera de tu faena.',
+   CLOSE_ACTOR_DENIED:'Tu cargo no puede administrar esta pauta.',
+  };
+  if(Object.hasOwn(messages,code))return NextResponse.json({error:messages[code],code},{status:result.error.code==='42501'?403:result.error.code==='22023'?400:409});
+  return NextResponse.json({error:'No se pudo confirmar el cambio de la pauta. Actualiza antes de reintentar.'},{status:503});
+ }
+ if(action==='create'){
+  if(typeof result.data!=='string'||!uuid.test(result.data))return NextResponse.json({error:'No se pudo confirmar la creación. Actualiza las pautas.'},{status:503});
+  return NextResponse.json({id:result.data},{status:201});
+ }
+ if(result.data?.ok!==true||result.data.enabled!==input.p_enabled)return NextResponse.json({error:'No se pudo confirmar el estado. Actualiza las pautas.'},{status:503});
+ return NextResponse.json(result.data);
+}

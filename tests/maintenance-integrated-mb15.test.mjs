@@ -1,0 +1,30 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+const sql=readFileSync('docs/production/sql/maintenance-integrated-write-fence-mb15.review.sql','utf8');
+const route=readFileSync('app/api/maintenance/preventive/route.ts','utf8');
+const helper=readFileSync('lib/maintenance/generate-preventive-preview.ts','utf8');
+const board=readFileSync('components/maintenance/preventive-plan-board.tsx','utf8');
+const install=JSON.parse(readFileSync('scripts/fixtures/maintenance-combined-mb15-install.json','utf8'));
+test('MB15 integrated SQL is review-only and contains a single ordered combined fixture install',()=>{
+ assert.ok(install.length>25);
+ assert.equal(new Set(install).size,install.length);
+ assert.ok(install.every(p=>p.startsWith('scripts/fixtures/')||p.endsWith('.review.sql')));
+ assert.ok(install.at(-1).endsWith('maintenance-integrated-write-fence-mb15.review.sql'));
+ assert.match(sql,/MB15_CANDIDATE_PREIMAGE_CHANGED/);
+ assert.match(sql,/MB15_LEGACY_PREIMAGE_CHANGED/);
+ assert.match(sql,/MB15_WRITE_PRIVILEGE_REMAINS/);
+ assert.match(sql,/motil_timer_writer_preview_ready_v1\(\)[\s\S]*?SELECT false/);
+ assert.doesNotMatch(sql,/SELECT true\s*\$\$/);
+});
+test('schedule editor uses qualified RPC and explicit desired state, no direct insert or update',()=>{
+ const mutations=route.slice(route.indexOf('export async function POST'));
+ assert.doesNotMatch(mutations,/from\('preventive_maintenance_schedules'\)\.(insert|update|upsert|delete)/);
+ assert.match(mutations,/administerPreventiveSchedulePreview\(context,'create'/);
+ assert.match(mutations,/administerPreventiveSchedulePreview\(context,'toggle'/);
+ assert.match(helper,/motil_create_preventive_schedule_preview_v2/);
+ assert.match(helper,/motil_set_preventive_schedule_enabled_preview_v2/);
+ assert.match(board,/expectedEnabled, enabled: !expectedEnabled/);
+ assert.match(sql,/prior_ot[\s\S]*?FOR UPDATE[\s\S]*?motil_preventive_plan_actor_preview_v1\(p_org,p_actor,p_schedule\)/);
+ assert.match(sql,/motil_mb15_one_schedule_per_generated_ot/);
+});

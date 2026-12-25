@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { generatePreventivePreview } from '@/lib/maintenance/generate-preventive-preview';
+import { generatePreventivePreview, administerPreventiveSchedulePreview } from '@/lib/maintenance/generate-preventive-preview';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getMaintenanceWorkOrderCreationCapability } from '@/lib/maintenance/work-order-create-access';
@@ -93,10 +93,9 @@ export async function POST(request: NextRequest) {
     const frequencyDays = body.frequencyDays ? Number(body.frequencyDays) : null; const frequencyHours = body.frequencyHours ? Number(body.frequencyHours) : null;
     if (!assetId || !taskName || !nextScheduledDate) return NextResponse.json({ error: 'Equipo, tarea y próxima fecha son obligatorios.' }, { status: 400 });
     if (!frequencyDays && !frequencyHours) return NextResponse.json({ error: 'Define una frecuencia por días o por horas.' }, { status: 400 });
-    const { data: asset, error: assetError } = await context.supabase.from('maintenance_assets').select('id').eq('organization_id', context.organizationId).eq('id', assetId).maybeSingle();
-    if (assetError) throw assetError; if (!asset) return NextResponse.json({ error: 'Equipo no encontrado.' }, { status: 404 });
-    const { data, error } = await context.supabase.from('preventive_maintenance_schedules').insert({ organization_id: context.organizationId, asset_id: asset.id, canonical_asset_id: asset.id, task_name: taskName, description: String(body.description || '').trim() || null, frequency_days: frequencyDays, frequency_hours: frequencyHours, next_scheduled_date: nextScheduledDate, estimated_duration_hours: body.estimatedDurationHours ? Number(body.estimatedDurationHours) : null, priority: String(body.priority || 'medium'), enabled: true }).select('id').single();
-    if (error) throw error; return NextResponse.json({ id: data.id }, { status: 201 });
+    const duration=body.estimatedDurationHours==null||body.estimatedDurationHours===''?null:Number(body.estimatedDurationHours);
+    if((frequencyDays!==null&&(!Number.isSafeInteger(frequencyDays)||frequencyDays<=0))||(frequencyHours!==null&&(!Number.isFinite(frequencyHours)||frequencyHours<=0))||(duration!==null&&(!Number.isFinite(duration)||duration<0)))return NextResponse.json({error:'Frecuencia o duración inválida.'},{status:400});
+    return administerPreventiveSchedulePreview(context,'create',{p_asset:assetId,p_task:taskName,p_description:String(body.description||'').trim()||null,p_days:frequencyDays,p_hours:frequencyHours,p_next:nextScheduledDate,p_duration:duration,p_priority:String(body.priority||'medium')});
   } catch (error) { const message = error instanceof Error ? error.message : 'No se pudo crear el plan preventivo'; return NextResponse.json({ error: message }, { status: 500 }); }
 }
 
@@ -110,10 +109,8 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json(); const scheduleId = String(body.scheduleId || ''); const action = String(body.action || '');
     if (!scheduleId) return NextResponse.json({ error: 'Plan no identificado.' }, { status: 400 });
     if (action === 'toggle') {
-      const { data: schedule, error: readError } = await context.supabase.from('preventive_maintenance_schedules').select('enabled').eq('organization_id', context.organizationId).eq('id', scheduleId).maybeSingle();
-      if (readError) throw readError; if (!schedule) return NextResponse.json({ error: 'Plan no encontrado.' }, { status: 404 });
-      const { error } = await context.supabase.from('preventive_maintenance_schedules').update({ enabled: !schedule.enabled, updated_at: new Date().toISOString() }).eq('organization_id', context.organizationId).eq('id', scheduleId);
-      if (error) throw error; return NextResponse.json({ ok: true });
+      if(typeof body.expectedEnabled!=='boolean'||typeof body.enabled!=='boolean'||body.enabled===body.expectedEnabled)return NextResponse.json({error:'Actualiza la pauta antes de cambiar su estado.'},{status:400});
+      return administerPreventiveSchedulePreview(context,'toggle',{p_schedule:scheduleId,p_expected:body.expectedEnabled,p_enabled:body.enabled});
     }
     if (action === 'generate') {
       const assignee=typeof body?.assignedPersonId==='string'?body.assignedPersonId.trim():null;

@@ -62,3 +62,6 @@ node --test scripts/test-maintenance-assignment-writers.mjs
 node --test scripts/test-maintenance-asset-identity-preview.mjs
 node --test scripts/test-maintenance-preventive-generation-mb14.mjs
 node --test scripts/test-maintenance-standard-plan-authoring.mjs
+
+# MB-15: one review installation, role fences and cross-writer races in a disposable DB.
+node --test scripts/test-maintenance-integrated-mb15.mjs
