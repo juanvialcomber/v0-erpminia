@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed, equalEvidenceSignature } from '@/lib/maintenance/atomic-close-api.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { resolveWorkshopHeadScope, workshopHeadOrderFilter } from '@/lib/maintenance/workshop-site-scope';
@@ -113,6 +114,7 @@ export async function GET(request: NextRequest) {
       if (accessLevel === 'SR' && !canEditAssigned) {
         return NextResponse.json({
           queue: [],
+          close_request_scope: `${context.organizationId}:${context.userId}`,
           summary: {
             openOrders: 0,
             readyToClose: 0,
@@ -133,6 +135,7 @@ export async function GET(request: NextRequest) {
     if (allowedWorkOrderIds !== null && allowedWorkOrderIds.length === 0) {
       return NextResponse.json({
         queue: [],
+        close_request_scope: `${context.organizationId}:${context.userId}`,
         summary: {
           openOrders: 0, readyToClose: 0, blocked: 0, pendingPlanSteps: 0,
           workOrdersWithPendingPlan: 0, missingRootCause: 0,
@@ -227,12 +230,18 @@ export async function GET(request: NextRequest) {
       for (const id of chunk) {
         const declaration = latestByOrder.get(id) || null;
         const delegated = await validDelegatedDeclaration(context, id, declaration);
-        const valid = isFluidClosureDeclarationCurrent(
+        let valid = isFluidClosureDeclarationCurrent(
           declaration,
           delegated ? declaration?.actor_id : mechanicByOrder.get(id),
           usageByOrder.get(id) || [],
           delegated,
         );
+        if (valid && atomicClosePreviewAllowed(process.env)) {
+          const {data:signature,error:signatureError}=await context.supabase.rpc('motil_fluid_signature_v2',{p_org:context.organizationId,p_ot:id});
+          if(signatureError)throw signatureError;
+          const payload=declaration?.payload as Record<string,unknown>|null|undefined;
+          valid=payload?.declaration_version==='v2'&&equalEvidenceSignature(payload.evidence_signature,signature);
+        }
         if (valid) validFluidDeclarations.add(id);
         else if (declaration) fluidReconfirmationRequired.add(id);
       }
@@ -271,6 +280,23 @@ export async function GET(request: NextRequest) {
         return String(a.work_order_number || '').localeCompare(String(b.work_order_number || ''), 'es');
       });
 
+    // Scope each immutable snapshot lookup to the specific OT; no truncated
+    // bulk result is ever interpreted as a missing previous closure.
+    const closureSequences = new Map<string, number>();
+    const readyRows = queue.filter(row => row.next_action === 'close_work_order');
+    for (let offset=0; offset<readyRows.length; offset+=25) {
+      await Promise.all(readyRows.slice(offset,offset+25).map(async row=>{
+        const {data:latest,error:snapshotError}=await context.supabase
+          .from('work_order_closure_cost_snapshots').select('closure_sequence')
+          .eq('organization_id',context.organizationId).eq('work_order_id',row.work_order_id)
+          .order('closure_sequence',{ascending:false}).limit(1).maybeSingle();
+        if(snapshotError)throw snapshotError;
+        const sequence=latest ? Number(latest.closure_sequence) : 0;
+        if(!Number.isSafeInteger(sequence)||sequence<0)throw new Error('Ciclo de cierre no verificable.');
+        closureSequences.set(row.work_order_id,sequence);
+      }));
+    }
+
     const summary = {
       openOrders: queue.length,
       readyToClose: queue.filter((row) => row.ready_to_close).length,
@@ -284,7 +310,8 @@ export async function GET(request: NextRequest) {
     };
 
     return NextResponse.json({
-      queue,
+      close_request_scope: `${context.organizationId}:${context.userId}`,
+      queue: queue.map(row=>({...row,previous_closure_sequence:closureSequences.get(row.work_order_id)??null})),
       summary,
       canEdit: canBypassAssignedMaintenanceExecution(context, accessLevel) || canEditAssigned,
       source: 'work_order_close_readiness_v2',

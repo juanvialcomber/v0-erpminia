@@ -34,3 +34,6 @@ node --test scripts/test-maintenance-close-atomicity.mjs
 
 # MB-09: actual catalog function bodies, schema-shaped fixtures and two-session proof.
 node --test scripts/test-maintenance-close-real-schema.mjs
+
+# MB-10: isolated writer rollback and real API receipt concurrency.
+node --test scripts/test-maintenance-close-preview.mjs

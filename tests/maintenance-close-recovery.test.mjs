@@ -9,18 +9,27 @@ test('closure query only exposes work in progress even for a pinned order',()=>{
   assert.match(queue,/if \(requestedWorkOrderId\) readinessQuery = readinessQuery\.eq\('work_order_id', requestedWorkOrderId\)/);
   assert.match(queue,/filter\(row => row\.status === 'in_progress'\)/);
 });
-test('close endpoint checks work in progress before terminating timer or writing details',()=>{
-  assert.match(close,/closureOrder\?\.status !== 'in_progress'/);
-  assert.match(close,/timerState\?\.status !== 'in_progress'/);
-  assert.ok(close.indexOf("timerState?.status !== 'in_progress'")<close.indexOf("rpc('update_work_order_timer'"));
-  assert.match(close,/\.update\(closureData\)\s*\.eq\('id', id\)\.eq\('organization_id', context\.organizationId\)\.eq\('status', 'in_progress'\)\.select\('id'\)\.maybeSingle\(\)/);
-  assert.match(close,/if \(!detailsSaved\)/);
+const atomic=readFileSync('docs/production/sql/maintenance-close-atomic-v2.review.sql','utf8');
+const preview=readFileSync('docs/production/sql/maintenance-close-preview-v1.review.sql','utf8');
+const transport=readFileSync('lib/maintenance/atomic-close-api.mjs','utf8');
+test('close endpoint invokes one transaction; checks in-progress state and cycle under row lock',()=>{
+  assert.match(close,/atomicClosePreviewAllowed\(process.env\)/);
+  assert.match(close,/executeAtomicClose\(/);
+  assert.doesNotMatch(close,/\.update\(|rpc\('update_work_order_timer'|rpc\('close_work_order_safely'/);
+  assert.match(preview,/FOR UPDATE/);
+  assert.match(preview,/v_sequence<>p_expected_previous_closure_sequence/);
+  assert.match(atomic,/w.status IS DISTINCT FROM 'in_progress'/);
+  assert.ok(atomic.indexOf("IF w.status IS DISTINCT FROM 'in_progress'")<atomic.indexOf("PERFORM public.update_work_order_timer"));
+  assert.match(atomic,/WHERE id=w.id AND organization_id=w.organization_id AND status='in_progress'/);
 });
 test('closing a single OT records work duration without inventing downtime, availability or MTTR',()=>{
-  assert.match(close,/actual_duration_hours: effectiveHours/);
-  assert.doesNotMatch(close,/down_time_hours:|from\('equipment_availability'\)|typedWorkOrder\.start_date|mttr: effectiveHours/);
-  assert.match(close,/mttr: null, downtime_hours: null, availability_percentage: null, availability_status: 'insufficient_evidence'/);
+  assert.match(transport,/actual_duration_hours:hours/);
+  assert.match(transport,/mttr:null,downtime_hours:null,availability_percentage:null,availability_status:'insufficient_evidence'/);
+  assert.doesNotMatch(atomic,/UPDATE public.equipment_availability|down_time_hours\s*=/i);
+  assert.match(atomic,/v_hours:=CASE WHEN v_delegated THEN coalesce\(v_timer_hours,0\)/);
 });
-test('existing execution, evidence and planned closure controls remain in place',()=>{
-  for(const check of ['requireAssignedMaintenanceExecution','canSignDelegatedClosure','validDelegatedDeclaration','isScheduledPreventiveOrder','motil_scheduled_preventive_close_ready_v1','isFluidClosureDeclarationCurrent','work_order_evidence_files','close_work_order_safely'])assert.ok(close.includes(check),check);
+test('existing execution, evidence and planned closure controls remain in the atomic transaction',()=>{
+  for(const check of ['requireAssignedMaintenanceExecution','canSignDelegatedClosure'])assert.ok(close.includes(check),check);
+  for(const check of ['motil_scheduled_preventive_close_ready_v1','work_order_evidence_files','fluid_closure_declared','CLOSE_FLUID_DECLARATION_STALE','close_work_order_safely'])assert.ok(atomic.includes(check),check);
+  assert.match(preview,/v_decl.payload->'evidence_signature' IS DISTINCT FROM v_signature/);
 });

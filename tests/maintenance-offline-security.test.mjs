@@ -44,7 +44,9 @@ test('offline photos carry their actual timestamp and conflict invalid clocks', 
   const photos = read('components/maintenance/maintenance-offline-photos.tsx');
   const evidence = read('app/api/maintenance/work-orders/[id]/evidence/route.ts');
   assert.match(photos, /capturedAt: photo.capturedAt/);
-  assert.match(evidence, /captured_at: capturedAt \|\| new Date\(\)\.toISOString\(\)/);
+  const atomicPhoto=read('docs/production/sql/maintenance-photo-writer-v2.review.sql');
+  assert.match(evidence,/p_captured_at:capturedAt/);
+  assert.match(atomicPhoto,/captured:=coalesce\(p_captured_at,stamp\)/);
   assert.match(evidence, /Fecha de fotografía fuera de rango/);
 });
 

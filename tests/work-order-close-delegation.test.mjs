@@ -27,8 +27,10 @@ test('delegation is scoped, read-only for service runtime, and cannot self-appro
   assert.match(review,/delegatedDeclaration && fluidDeclaration\?\.actor_id === context.userId/);
   assert.match(review,/Un supervisor distinto debe aprobar/);
   const close=readFileSync('app/api/maintenance/work-orders/[id]/close/route.ts','utf8');
-  assert.match(close,/effectiveHours = delegated \? timerHours/);
-  assert.match(close,/timerState\.timer_status === 'running'/);
+  const atomic=readFileSync('docs/production/sql/maintenance-close-atomic-v2.review.sql','utf8');
+  assert.match(close,/executeAtomicClose/);
+  assert.match(atomic,/v_hours:=CASE WHEN v_delegated THEN coalesce\(v_timer_hours,0\)/);
+  assert.match(atomic,/v_delegated AND \(w.timer_status<>'idle'/);
 });
 
 test('runtime refuses another order, another supervisor, inactive people and expiry', async ()=>{

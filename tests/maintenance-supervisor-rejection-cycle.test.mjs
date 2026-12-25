@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 const migration = await readFile(new URL('../supabase/migrations/20261105200500_work_order_rejection_correction_cycle_v1.sql', import.meta.url), 'utf8');
 const reviewRoute = await readFile(new URL('../app/api/maintenance/work-orders/[id]/review/route.ts', import.meta.url), 'utf8');
 const closeRoute = await readFile(new URL('../app/api/maintenance/work-orders/[id]/close/route.ts', import.meta.url), 'utf8');
+const atomic = await readFile(new URL('../docs/production/sql/maintenance-close-atomic-v2.review.sql', import.meta.url), 'utf8');
 const component = await readFile(new URL('../components/maintenance/work-order-evidence-and-approval.tsx', import.meta.url), 'utf8');
 
 test('supervisor rejection is explicit, audited and preserves prior closure history', () => {
@@ -26,10 +27,11 @@ test('rejection reopens the same assigned OT for correction without changing ass
 });
 
 test('corrected reclosure resubmits rejected review to pending', () => {
-  assert.match(closeRoute, /work_order_supervisor_reviews/);
-  assert.match(closeRoute, /status: 'pending'/);
-  assert.match(closeRoute, /resubmitted_at/);
-  assert.match(closeRoute, /eq\('status', 'rejected'\)/);
+  assert.match(closeRoute, /executeAtomicClose/);
+  assert.match(atomic, /UPDATE public\.work_order_supervisor_reviews SET status='pending'/);
+  assert.match(atomic, /resubmitted_at=clock_timestamp\(\)/);
+  assert.match(atomic, /AND status='rejected'/);
+  assert.doesNotMatch(closeRoute,/\.update\(/);
 });
 
 test('review API separates reject from approval prerequisites', () => {

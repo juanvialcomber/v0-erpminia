@@ -30,7 +30,7 @@ test('runtime evidence RPC and table stay backend only', () => {
 test('runtime evidence endpoint is maintenance authorized and tenant checked', () => {
   assert.match(api, /MODULE_KEYS\.MANT_OPERACIONES/);
   assert.match(api, /eq\('organization_id', context\.organizationId\)/);
-  assert.match(api, /record_work_order_runtime_evidence_v1/);
+  assert.match(api, /motil_record_runtime_evidence_preview_v2/);
   assert.match(api, /mode === 'meter_reading'/);
   assert.match(api, /unavailableReason/);
 });

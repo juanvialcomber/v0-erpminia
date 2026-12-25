@@ -41,7 +41,7 @@ test('closure queue API is tenant scoped and supports assigned executor access',
 test('progressive closure exposes one next action and requires an explicit close click', () => {
   assert.match(component, /performNextAction/);
   assert.match(component, /current\.next_action === 'close_work_order'/);
-  assert.match(component, /\/close/);
+  assert.match(component, /submitAtomicClose\(current.work_order_id,current.previous_closure_sequence\)/);
   assert.doesNotMatch(component, /patchCurrent\(\{ status:'completed'/);
   assert.match(component, /complete_standard_plan_step/);
   assert.match(component, /setStepObservation\(''\)/);
