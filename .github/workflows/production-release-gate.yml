@@ -52,6 +52,13 @@ jobs:
         run: bash scripts/test-availability-identity-concurrency.sh
       # prebuild runs migration validation and ESLint; postbuild runs the full suite.
       # Keep the local build until the exact-commit Vercel Preview is a verified gate.
+      - name: Restore Next.js compiler cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: .next/cache
+          key: next-linux-node22-${{ hashFiles('pnpm-lock.yaml', 'next.config.*', 'package.json') }}-${{ github.sha }}
+          restore-keys: |
+            next-linux-node22-${{ hashFiles('pnpm-lock.yaml', 'next.config.*', 'package.json') }}-
       - run: pnpm build
       - name: Install pinned browser QA dependency
         run: npm ci --prefix qa/playwright --no-audit --no-fund --ignore-scripts
