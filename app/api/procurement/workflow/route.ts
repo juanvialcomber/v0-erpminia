@@ -2,11 +2,15 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { receiptQuantityError } from '@/lib/procurement/receipt-quantities.mjs';
+import { atomicClosePreviewAllowed } from '@/lib/maintenance/atomic-close-api.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { attachProductMedia, getProductMedia } from '@/lib/inventory/product-media';
 
 export async function GET(request: NextRequest) {
+  if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview' && !atomicClosePreviewAllowed(process.env)) {
+    return NextResponse.json({ error: 'Preview sin aislamiento de base de datos verificado.', code: 'RECEIPT_PREVIEW_UNAVAILABLE' }, { status: 503 });
+  }
   const access = await requireModuleAccess(request, MODULE_KEYS.FIN_COMPRAS);
   if (!access.authorized) return access.response;
 
@@ -185,7 +189,16 @@ export async function GET(request: NextRequest) {
       .filter(Boolean);
     if (warnings.length) console.warn('[procurement/workflow:get:partial]', warnings);
 
+    // Return selectable canonical warehouse codes in preview only; no default.
+    const receiptPreview = typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview';
+    const warehouseOptions = receiptPreview ? await context.supabase.from('warehouses')
+      .select('id,code,name').eq('organization_id', context.organizationId).eq('status','active').order('code') : { data: [], error: null };
+    if (warehouseOptions.error) throw warehouseOptions.error;
+
     return NextResponse.json({
+      receiptPreview,
+      receiptActorScope: receiptPreview ? context.organizationId+':'+context.userId : undefined,
+      warehouses: warehouseOptions.data || [],
       requests: requestsResult.data || [],
       requestLines: requestLinesResult.data || [],
       quotations: quotationsResult.data || [],
@@ -205,6 +218,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview' && !atomicClosePreviewAllowed(process.env)) {
+    return NextResponse.json({ error: 'Preview sin aislamiento de base de datos verificado.', code: 'RECEIPT_PREVIEW_UNAVAILABLE' }, { status: 503 });
+  }
   const access = await requireModuleAccess(request, MODULE_KEYS.FIN_COMPRAS, true);
   if (!access.authorized) return access.response;
 
@@ -245,8 +261,64 @@ export async function POST(request: NextRequest) {
 
       for (const line of lines) {
         const quantityError = receiptQuantityError(line);
-        if (quantityError) return NextResponse.json({ error: quantityError }, { status: 400 });
+        if (quantityError) return NextResponse.json({ error: quantityError, code: 'RECEIPT_INPUT_INVALID', retryable: false }, { status: 400 });
       }
+
+    // MB-12 is preview-only. getOrganizationContext already verifies the
+    // isolated database project before any preview mutation.
+    if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview') {
+      const requestId = String(body?.requestId || '').trim();
+      const warehouseCode = typeof body?.warehouseCode === 'string' ? body.warehouseCode.trim() : '';
+      if (!warehouseCode || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+        return NextResponse.json({ error: 'Selecciona una bodega activa y conserva el identificador de esta solicitud de recepción.', code: 'RECEIPT_INPUT_INVALID', retryable: false }, { status: 400 });
+      }
+      try {
+        const capability = await context.supabase.rpc('motil_purchase_receipt_preview_ready_v2');
+        if (capability.error || capability.data !== true) {
+          return NextResponse.json({ error: 'La recepción segura no está habilitada en este preview aislado.', code: 'RECEIPT_PREVIEW_UNAVAILABLE', retryable: true }, { status: 503 });
+        }
+        const receipt = await context.supabase.rpc('motil_receive_purchase_order_preview_v2', {
+          p_organization_id: context.organizationId,
+          p_purchase_order_id: body.purchaseOrderId,
+          p_lines: lines,
+          p_warehouse_code: warehouseCode,
+          p_request_id: requestId,
+          p_received_by: context.userId,
+          p_received_by_name: context.userName || context.userEmail || null,
+          p_notes: body?.notes || null,
+        });
+        if (receipt.error) {
+          const descriptions: Record<string,string> = {
+            RECEIPT_ACTOR_DENIED: 'No tienes autorización para registrar esta recepción.',
+            RECEIPT_ACTOR_IDENTITY_AMBIGUOUS: 'No se pudo confirmar la identidad de quien registra la recepción.',
+            RECEIPT_LINKAGE_INVALID: 'La OC no tiene una vinculación verificable con la organización.',
+            RECEIPT_LINKAGE_CHANGED: 'La relación entre OC, solicitud y OT cambió. Actualiza antes de continuar.',
+            RECEIPT_WAREHOUSE_INVALID: 'Selecciona una bodega activa de la organización.',
+            RECEIPT_REQUEST_CONFLICT: 'Esta solicitud ya está asociada a otra recepción o cambió su contenido.',
+            RECEIPT_ORDER_NOT_OPEN: 'La OC no tiene recepción pendiente.',
+            RECEIPT_LINE_INVALID: 'La línea no pertenece a esta OC.',
+            RECEIPT_INPUT_INVALID: 'Revisa las cantidades e identificadores de la recepción.',
+            RECEIPT_QUANTITY_INVALID: 'Las cantidades no coinciden o exceden seis decimales.',
+            RECEIPT_EXCEEDS_ORDERED: 'La recepción excede la cantidad ordenada.',
+            RECEIPT_PRODUCT_INVALID: 'No se pudo confirmar el producto canónico.',
+            RECEIPT_COST_UNVERIFIED: 'No se pudo confirmar el costo o saldo de inventario.',
+            RECEIPT_STOCK_IDENTITY_AMBIGUOUS: 'El producto, lote o vencimiento no coincide con una posición única.',
+            RECEIPT_LEGACY_BATCH_CONFLICT: 'Ese lote ya existe en otra posición. Debe conciliarse antes de recibir.',
+          };
+          const code = String(receipt.error.message || '');
+          if (Object.hasOwn(descriptions, code)) {
+            return NextResponse.json({ error: descriptions[code], code, retryable: false }, { status: receipt.error.code === '42501' ? 403 : receipt.error.code === '22023' ? 400 : 409 });
+          }
+          return NextResponse.json({ error: 'No se pudo confirmar si se registró la recepción. Reintenta sin cambiar el identificador ni los datos.', code: 'RECEIPT_RESULT_UNKNOWN', retryable: true }, { status: 503 });
+        }
+        if (typeof receipt.data !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receipt.data)) {
+          return NextResponse.json({ error: 'No se pudo confirmar la recepción. Reintenta sin cambiar el identificador ni los datos.', code: 'RECEIPT_RESULT_UNKNOWN', retryable: true }, { status: 503 });
+        }
+        return NextResponse.json({ id: receipt.data }, { status: 201 });
+      } catch {
+        return NextResponse.json({ error: 'No se pudo confirmar si se registró la recepción. Reintenta sin cambiar el identificador ni los datos.', code: 'RECEIPT_RESULT_UNKNOWN', retryable: true }, { status: 503 });
+      }
+    }
 
       result = await context.supabase.rpc('receive_purchase_order', {
         p_purchase_order_id: body.purchaseOrderId,

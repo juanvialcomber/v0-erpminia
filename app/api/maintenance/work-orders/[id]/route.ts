@@ -55,7 +55,12 @@ async function loadCostSummary(context: Awaited<ReturnType<typeof getOrganizatio
   const { data, error } = await context.supabase.rpc('get_work_order_cost_summary', { p_organization_id: context.organizationId, p_work_order_id: workOrderId });
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
-  return { parts: Number(row?.parts_cost || 0), labor: Number(row?.labor_cost || 0), external: Number(row?.external_cost || 0), total: Number(row?.total_cost || 0), pendingParts: Number(row?.pending_parts || 0), openLaborEntries: Number(row?.open_labor_entries || 0) };
+  const amount = (value: unknown) => {
+    if (value == null || value === '' || typeof value === 'boolean') return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  };
+  return { parts: amount(row?.parts_cost), labor: amount(row?.labor_cost), external: amount(row?.external_cost), total: amount(row?.total_cost), pendingParts: Number(row?.pending_parts || 0), openLaborEntries: Number(row?.open_labor_entries || 0) };
 }
 
 async function loadCostCenters(context: Awaited<ReturnType<typeof getOrganizationContext>> & { ok: true }) {
@@ -343,6 +348,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const { data, error } = await constrainMeterWrite(
       scopedUpdate(updateData),
     ).select('*').maybeSingle();
+    if (error?.code==='55000' && ['START_ASSET_REQUIRED','START_ASSIGNEE_REQUIRED','START_SCHEDULE_REQUIRED','START_OTHER_TIMER_RUNNING'].includes(error.message)) {
+      const message=error.message==='START_OTHER_TIMER_RUNNING'?'Primero pausa la otra OT e indica el motivo antes de iniciar.':'La OT cambió y ya no está preparada para ejecución. Actualiza antes de iniciar.';
+      return NextResponse.json({error:message},{status:409});
+    }
     if (error) throw error;
     if (!data) return NextResponse.json({ error: 'La OT cambió. Vuelve a abrirla antes de guardar.' }, { status: 409 });
     const changedFields = ['title','description','work_type','priority','scheduled_date','status']
@@ -393,3 +402,4 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+

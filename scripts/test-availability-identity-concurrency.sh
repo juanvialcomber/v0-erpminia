@@ -41,3 +41,11 @@ node --test scripts/test-maintenance-close-preview.mjs
 # MB-11: remaining closure writers and timer races, isolated databases only.
 node --test scripts/test-maintenance-close-writers-mb11.mjs
 node --test scripts/test-maintenance-timer-writers.mjs
+
+# MB-12: complete material, admission, procurement, cost and direct-client gates.
+# Every runner re-verifies this disposable socket before creating its own DB.
+node --test scripts/test-maintenance-material-writers-mb12.mjs
+node --test scripts/test-maintenance-field-admission-mb12.mjs
+node --test scripts/test-maintenance-purchase-receipt-writers.mjs
+MOTIL_MB12_TEST_CONCURRENCY=1 node --test scripts/test-maintenance-external-cost-cutover.mjs
+node --test scripts/test-maintenance-direct-client-fence.mjs

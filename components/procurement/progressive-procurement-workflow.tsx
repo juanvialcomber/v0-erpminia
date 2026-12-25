@@ -1,6 +1,8 @@
 'use client';
 
 import { receiptPendingQuantityText } from '@/lib/procurement/receipt-quantities.mjs';
+import { useReceiptPreviewIntent } from '@/lib/procurement/use-receipt-preview-intent';
+import { ReceiptPreviewRecovery, ReceiptPreviewWarehouse, ReceiptPreviewBatch } from '@/components/procurement/receipt-preview-controls';
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -64,6 +66,16 @@ export function ProgressiveProcurementWorkflow() {
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
   const [leadTimeDays, setLeadTimeDays] = useState('');
   const [receiptQuantities, setReceiptQuantities] = useState<Record<number, string>>({});
+  const previewEnabled=data?.receiptPreview===true;
+  const preview=useReceiptPreviewIntent(previewEnabled,data?.receiptActorScope);
+  const [warehouseCode,setWarehouseCode]=useState('');
+  const [receiptBatches,setReceiptBatches]=useState<Record<number,string>>({});
+  const [receiptExpiries,setReceiptExpiries]=useState<Record<number,string>>({});
+  const retryPreview=async()=>{
+    const result=await preview.retry('/api/procurement/workflow','id');
+    if(result.ok){setReceiveOrder(null);setReceiptQuantities({});setReceiptBatches({});setReceiptExpiries({});setWarehouseCode('');setActionError(null);await mutate();}
+    else setActionError(result.message);
+  };
 
   const requests: RequestRow[] = data?.requests || [];
   const requestLines: RequestLine[] = data?.requestLines || [];
@@ -149,9 +161,16 @@ export function ProgressiveProcurementWorkflow() {
   };
 
   const receive = async () => {
-    if (!receiveOrder) return;
-    const lines = orderLines.filter((line) => line.purchase_order_id === receiveOrder.id).map((line) => ({ purchase_order_line_id: line.id, quantity_received: (receiptQuantities[line.id] || '').trim(), quantity_accepted: (receiptQuantities[line.id] || '').trim(), quantity_rejected: 0 })).filter((line) => line.quantity_received !== '' && Number(line.quantity_received) !== 0);
+    if (!receiveOrder || preview.blocked) return;
+    const lines = orderLines.filter((line) => line.purchase_order_id === receiveOrder.id).map((line) => ({ purchase_order_line_id: line.id, quantity_received: (receiptQuantities[line.id] || '').trim(), quantity_accepted: (receiptQuantities[line.id] || '').trim(), quantity_rejected: 0, ...(previewEnabled?{batch_number:(receiptBatches[line.id]||'').trim()||null,expiry_date:receiptExpiries[line.id]||null}:{}) })).filter((line) => line.quantity_received !== '' && Number(line.quantity_received) !== 0);
     if (!lines.length) return setActionError('Ingresa al menos una cantidad recibida.');
+    if(previewEnabled){
+      if(!warehouseCode)return setActionError('Selecciona la bodega física real.');
+      const result=await preview.submit('/api/procurement/workflow','id',{purchaseOrderId:receiveOrder.id,warehouseCode,lines},receiveOrder.order_number);
+      if(result.ok){setReceiveOrder(null);setReceiptQuantities({});setReceiptBatches({});setReceiptExpiries({});setWarehouseCode('');setActionError(null);await mutate();}
+      else setActionError(result.message);
+      return;
+    }
     const ok = await execute({ action: 'receive_purchase_order', purchaseOrderId: receiveOrder.id, lines });
     if (ok) { setReceiveOrder(null); setReceiptQuantities({}); }
   };
@@ -159,6 +178,8 @@ export function ProgressiveProcurementWorkflow() {
   const chooseSupplier = (supplier: Supplier) => { setSelectedSupplier(supplier); setSupplierQuery(''); };
   const openQuote = (request: RequestRow) => { setQuoteRequest(request); setSelectedSupplier(null); setSupplierQuery(''); };
   const openReceive = (order: PurchaseOrder) => {
+    if(preview.blocked)return setActionError('Primero comprueba la recepción pendiente.');
+    setWarehouseCode('');setReceiptBatches({});setReceiptExpiries({});
     setReceiveOrder(order);
     const quantities: Record<number, string> = {};
     orderLines.filter((line) => line.purchase_order_id === order.id).forEach((line) => { quantities[line.id] = receiptPendingQuantityText(line.quantity, line.quantity_received) ?? ''; });
@@ -167,7 +188,7 @@ export function ProgressiveProcurementWorkflow() {
 
   const nextActionControl = () => {
     if (nextAction.kind === 'award') return <Button onClick={openAwardDecision}><CheckCircle2 className="mr-2 h-4 w-4" />Revisar decisión</Button>;
-    if (nextAction.kind === 'receive') return <Button onClick={() => openReceive(nextAction.order)}><PackageCheck className="mr-2 h-4 w-4" />Registrar recepción</Button>;
+    if (nextAction.kind === 'receive') return <Button disabled={preview.blocked} onClick={() => openReceive(nextAction.order)}><PackageCheck className="mr-2 h-4 w-4" />Registrar recepción</Button>;
     if (nextAction.kind === 'quote') return <Button onClick={() => openQuote(nextAction.request)}><ReceiptText className="mr-2 h-4 w-4" />Solicitar cotización</Button>;
     if (nextAction.kind === 'invoice') return <Button asChild><Link href="/dashboard/compras/facturas"><ReceiptText className="mr-2 h-4 w-4" />Ir a Facturas</Link></Button>;
     if (nextAction.kind === 'new_request') return <Button onClick={() => setRequestOpen(true)}><Plus className="mr-2 h-4 w-4" />Nueva solicitud</Button>;
@@ -186,6 +207,7 @@ export function ProgressiveProcurementWorkflow() {
 
       {actionError ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{actionError}</div> : null}
       {error ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error.message}</div> : null}
+      {previewEnabled&&<ReceiptPreviewRecovery intent={preview.intent} busy={preview.busy} storageError={preview.storageError} onRetry={()=>void retryPreview()}/>} 
 
       <Card className="shadow-none">
         <CardContent className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
@@ -227,7 +249,7 @@ export function ProgressiveProcurementWorkflow() {
             {orders.map((order) => {
               const lines = orderLines.filter((line) => line.purchase_order_id === order.id);
               const pending = lines.reduce((sum, line) => sum + Math.max(0, Number(line.quantity || 0) - Number(line.quantity_received || 0)), 0);
-              return <div key={order.id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><p className="font-medium">{order.order_number}</p><Badge variant="outline">{order.operational_status || order.status || 'issued'}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{order.supplier_name || 'Proveedor'} · {money(order.total_amount)}</p><p className="mt-2 text-sm">{lines.length} línea(s) · {pending} unidad(es) pendientes</p></div>{pending > 0 ? <Button size="sm" onClick={() => openReceive(order)}>Registrar recepción</Button> : <Button size="sm" variant="outline" asChild><Link href="/dashboard/compras/facturas">Continuar a factura</Link></Button>}</div></div>;
+              return <div key={order.id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><p className="font-medium">{order.order_number}</p><Badge variant="outline">{order.operational_status || order.status || 'issued'}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{order.supplier_name || 'Proveedor'} · {money(order.total_amount)}</p><p className="mt-2 text-sm">{lines.length} línea(s) · {pending} unidad(es) pendientes</p></div>{pending > 0 ? <Button size="sm" disabled={preview.blocked} onClick={() => openReceive(order)}>Registrar recepción</Button> : <Button size="sm" variant="outline" asChild><Link href="/dashboard/compras/facturas">Continuar a factura</Link></Button>}</div></div>;
             })}
           </CardContent>
         </Card>
@@ -261,8 +283,10 @@ export function ProgressiveProcurementWorkflow() {
 
       <Dialog open={Boolean(receiveOrder)} onOpenChange={(open) => !open && setReceiveOrder(null)}>
         <DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Registrar recepción</DialogTitle><DialogDescription>{receiveOrder?.order_number}: solo se incorporará a stock la cantidad aceptada.</DialogDescription></DialogHeader>
-          <div className="space-y-2">{orderLines.filter((line) => line.purchase_order_id === receiveOrder?.id).map((line) => { const remaining = receiptPendingQuantityText(line.quantity, line.quantity_received); return <div key={line.id} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_160px]"><div><p className="text-sm font-medium">{line.product_code} · {line.description}</p><p className="text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining ?? 'por verificar'}</p></div><div><Label>Recibir ahora</Label><Input type="number" inputMode="decimal" step="0.000001" min="0" max={remaining ?? undefined} value={receiptQuantities[line.id] || ''} onChange={(e) => setReceiptQuantities({ ...receiptQuantities, [line.id]: e.target.value })} /></div></div>; })}</div>
-          <DialogFooter><Button variant="outline" onClick={() => setReceiveOrder(null)}>Cancelar</Button><Button onClick={receive} disabled={busy}>{busy ? 'Procesando...' : 'Confirmar recepción'}</Button></DialogFooter>
+          {previewEnabled&&<ReceiptPreviewRecovery intent={preview.intent} busy={preview.busy} storageError={preview.storageError} onRetry={()=>void retryPreview()}/>}
+          {previewEnabled&&<ReceiptPreviewWarehouse value={warehouseCode} options={data?.warehouses||[]} disabled={preview.blocked||busy} onChange={setWarehouseCode}/>} 
+          <div className="space-y-2">{orderLines.filter((line) => line.purchase_order_id === receiveOrder?.id).map((line) => { const remaining = receiptPendingQuantityText(line.quantity, line.quantity_received); return <div key={line.id} className="grid gap-2 rounded-md border p-3 sm:grid-cols-[1fr_160px]"><div><p className="text-sm font-medium">{line.product_code} · {line.description}</p><p className="text-xs text-muted-foreground">Ordenado {line.quantity} · recibido {line.quantity_received || 0} · pendiente {remaining ?? 'por verificar'}</p></div><div><Label>Recibir ahora</Label><Input type="number" inputMode="decimal" step="0.000001" min="0" max={remaining ?? undefined} value={receiptQuantities[line.id] || ''} disabled={previewEnabled&&(preview.blocked||busy)} onChange={(e) => setReceiptQuantities({ ...receiptQuantities, [line.id]: e.target.value })} /></div>{previewEnabled&&<div className="sm:col-span-2"><ReceiptPreviewBatch batch={receiptBatches[line.id]||''} expiry={receiptExpiries[line.id]||''} disabled={preview.blocked||busy} onBatch={value=>setReceiptBatches({...receiptBatches,[line.id]:value})} onExpiry={value=>setReceiptExpiries({...receiptExpiries,[line.id]:value})}/></div>}</div>; })}</div>
+          <DialogFooter><Button variant="outline" onClick={() => setReceiveOrder(null)}>Cancelar</Button><Button onClick={receive} disabled={busy||preview.blocked||(previewEnabled&&!warehouseCode)}>{busy||preview.busy ? 'Procesando...' : 'Confirmar recepción'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

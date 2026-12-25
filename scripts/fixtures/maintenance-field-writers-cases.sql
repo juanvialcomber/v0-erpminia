@@ -5,7 +5,7 @@ BEGIN
  PERFORM set_config('mb09.actor',a::text,true);
  INSERT INTO profiles(id,organization_id,role,status) VALUES(a,o,'tecnico','active'),(ed,o,'admin','active');
  INSERT INTO people(id,organization_id,profile_id,employment_status,full_name) VALUES(pe,o,a,'active','Fixture assigned'),(worker,o,ed,'active','Fixture worker');
- INSERT INTO maintenance_work_orders(id,organization_id,created_by,assigned_person_id,canonical_asset_id,work_type,status,timer_status,actual_duration_hours) VALUES(wo,o,a,pe,asset,'corrective','open','idle',1);
+ INSERT INTO maintenance_work_orders(id,organization_id,created_by,assigned_person_id,canonical_asset_id,work_type,status,timer_status,actual_duration_hours,scheduled_date) VALUES(wo,o,a,pe,asset,'corrective','open','idle',1,current_date);
  PERFORM set_config('mb10.event_fault','field_started',true);
  BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,pe,'start','open'); RAISE EXCEPTION 'unexpected start success'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'MB10_INJECTED_EVENT_FAILURE' THEN RAISE; END IF; END;
  IF EXISTS(SELECT 1 FROM maintenance_work_orders WHERE id=wo AND (status<>'open' OR start_date IS NOT NULL)) THEN RAISE EXCEPTION 'partial start commit'; END IF;

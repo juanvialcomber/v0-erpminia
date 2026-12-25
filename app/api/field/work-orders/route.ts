@@ -137,6 +137,15 @@ export async function POST(request: NextRequest) {
     p_org:context.organizationId,p_ot:workOrderId,p_person:person.id,p_action:action,
     p_expected_status:workOrder.status,p_note:note||null,p_started_at:startedAt,p_ended_at:endedAt,
   });
+  if(error?.code==='55000'){
+    const admissionErrors:Record<string,string>={
+      START_ASSET_REQUIRED:'Vincula el activo canónico antes de iniciar.',
+      START_ASSIGNEE_REQUIRED:'Asigna un responsable antes de iniciar.',
+      START_SCHEDULE_REQUIRED:'Programa una fecha de ejecución antes de iniciar.',
+      START_OTHER_TIMER_RUNNING:'Primero pausa la otra OT e indica el motivo antes de iniciar.',
+    };
+    if(admissionErrors[error.message]) return NextResponse.json({error:admissionErrors[error.message]},{status:409});
+  }
   if(error) return NextResponse.json({error:error.code==='42501'?'Identidad operativa no verificable.':error.code==='55000'?'La OT cambió. Actualiza antes de continuar.':error.code==='22023'?'Acción de terreno inválida.':'No se pudo registrar la acción de terreno.'},
     {status:error.code==='42501'?403:error.code==='55000'?409:error.code==='22023'?400:500});
   if(!data||data.ok!==true) return NextResponse.json({error:'No se pudo comprobar el resultado de la acción.'},{status:500});

@@ -1,5 +1,51 @@
 -- MB-11 REVIEW ONLY; requires MB-10 execution writer lock. No production deployment.
 BEGIN;
+-- MB-12: canonical start admission; readiness is intentionally narrower than close-readiness.
+-- VOLATILE ensures a fresh read-committed query snapshot after the per-person lock.
+CREATE OR REPLACE FUNCTION public.motil_assert_start_admission_preview_v1(
+ p_org uuid,p_ot uuid,p_assignee uuid,p_asset uuid,p_work_type text,p_schedule date,p_status_start boolean)
+RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=public,pg_temp AS $admit$
+BEGIN
+ IF p_status_start AND lower(coalesce(p_work_type,''))<>'general' AND p_asset IS NULL THEN
+   RAISE EXCEPTION 'START_ASSET_REQUIRED' USING ERRCODE='55000';
+ END IF;
+ IF p_assignee IS NULL THEN RAISE EXCEPTION 'START_ASSIGNEE_REQUIRED' USING ERRCODE='55000'; END IF;
+ IF p_status_start AND lower(coalesce(p_work_type,''))<>'emergency' AND p_schedule IS NULL THEN
+   RAISE EXCEPTION 'START_SCHEDULE_REQUIRED' USING ERRCODE='55000';
+ END IF;
+ -- All status-start and timer-running writers enter this same gate.
+ -- Lock by canonical assignee after the target OT; do not lock other OT rows.
+ PERFORM pg_advisory_xact_lock(hashtextextended('motil-start:'||p_org::text||':'||p_assignee::text,0));
+ IF EXISTS(SELECT 1 FROM public.maintenance_work_orders other
+    WHERE other.organization_id=p_org AND other.assigned_person_id=p_assignee
+      AND other.id<>p_ot AND other.timer_status='running') THEN
+   IF p_status_start THEN RAISE EXCEPTION 'START_OTHER_TIMER_RUNNING' USING ERRCODE='55000';
+   ELSE RAISE EXCEPTION 'START_OTHER_TIMER_RUNNING' USING ERRCODE='23505'; END IF;
+ END IF;
+END;$admit$;
+REVOKE ALL ON FUNCTION public.motil_assert_start_admission_preview_v1(uuid,uuid,uuid,uuid,text,date,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.motil_assert_start_admission_preview_v1(uuid,uuid,uuid,uuid,text,date,boolean) TO service_role;
+
+-- Review-only guard; install atomically with the field candidate and other
+-- writer review SQL in a disposable DB. Existing supervisor terminal reopening
+-- and non-operational history imports are outside start admission.
+CREATE OR REPLACE FUNCTION public.motil_gate_start_admission_preview_v1()
+RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=public,pg_temp AS $gate$
+DECLARE status_start boolean; timer_start boolean;
+BEGIN
+ IF OLD.created_by IS NULL OR lower(coalesce(OLD.status,'')) NOT IN ('open','assigned','pending','planned','in_progress','paused') THEN RETURN NEW; END IF;
+ status_start:=lower(coalesce(NEW.status,''))='in_progress' AND lower(coalesce(OLD.status,''))<>'in_progress';
+ timer_start:=NEW.timer_status='running' AND (OLD.timer_status IS DISTINCT FROM 'running' OR NEW.assigned_person_id IS DISTINCT FROM OLD.assigned_person_id OR NEW.organization_id IS DISTINCT FROM OLD.organization_id);
+ IF status_start OR timer_start THEN
+   PERFORM public.motil_assert_start_admission_preview_v1(NEW.organization_id,NEW.id,NEW.assigned_person_id,NEW.canonical_asset_id,NEW.work_type,NEW.scheduled_date,status_start);
+ END IF;
+ RETURN NEW;
+END;$gate$;
+REVOKE ALL ON FUNCTION public.motil_gate_start_admission_preview_v1() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.motil_gate_start_admission_preview_v1() TO service_role;
+CREATE TRIGGER motil_gate_start_admission_preview_v1
+ BEFORE UPDATE OF status,timer_status,assigned_person_id,organization_id ON public.maintenance_work_orders
+ FOR EACH ROW EXECUTE FUNCTION public.motil_gate_start_admission_preview_v1();
 CREATE OR REPLACE FUNCTION public.motil_field_action_preview_v2(p_org uuid,p_ot uuid,p_person uuid,p_action text,p_expected_status text,p_note text DEFAULT NULL,p_started_at timestamptz DEFAULT NULL,p_ended_at timestamptz DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=public,pg_temp AS $f$
 DECLARE w public.maintenance_work_orders%ROWTYPE; a uuid; pe public.people%ROWTYPE; ids uuid[]; labor_id uuid; h numeric; ts timestamptz; et text; source_id text; source_name text:='maintenance_work_orders'; msg text;
@@ -14,6 +60,7 @@ BEGIN
  source_id:=p_ot::text;
  CASE p_action
  WHEN 'start' THEN
+  PERFORM public.motil_assert_start_admission_preview_v1(p_org,p_ot,w.assigned_person_id,w.canonical_asset_id,w.work_type,w.scheduled_date,true);
   IF w.status='in_progress' THEN RETURN jsonb_build_object('ok',true,'status','in_progress'); END IF;
   UPDATE public.maintenance_work_orders SET status='in_progress',start_date=coalesce(w.start_date,ts AT TIME ZONE 'UTC'),updated_at=ts AT TIME ZONE 'UTC' WHERE id=p_ot AND organization_id=p_org;
   et:='field_started'; msg:='Trabajo iniciado en terreno.';

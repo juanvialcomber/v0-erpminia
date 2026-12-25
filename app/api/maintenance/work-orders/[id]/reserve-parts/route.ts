@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } from '@/lib/maintenance/atomic-close-api.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getMaintenanceWorkOrderScope, requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
@@ -19,6 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id: workOrderId } = await params;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if (access.user.id !== context.userId || access.organizationId !== context.organizationId) return NextResponse.json({error:'No se pudo comprobar la organización del usuario.'},{status:403});
 
   try {
     const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, workOrderId);
@@ -46,14 +48,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES, true);
   if (!access.authorized) return access.response;
   const { id: workOrderId } = await params;
+  const body = (await request.json().catch(()=>null)) as PartActionPayload | null;
+  if (!body || !['install','return'].includes(body.action || '')) return NextResponse.json({error:'Acción no soportada'},{status:400});
+  if (body.action === 'install' && !atomicClosePreviewAllowed(process.env)) { const unavailable=atomicCloseUnavailable();return NextResponse.json(unavailable.body,{status:unavailable.status}); }
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if (access.user.id !== context.userId || access.organizationId !== context.organizationId) return NextResponse.json({error:'No se pudo comprobar la organización del usuario.'},{status:403});
 
   try {
     const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, workOrderId);
     if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
 
-    const body = (await request.json()) as PartActionPayload;
     const quantity = Number(body.quantity || 0);
     if (!body.partRecordId || !Number.isInteger(quantity) || quantity <= 0) return NextResponse.json({ error: 'Selecciona un repuesto entregado y una cantidad entera mayor que cero' }, { status: 400 });
 
@@ -69,32 +74,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ data: { movementId: data }, returned: true });
     }
 
-    const { data: current, error: currentError } = await context.supabase.from('work_order_parts')
-      .select('id, quantity_issued, quantity_installed, quantity_returned')
-      .eq('organization_id', context.organizationId)
-      .eq('work_order_id', workOrderId)
-      .eq('id', body.partRecordId)
-      .maybeSingle();
-    if (currentError) throw currentError;
-    if (!current) return NextResponse.json({ error: 'El repuesto no pertenece a esta orden' }, { status: 404 });
-
-    const issued = Number(current.quantity_issued || 0);
-    const installed = Number(current.quantity_installed || 0);
-    const returned = Number(current.quantity_returned || 0);
-    const availableToInstall = Math.max(0, issued - installed - returned);
-    if (quantity > availableToInstall) return NextResponse.json({ error: `Solo quedan ${availableToInstall} unidades entregadas por confirmar` }, { status: 409 });
-
-    const nextInstalled = installed + quantity;
-    const nextStatus = nextInstalled + returned >= issued ? 'installed' : 'issued';
-    const { data, error } = await context.supabase.from('work_order_parts').update({
-      quantity_installed: nextInstalled,
-      status: nextStatus,
-      installed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }).eq('organization_id', context.organizationId).eq('work_order_id', workOrderId).eq('id', body.partRecordId)
-      .select('id, quantity_issued, quantity_installed, quantity_returned, status, unit_cost, total_cost').single();
-    if (error) throw error;
-    return NextResponse.json({ data, installed: true });
+    // Same canonical reviewed install RPC as the execution route. No direct DML or post-commit read.
+    const {data,error}=await context.supabase.rpc('motil_execution_part_preview_v1',{p_org:context.organizationId,p_ot:workOrderId,p_part:body.partRecordId,p_action:'install_part',p_quantity:quantity,p_notes:body.notes||null});
+    if(error){const result=atomicWriterError(error);return NextResponse.json(result.body,{status:result.status});}
+    const {id,quantity_issued,quantity_installed,quantity_returned,status,unit_cost,total_cost}=data || {};
+    if (typeof id !== 'string' || id !== body.partRecordId) return NextResponse.json({error:'No se pudo confirmar la instalación. Actualiza la OT antes de reintentar.',code:'PART_RESULT_UNKNOWN'},{status:503});
+    return NextResponse.json({data:{id,quantity_issued,quantity_installed,quantity_returned,status,unit_cost,total_cost},installed:true});
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudo actualizar el repuesto';
     return NextResponse.json({ error: message }, { status: 500 });
@@ -145,18 +130,19 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const productMap = new Map((products || []).map((item) => [item.id, item]));
     const stockMap = new Map((stock || []).map((item) => [item.id, item]));
     const normalizedParts = (parts || []).map((row) => ({ ...row, quantity: row.quantity_issued, part: productMap.get(row.canonical_product_id) || stockMap.get(row.warehouse_stock_id) || null }));
+    const observedAmount = (value: unknown): number | null => value == null || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value)) ? null : Number(value);
     const summary = Array.isArray(costResult.data) ? costResult.data[0] : costResult.data;
     const counts = normalizedParts.reduce((acc, row) => ({ issued: acc.issued + Number(row.quantity_issued || 0), installed: acc.installed + Number(row.quantity_installed || 0), returned: acc.returned + Number(row.quantity_returned || 0) }), { issued: 0, installed: 0, returned: 0 });
 
     return NextResponse.json({
       reservedParts: normalizedParts,
       movements: (movements || []).map((row) => ({ ...row, stock: stockMap.get(row.stock_id) || null })),
-      totals: { ...counts, cost: Number(summary?.parts_cost || 0) },
+      totals: { ...counts, cost: observedAmount(summary?.parts_cost) },
       costSummary: {
-        parts: Number(summary?.parts_cost || 0),
-        labor: Number(summary?.labor_cost || 0),
-        external: Number(summary?.external_cost || 0),
-        total: Number(summary?.total_cost || 0),
+        parts: observedAmount(summary?.parts_cost),
+        labor: observedAmount(summary?.labor_cost),
+        external: observedAmount(summary?.external_cost),
+        total: observedAmount(summary?.total_cost),
         pendingParts: Number(summary?.pending_parts || 0),
         openLaborEntries: Number(summary?.open_labor_entries || 0),
       },
@@ -174,3 +160,4 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'No se pudo cargar la trazabilidad de repuestos.' }, { status: 500 });
   }
 }
+

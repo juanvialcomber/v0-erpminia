@@ -62,7 +62,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       context.supabase.from('work_order_external_services').select('*').eq('organization_id', context.organizationId).eq('work_order_id', id).order('service_date', { ascending: false }),
       context.supabase.from('work_order_events').select('*').eq('organization_id', context.organizationId).eq('work_order_id', id).order('event_at', { ascending: false }).limit(100),
       context.supabase.from('work_order_final_cost_v1').select('*').eq('organization_id', context.organizationId).eq('work_order_id', id).maybeSingle(),
-      context.supabase.from('work_order_closure_cost_snapshots').select('closure_sequence,parts_cost,labor_cost,effective_external_cost,procurement_received_cost,procurement_currency,procurement_currency_count,total_cost,external_cost_basis,closed_at').eq('organization_id', context.organizationId).eq('work_order_id', id).order('closure_sequence', { ascending: false }).limit(1),
+      context.supabase.from('work_order_closure_cost_snapshots').select('closure_sequence,parts_cost,labor_cost,external_services_cost,legacy_external_cost,effective_external_cost,procurement_received_cost,procurement_currency,procurement_currency_count,total_cost,external_cost_basis,closed_at').eq('organization_id', context.organizationId).eq('work_order_id', id).order('closure_sequence', { ascending: false }).limit(1),
       context.supabase.from('work_order_material_requirements').select('id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,notes').eq('organization_id', context.organizationId).eq('work_order_id', id),
       context.supabase.from('work_order_supervisor_reviews').select('id,status,reviewed_by_name,reviewed_at,decision_note').eq('organization_id',context.organizationId).eq('work_order_id',id).order('reviewed_at',{ascending:false}).limit(1),
     ]);
@@ -88,22 +88,33 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (workersError) throw workersError;
 
     const cost = costsResult.data;
-    const costs = cost ? { ...cost, external_cost: cost.effective_external_cost, latest_snapshot: snapshotResult.data?.[0] || null } : {
-      parts_cost: 0,
-      labor_cost: 0,
-      external_cost: 0,
-      total_cost: 0,
-      procurement_received_cost: 0,
-      procurement_currency: null,
-      procurement_currency_count: 0,
-      open_procurement_orders: 0,
-      pending_parts: 0,
-      open_labor_entries: 0,
-      pending_external_services: 0,
-      unmet_material_requirements: 0,
-      external_cost_conflict: false,
-      operationally_ready_to_close: false,
-      latest_snapshot: snapshotResult.data?.[0] || null,
+    const snapshot = snapshotResult.data?.[0] || null;
+    const closed = orderResult.data.status === 'completed';
+    // A completed cycle displays only its immutable closure receipt. The live
+    // cost row is diagnostic, never a fallback when the receipt is missing.
+    const basis = closed ? snapshot?.external_cost_basis : cost?.external_cost_basis;
+    const source = closed ? snapshot : cost;
+    const conflict = basis === 'conflict' || (!closed && cost?.external_cost_conflict === true);
+    const costs = {
+      ...(cost || {
+        procurement_currency_count: 0, open_procurement_orders: 0, pending_parts: 0,
+        open_labor_entries: 0, pending_external_services: 0, unmet_material_requirements: 0,
+        operationally_ready_to_close: false,
+      }),
+      parts_cost: source?.parts_cost ?? null,
+      labor_cost: source?.labor_cost ?? null,
+      external_cost: conflict ? null : source?.effective_external_cost ?? null,
+      effective_external_cost: conflict ? null : source?.effective_external_cost ?? null,
+      external_services_cost: source?.external_services_cost ?? null,
+      legacy_external_cost: source?.legacy_external_cost ?? null,
+      total_cost: conflict ? null : source?.total_cost ?? null,
+      procurement_received_cost: source?.procurement_received_cost ?? null,
+      procurement_currency: source?.procurement_currency ?? null,
+      procurement_currency_count: source?.procurement_currency_count ?? null,
+      external_cost_basis: basis ?? null,
+      external_cost_conflict: conflict,
+      cost_source: source ? (closed ? 'closure_snapshot' : 'live') : 'unavailable',
+      latest_snapshot: snapshot,
     };
 
     const canAccessExecution = context.role !== 'tecnico' || assignedExecution?.ok === true;
@@ -218,3 +229,4 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+

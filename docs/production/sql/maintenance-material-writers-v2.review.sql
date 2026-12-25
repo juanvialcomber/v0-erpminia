@@ -129,13 +129,15 @@ begin
 
   perform public.refresh_work_order_supply_need(p_work_order_id);
 
-  insert into public.work_order_events(
-    organization_id,work_order_id,canonical_asset_id,event_type,actor_id,source_table,source_record_id,summary,payload
-  ) values (
-    p_organization_id,p_work_order_id,v_wo.canonical_asset_id,'materials_issued',public.current_application_user_id(),
-    'work_order_parts',p_work_order_id::text,'Reservas de materiales entregadas a la OT',
-    jsonb_build_object('lines_issued',v_count,'units_issued',v_units,'source','explicit_reservation')
-  );
+  if v_count>0 then
+    insert into public.work_order_events(
+      organization_id,work_order_id,canonical_asset_id,event_type,actor_id,source_table,source_record_id,summary,payload
+    ) values (
+      p_organization_id,p_work_order_id,v_wo.canonical_asset_id,'materials_issued',public.current_application_user_id(),
+      'work_order_parts',p_work_order_id::text,'Reservas de materiales entregadas a la OT',
+      jsonb_build_object('lines_issued',v_count,'units_issued',v_units,'source','explicit_reservation')
+    );
+  end if;
 
   return jsonb_build_object('organization_id',p_organization_id,'work_order_id',p_work_order_id,'lines_issued',v_count,'units_issued',v_units);
 end;
@@ -325,7 +327,7 @@ begin
     order by r.created_at, r.id
     for update
   loop
-    select coalesce(sum(wp.quantity_reserved),0)::integer,
+    select coalesce(sum(greatest(coalesce(wp.quantity_reserved,0),0)) filter (where wp.status='reserved'),0)::integer,
            coalesce(sum(greatest(wp.quantity_issued - wp.quantity_returned,0)),0)
       into v_existing_reserved, v_issued
     from public.work_order_parts wp
