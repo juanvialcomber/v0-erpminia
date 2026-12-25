@@ -1,4 +1,5 @@
 {
+  "ignoreCommand": "[ \"$VERCEL_ENV\" = preview ] && [ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --name-only \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- README.md CHANGELOG.md | grep -q . && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ':(exclude,top)README.md' ':(exclude,top)CHANGELOG.md'",
   "buildCommand": "pnpm build",
   "crons": [
     {
