@@ -6,6 +6,7 @@ import {getSupabaseServerClient} from '@/lib/supabase-server';
 import {classifyTransferRows,normalizeSku,PARSER_VERSION} from '@/lib/bodega/historical-transfer-review.mjs';
 import {parseHistoricalTransferXlsx} from '@/lib/bodega/historical-transfer-xlsx.mjs';
 import {runTransferV2Sample} from '@/lib/bodega/historical-transfer-sample-v2.mjs';
+import {runTransferRecovery,RECOVERY_RAW_LIMIT} from '@/lib/bodega/historical-transfer-recovery.mjs';
 const headers={'Cache-Control':'private, no-store'};
 const TABLE='bodega_transfer_document_review_stage';
 const MAX_FILE_BYTES=8*1024*1024;
@@ -14,7 +15,7 @@ type DB=ReturnType<typeof getSupabaseServerClient>;
 type Stage={id:string;organization_id:string;intake_item_id:string;source_sha256:string;attempts:number;status:string;lease_token:string|null;original_name:string};
 type Catalog={id:string;normalized_sku:string;unit:string|null};
 
-async function processDocument(db:DB,stage:Stage){
+async function processDocument(db:DB,stage:Stage,maxRowsBytes=500000){
  const org=stage.organization_id;
  const doc=await db.from('document_intake_items').select('id,sha256,file_size_bytes,storage_bucket,storage_path,original_name')
   .eq('organization_id',org).eq('id',stage.intake_item_id).eq('source','windows_server').eq('area','bodega').ilike('source_path','%traslados de stgo%').maybeSingle();
@@ -35,7 +36,7 @@ async function processDocument(db:DB,stage:Stage){
  const warehouse=await db.from('warehouses').select('id,code,name',{count:'exact'}).eq('organization_id',org).eq('status','active');
  if(warehouse.error||warehouse.count===null||!Array.isArray(warehouse.data)||warehouse.data.length!==warehouse.count)throw new Error('warehouse_incomplete');
  const result=classifyTransferRows(parsed,catalog,warehouse.data);
- if(Buffer.byteLength(JSON.stringify(result.rows),'utf8')>500000)throw new Error('review_payload_limit');
+ if(Buffer.byteLength(JSON.stringify(result.rows),'utf8')>maxRowsBytes)throw new Error('review_payload_limit');
  return {status:result.status,rows:result.rows,warnings:result.warnings,sheet_count:result.sheetCount,candidate_count:result.candidateCount,review_count:result.reviewCount,format_profile:result.status==='review_required'?parsed.formatProfile:null,error_code:null};
 }
 
@@ -71,5 +72,7 @@ export async function GET(request:NextRequest){
  // V1 has priority; V2 runs only for explicit separate stage admissions.
  let v2;
  try {v2=await runTransferV2Sample(db,start);}catch{v2={processed:0,failed:0,error:'v2_sample_unavailable'};}
- return NextResponse.json({processed,failed,v2,readOnlyEvidence:true,stockChanged:false},{headers});
+ let recovery;
+ try {recovery=await runTransferRecovery(db,start,{processDocument:stage=>processDocument(db,stage,RECOVERY_RAW_LIMIT)});}catch{recovery={processed:0,failed:0,error:'recovery_unavailable'};}
+ return NextResponse.json({processed,failed,v2,recovery,readOnlyEvidence:true,stockChanged:false},{headers});
 }
