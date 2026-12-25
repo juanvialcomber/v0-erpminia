@@ -37,7 +37,9 @@ test('meter PATCH validates the complete saved pair and protects the authorized 
   assert.match(route, /body.meter_exit_reading !== undefined \? body.meter_exit_reading : currentOrderState.meter_exit_reading/);
   assert.match(route, /workOrderMeterPair\(entry, exit\)/);
   assert.match(route, /update.eq\('assigned_person_id', executionAccess.personId\)/);
-  assert.match(route, /\['status', 'canonical_asset_id', 'meter_unit', 'meter_reading', 'meter_exit_reading'\]/);
+  assert.match(route, /currentOrderState\.status == null \? update\.is\('status', null\) : update\.eq\('status', currentOrderState\.status\)/);
+  assert.match(route, /\['canonical_asset_id', 'meter_unit', 'meter_reading', 'meter_exit_reading'\]/);
+  assert.match(route, /constrainMeterWrite\(\s*scopedUpdate\(updateData\)/);
 });
 
 test('mechanic receives the hour meters before timer controls and can see them even if the timer fails to load', () => {
