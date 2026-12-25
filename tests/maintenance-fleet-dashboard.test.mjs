@@ -103,7 +103,7 @@ test('route keeps read gate and organization binding; page uses one bounded endp
  assert.match(route,/requireModuleAccess\(request, MODULE_KEYS.MANT_OPERACIONES\)/);
  assert.match(route,/access.organizationId !== context.organizationId/);
  assert.match(route,/access.user\?\.id !== context.userId/);
- assert.match(route,/loadFleetDashboard\(context.supabase, context.organizationId, Date.now\(\), policy, !scope.isWorkshopHead\)/);
+ assert.match(route,/loadFleetDashboard\(context.supabase, context.organizationId, Date.now\(\), policy, !scope.isWorkshopHead, workshopAccess\)/);
  assert.doesNotMatch(route,/export async function (POST|PATCH|DELETE)/);
  assert.match(page,/useSWR<Fleet>\('\/api\/maintenance\/fleet-dashboard'/);
  assert.match(page,/grid-cols-2 gap-3 xl:grid-cols-5/);
