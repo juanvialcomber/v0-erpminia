@@ -36,3 +36,22 @@ test('real generated multi-sheet XLSX records only structural labels, not row va
  assert.doesNotMatch(JSON.stringify(result.formatProfile),/PRIVATE/);
  assert.equal(result.rows.length,0);
 });
+test('same original XLSX retains V1 results and independent V2 evidence with source identity',async()=>{
+ const {parseHistoricalTransferXlsxV2}=await import('../lib/bodega/historical-transfer-xlsx-v2.mjs');
+ const {createHash}=await import('node:crypto');
+ const book=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['Producto','Cantidad','Descripción'],['SKU001',3,'P']]),'Entregar');
+ XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['Producto','Descripción','Cantidad'],['SKU001','P',3]]),'Check');
+ XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['Producto','Descripción','Cantidad'],['SKU001','P',3]]),'Label');
+ const bytes=Buffer.from(XLSX.write(book,{type:'buffer',bookType:'xlsx',compression:true}));
+ const before=parseHistoricalTransferXlsx(bytes,'example.xlsx');
+ const v2=parseHistoricalTransferXlsxV2(bytes,'example.xlsx',[{id:'p1',normalized_sku:'SKU001',unit:'Unidad'}],[]);
+ const after=parseHistoricalTransferXlsx(bytes,'example.xlsx');
+ assert.deepEqual(before,after);
+ assert.equal(before.rows.length,0);
+ assert.equal(v2.sourceSha256,createHash('sha256').update(bytes).digest('hex'));
+ assert.equal(v2.observationCount,2);
+ assert.equal(v2.reviewGroupCount,1);
+ assert.equal(v2.groups[0].approvedQuantity,null);
+ assert.equal(v2.movementCount,0);
+});
