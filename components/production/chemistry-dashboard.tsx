@@ -2,12 +2,13 @@
 
 import useSWR from 'swr';
 import { useState } from 'react';
-import { AlertTriangle, Beaker, CheckCircle2, Link2, Microscope } from 'lucide-react';
+import { AlertTriangle, Beaker, CheckCircle2, Download, Link2, Microscope } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
 import { PlantReportReview } from '@/components/production/plant-report-review';
 
+import {canExportPendingAssays,pendingAssaysExport} from '@/lib/production/pending-assays-export.mjs';
 import type { ProcessAssayEvidence } from '@/lib/production/process-assay-coverage.mjs';
 
 type Range={min:number;max:number;avg:number};
@@ -28,6 +29,21 @@ const date=(v:string|null)=>v?new Intl.DateTimeFormat('es-CL',{dateStyle:'medium
 export function ChemistryDashboard(){
   const {data,error,isLoading,mutate}=useSWR<Data>('/api/produccion/quimica',fetcher);
   const [view,setView]=useState<ViewKey>('process');
+  const exportInput={data,view,isLoading,error};
+  const canExport=canExportPendingAssays(exportInput);
+  const downloadPending=()=>{
+    const file=pendingAssaysExport(exportInput);
+    if(!file)return;
+    const url=URL.createObjectURL(new Blob([file.csv],{type:'text/csv;charset=utf-8;'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=file.filename;
+    document.body.appendChild(link);
+    try{link.click()}finally{
+      link.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+  };
   const p=error?null:data?.period;
   const canonical=data?.canonical;
   const sourceSectors=data?.chemistrySectors||[];
@@ -65,7 +81,7 @@ export function ChemistryDashboard(){
         <p className="mt-1 text-muted-foreground">Este corte acredita lecturas por turno, no la cadena de custodia muestra–lote. Para ese vínculo se necesita el registro original de Laboratorio.</p>
       </section> : null}
 
-      {!error&&data?.pending?.length?<section className="rounded-lg border bg-card"><div className="border-b px-4 py-3"><h2 className="font-medium">Ensayos de proceso pendientes</h2><p className="mt-1 text-xs text-muted-foreground">Turnos con evidencia incompleta; no se imputan valores.</p></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="px-4 py-3 font-medium">Fecha</th><th className="px-4 py-3 font-medium">Turno</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Fuente</th></tr></thead><tbody>{data.pending.map(r=><tr key={r.plantShiftId} className="border-b last:border-0"><td className="px-4 py-3">{date(r.operationDate)}</td><td className="px-4 py-3">{r.shiftCode||'—'}</td><td className="px-4 py-3">{r.state}</td><td className="px-4 py-3 text-muted-foreground">{r.sourceFile||'—'}{r.sourceRow?` · fila ${r.sourceRow}`:''}</td></tr>)}</tbody></table></div></section>:p&&p.totalShifts>0&&!isLoading?<StatePanel title="Sin ensayos de proceso pendientes" description="No hay turnos abiertos por falta de evidencia analítica en el período disponible." className="min-h-0 py-5"/>:null}
+      {!error&&data?.pending?.length?<section className="rounded-lg border bg-card"><div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3"><div><h2 className="font-medium">Ensayos de proceso pendientes</h2><p className="mt-1 text-xs text-muted-foreground">Turnos con evidencia incompleta; no se imputan valores. La descarga incluye solo los {n(data.pending.length)} turnos de esta tabla.</p></div>{canExport?<Button type="button" size="sm" variant="outline" onClick={downloadPending}><Download className="mr-1.5 h-4 w-4" aria-hidden="true"/>Descargar CSV</Button>:null}</div><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="px-4 py-3 font-medium">Fecha</th><th className="px-4 py-3 font-medium">Turno</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Fuente</th></tr></thead><tbody>{data.pending.map(r=><tr key={r.plantShiftId} className="border-b last:border-0"><td className="px-4 py-3">{date(r.operationDate)}</td><td className="px-4 py-3">{r.shiftCode||'—'}</td><td className="px-4 py-3">{r.state}</td><td className="px-4 py-3 text-muted-foreground">{r.sourceFile||'—'}{r.sourceRow!=null?` · fila ${r.sourceRow}`:''}</td></tr>)}</tbody></table></div></section>:p&&p.totalShifts>0&&!isLoading?<StatePanel title="Sin ensayos de proceso pendientes" description="No hay turnos abiertos por falta de evidencia analítica en el período disponible." className="min-h-0 py-5"/>:null}
 
       {!error&&data?.recent?.length?<section className="rounded-lg border bg-card"><div className="border-b px-4 py-3"><h2 className="font-medium">Resultados analíticos recientes</h2><p className="mt-1 text-xs text-muted-foreground">Resultados fuente de Planta/Metalurgia. Su lectura operacional consolidada vive en Planta / Metalurgia; aquí se conserva la evidencia y validación.</p></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left text-xs text-muted-foreground"><th className="px-4 py-3 font-medium">Cabeza</th><th className="px-4 py-3 font-medium">Concentrado</th><th className="px-4 py-3 font-medium">Relave</th><th className="px-4 py-3 font-medium">Recuperación reportada</th><th className="px-4 py-3 font-medium">Validación</th><th className="px-4 py-3 font-medium">Fuente</th></tr></thead><tbody>{data.recent.map(r=><tr key={r.id} className="border-b last:border-0"><td className="px-4 py-3">{pct(r.head_grade,3)}</td><td className="px-4 py-3">{pct(r.concentrate_grade,2)}</td><td className="px-4 py-3">{pct(r.tailings_grade,3)}</td><td className="px-4 py-3">{pct(r.recovery_reported,2)}</td><td className="px-4 py-3">{r.validation_status||r.analysis_status||'—'}</td><td className="px-4 py-3 text-muted-foreground">{r.source_file||'—'}{r.source_row?` · fila ${r.source_row}`:''}</td></tr>)}</tbody></table></div></section>:!error&&data&&!isLoading?<StatePanel title="Sin resultados de proceso en el período" description="No se muestran valores estimados ni se sustituyen ensayos faltantes con química histórica." className="min-h-0 py-5"/>:null}
 
