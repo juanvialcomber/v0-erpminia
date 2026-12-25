@@ -2,6 +2,8 @@
 BEGIN;
 DO $gate$ BEGIN
  IF current_database()<>'motil_mb12_external_fixture' THEN RAISE EXCEPTION 'MB12_REVIEW_ONLY'; END IF;
+ IF to_regprocedure('public.motil_assert_workshop_scope_preview_v1(uuid,uuid,uuid)') IS NULL OR to_regprocedure('public.motil_lock_execution_writer_v1(uuid,uuid)') IS NULL THEN RAISE EXCEPTION 'MB12_WORKSHOP_PREIMAGE_REQUIRED'; END IF;
+ IF position('PERFORM public.motil_assert_workshop_scope_preview_v1(p_org,p_ot,a);' in pg_get_functiondef('public.motil_lock_execution_writer_v1(uuid,uuid)'::regprocedure))=0 THEN RAISE EXCEPTION 'MB12_WORKSHOP_PREIMAGE_REQUIRED'; END IF;
  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='motil_external_cost_writer' AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls) THEN RAISE EXCEPTION 'dedicated writer role required'; END IF;
  IF pg_has_role('service_role','motil_external_cost_writer','MEMBER') OR pg_has_role('authenticated','motil_external_cost_writer','MEMBER') OR pg_has_role('anon','motil_external_cost_writer','MEMBER') THEN RAISE EXCEPTION 'writer role must not be assumable'; END IF;
 END;$gate$;
@@ -142,7 +144,7 @@ GRANT USAGE,SELECT ON SEQUENCE public.work_order_events_id_seq TO motil_external
 GRANT SELECT,INSERT ON public.work_order_external_services,public.work_order_events TO motil_external_cost_writer;
 GRANT SELECT ON public.maintenance_work_orders,public.profiles,public.people,public.auth_profile_identity_links,public.role_matrix TO motil_external_cost_writer;
 GRANT UPDATE(id) ON public.maintenance_work_orders,public.profiles,public.people TO motil_external_cost_writer;
-GRANT EXECUTE ON FUNCTION public.motil_lock_execution_writer_v1(uuid,uuid),public.current_application_user_id() TO motil_external_cost_writer;
+GRANT EXECUTE ON FUNCTION public.motil_lock_execution_writer_v1(uuid,uuid),public.motil_assert_workshop_scope_preview_v1(uuid,uuid,uuid),public.current_application_user_id() TO motil_external_cost_writer;
 -- Existing MB-11 function checks actor, parent lock, permissions, amount/status/date, and appends exact event.
 -- PostgreSQL definer is narrow NOLOGIN/NOBYPASSRLS, not a table owner; policy qualification is a separate release gate.
 ALTER FUNCTION public.motil_add_external_service_preview_v1(uuid,uuid,text,text,text,date,numeric,text,text) OWNER TO motil_external_cost_writer;

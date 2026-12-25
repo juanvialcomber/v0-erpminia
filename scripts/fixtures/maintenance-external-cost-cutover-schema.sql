@@ -4,10 +4,11 @@ CREATE SCHEMA canonical;
 CREATE SCHEMA intelligence;
 DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF; IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF; IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='motil_external_cost_writer') THEN CREATE ROLE motil_external_cost_writer NOLOGIN NOBYPASSRLS; END IF; END $$;
 CREATE TABLE public.profiles(id uuid PRIMARY KEY,organization_id uuid,role text,status text,cargo_id uuid);
+CREATE TABLE public.cargos(id uuid PRIMARY KEY,name text NOT NULL);
 CREATE TABLE public.people(id uuid PRIMARY KEY,organization_id uuid,profile_id uuid,employment_status text);
 CREATE TABLE public.role_matrix(cargo_id uuid,module_key text,access_level text);
 CREATE TABLE public.auth_profile_identity_links(auth_user_id uuid,profile_id uuid);
-CREATE TABLE public.maintenance_work_orders(id uuid PRIMARY KEY,organization_id uuid NOT NULL,created_by uuid,assigned_person_id uuid,canonical_asset_id uuid,cost_center_id uuid,status text,external_cost numeric default 0,closed_at timestamptz,updated_at timestamptz default now());
+CREATE TABLE public.maintenance_work_orders(id uuid PRIMARY KEY,organization_id uuid NOT NULL,created_by uuid,assigned_person_id uuid,canonical_asset_id uuid,cost_center_id uuid,workshop_site text,status text,external_cost numeric default 0,closed_at timestamptz,updated_at timestamptz default now());
 CREATE TABLE public.work_order_external_services(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid not null,work_order_id uuid not null,provider_name text,service_description text,document_number text,service_date date default current_date,amount numeric check(amount>=0),status text default 'approved' check(status in ('pending','approved','completed','cancelled')),notes text,created_by uuid,created_at timestamptz default now(),updated_at timestamptz default now());
 CREATE TABLE public.work_order_events(id bigserial PRIMARY KEY,organization_id uuid,work_order_id uuid,canonical_asset_id uuid,event_type text,actor_id uuid,source_table text,source_record_id text,summary text,payload jsonb);
 CREATE TABLE public.work_order_closure_cost_snapshots(organization_id uuid,work_order_id uuid,closure_sequence integer,parts_cost numeric,labor_cost numeric,effective_external_cost numeric,total_cost numeric, UNIQUE(organization_id,work_order_id,closure_sequence));
@@ -25,11 +26,19 @@ GRANT USAGE ON SCHEMA public TO service_role;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT INSERT,UPDATE,DELETE,TRUNCATE ON public.work_order_external_services TO service_role;
 GRANT UPDATE ON public.maintenance_work_orders TO service_role;
+-- FOR SHARE on profiles/people requires UPDATE privilege on one column, not broad table UPDATE.
+GRANT UPDATE(id) ON public.profiles,public.people TO service_role;
 -- Seed genuine legacy and immutable old closure receipts BEFORE cutover.
 INSERT INTO public.profiles VALUES ('00000000-0000-0000-0000-000000005002','00000000-0000-0000-0000-000000005001','admin','active',null);
+INSERT INTO public.cargos VALUES ('00000000-0000-0000-0000-000000005006','Jefe de Taller Mina Don Jaime');
+INSERT INTO public.profiles VALUES ('00000000-0000-0000-0000-000000005007','00000000-0000-0000-0000-000000005001','jefe_taller','active','00000000-0000-0000-0000-000000005006');
+INSERT INTO public.people VALUES ('00000000-0000-0000-0000-000000005008','00000000-0000-0000-0000-000000005001','00000000-0000-0000-0000-000000005007','active');
+INSERT INTO public.role_matrix VALUES ('00000000-0000-0000-0000-000000005006','mant_operaciones','ED');
 INSERT INTO public.cost_centers VALUES ('00000000-0000-0000-0000-000000005003','00000000-0000-0000-0000-000000005001','M1',1000,0),('00000000-0000-0000-0000-000000005004','00000000-0000-0000-0000-000000005001','M2',1000,0);
 INSERT INTO canonical.cost_centers SELECT id,organization_id,code,code,code,NULL,'ops',true FROM public.cost_centers;
 INSERT INTO public.maintenance_work_orders(id,organization_id,created_by,cost_center_id,status,external_cost)
 SELECT ('00000000-0000-0000-0000-0000000050'||lpad(i::text,2,'0'))::uuid,'00000000-0000-0000-0000-000000005001','00000000-0000-0000-0000-000000005002',CASE WHEN i=14 THEN '00000000-0000-0000-0000-000000005004'::uuid ELSE '00000000-0000-0000-0000-000000005003'::uuid END,CASE WHEN i IN (13,14) THEN 'completed' ELSE 'in_progress' END,CASE WHEN i=11 THEN 300 ELSE 0 END FROM generate_series(11,15) i;
+UPDATE public.maintenance_work_orders SET workshop_site='San Pedro' WHERE id='00000000-0000-0000-0000-000000005011';
+UPDATE public.maintenance_work_orders SET workshop_site='Don Jaime' WHERE id='00000000-0000-0000-0000-000000005012';
 INSERT INTO public.work_order_closure_cost_snapshots VALUES ('00000000-0000-0000-0000-000000005001','00000000-0000-0000-0000-000000005013',1,2,3,10,15),('00000000-0000-0000-0000-000000005001','00000000-0000-0000-0000-000000005013',2,4,5,20,29);
 
