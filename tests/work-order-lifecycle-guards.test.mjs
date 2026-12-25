@@ -50,11 +50,23 @@ test('legacy close endpoint reserves close to assigned executor or verified dele
   assert.doesNotMatch(route, /status:\s*['"]closed['"]/);
 });
 
-test('generic work-order completion already delegates to canonical RPC', async () => {
+test('generic work-order completion cannot bypass the dedicated close authority', async () => {
   const route = await readFile(workOrderRouteUrl, 'utf8');
-
-  assert.match(route, /if \(body\.status === 'completed'\)/);
-  assert.match(route, /rpc\('close_work_order_safely'/);
+  const list = await readFile(new URL('../components/maintenance/work-order-list.tsx', import.meta.url), 'utf8');
+  const tires = await readFile(new URL('../app/api/maintenance/tires/action/route.ts', import.meta.url), 'utf8');
+  const field = await readFile(new URL('../app/api/field/work-orders/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /body\.status = body\.status\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(route, /\['completed', 'closed'\]\.includes\(body\.status\)/);
+  assert.doesNotMatch(route, /rpc\('close_work_order_safely'/);
+  assert.match(route, /update\.eq\('status', currentOrderState\.status\)/);
+  assert.doesNotMatch(list, /<SelectItem value="(?:completed|closed)"/);
+  assert.match(list, /ordenes-trabajo\/cierre\?workOrderId=/);
+  assert.doesNotMatch(tires, /status:\s*['"]completed['"]/);
+  assert.match(tires, /statusAfter = 'in_repair'/);
+  assert.match(tires, /requireOperationalMaintenanceWorkOrder/);
+  assert.match(tires, /from\('tire_master'\)[\s\S]*?\.eq\('organization_id', context\.organizationId\)/);
+  assert.match(field, /startUpdate\.eq\('status', workOrder\.status\)/);
+  assert.match(field, /if \(!started\) return NextResponse\.json/);
 });
 
 

@@ -31,3 +31,6 @@ node --test scripts/test-project-laudus-reconciliation.mjs
 
 # MB-08: disposable fixture only, same isolated runner cluster.
 node --test scripts/test-maintenance-close-atomicity.mjs
+
+# MB-09: actual catalog function bodies, schema-shaped fixtures and two-session proof.
+node --test scripts/test-maintenance-close-real-schema.mjs

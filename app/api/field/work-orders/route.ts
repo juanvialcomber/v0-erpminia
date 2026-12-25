@@ -2,6 +2,8 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
+import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 
 const CLOSED_STATUSES = new Set(['completed', 'closed', 'cancelled', 'canceled']);
 
@@ -16,9 +18,9 @@ async function resolvePerson(context: Extract<Awaited<ReturnType<typeof getOrgan
     .select('id, full_name, email, role_title, employment_status')
     .eq('organization_id', context.organizationId)
     .ilike('email', context.userEmail)
-    .limit(1)
-    .maybeSingle();
-  return data || null;
+    .eq('employment_status','active')
+    .limit(2);
+  return data?.length === 1 ? data[0] : null;
 }
 
 async function getAssignedWorkOrder(context: Extract<Awaited<ReturnType<typeof getOrganizationContext>>, { ok: true }>, personId: string, workOrderId: string) {
@@ -105,6 +107,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Acción de terreno inválida.' }, { status: 400 });
   }
 
+  const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, workOrderId);
+  if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
+  const execution = await requireAssignedMaintenanceExecution(context, workOrderId);
+  if (!execution.ok) return execution.response;
+  if (execution.personId !== person.id) return NextResponse.json({ error: 'Identidad operativa no verificable.' }, { status: 403 });
   const workOrder = await getAssignedWorkOrder(context, person.id, workOrderId);
   if (!workOrder || CLOSED_STATUSES.has(normalizeStatus(workOrder.status))) {
     return NextResponse.json({ error: 'La OT no está asignada a tu persona o ya está cerrada.' }, { status: 403 });
@@ -112,14 +119,14 @@ export async function POST(request: NextRequest) {
 
   if (action === 'start') {
     const now = new Date().toISOString();
-    const { error: updateError } = await context.supabase
-      .from('maintenance_work_orders')
+    let startUpdate = context.supabase.from('maintenance_work_orders')
       .update({ status: 'in_progress', start_date: workOrder.start_date || now, updated_at: now })
-      .eq('id', workOrderId)
-      .eq('organization_id', context.organizationId)
-      .eq('assigned_person_id', person.id);
+      .eq('id', workOrderId).eq('organization_id', context.organizationId).eq('assigned_person_id', person.id);
+    startUpdate = workOrder.status == null ? startUpdate.is('status', null) : startUpdate.eq('status', workOrder.status);
+    const { data: started, error: updateError } = await startUpdate.select('id').maybeSingle();
 
     if (updateError) return NextResponse.json({ error: 'No se pudo iniciar la OT.' }, { status: 500 });
+    if (!started) return NextResponse.json({ error: 'La OT cambió de estado o de responsable. Actualiza antes de iniciar.' }, { status: 409 });
 
     await context.supabase.from('work_order_events').insert({
       organization_id: context.organizationId,
