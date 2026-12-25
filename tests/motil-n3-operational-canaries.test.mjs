@@ -205,6 +205,10 @@ test('API and cockpit enforce scoped read-only contracts and passive on-open det
   assert.match(ui, /const urgent = data\.findings\.filter/);
   assert.match(ui, /<details/);
   assert.match(closeApi, /requireAssignedMaintenanceExecution/);
-  assert.match(closeApi, /isFluidClosureDeclarationCurrent/);
-  assert.match(closeApi, /evidence_type', 'photo'/);
+  const atomic=readFileSync(resolve(process.cwd(),'docs/production/sql/maintenance-close-atomic-v2.review.sql'),'utf8');
+  const preview=readFileSync(resolve(process.cwd(),'docs/production/sql/maintenance-close-preview-v1.review.sql'),'utf8');
+  assert.match(closeApi,/executeAtomicClose/);
+  assert.match(preview,/v_decl.payload->'evidence_signature' IS DISTINCT FROM v_signature/);
+  assert.match(atomic,/e.evidence_type='photo'/);
+  assert.match(atomic,/v_photo_count<1/);
 });

@@ -134,10 +134,14 @@ test('maintenance attention is restricted to management scope and keeps material
   assert.match(detail, /WorkOrderTimer/);
 });
 
-test('the work order closure itself is not changed by the coordination improvements', () => {
+test('warehouse coordination does not bypass the dedicated atomic closure gates', () => {
   const closeRoute = read('app/api/maintenance/work-orders/[id]/close/route.ts');
   assert.match(closeRoute, /requireAssignedMaintenanceExecution/);
-  assert.match(closeRoute, /isFluidClosureDeclarationCurrent/);
-  assert.match(closeRoute, /close_work_order_safely/);
-  assert.match(closeRoute, /evidenceCount/);
+  const atomic=read('docs/production/sql/maintenance-close-atomic-v2.review.sql');
+  const preview=read('docs/production/sql/maintenance-close-preview-v1.review.sql');
+  assert.match(closeRoute,/executeAtomicClose/);
+  assert.match(preview,/v_decl.payload->'evidence_signature' IS DISTINCT FROM v_signature/);
+  assert.match(atomic,/v_photo_count<1/);
+  assert.match(atomic,/v_closed:=public.close_work_order_safely/);
+  assert.doesNotMatch(closeRoute,/\.update\(|rpc\('close_work_order_safely'/);
 });
