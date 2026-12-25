@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 const SHA = /^[a-f0-9]{40}$/;
 const DIGEST = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9_.:-]{1,120}$/;
+const isId = value => typeof value === 'string' && ID.test(value);
 const stages = ['research', 'specification', 'implementation', 'independent_review'];
 const roles = ['preflight', 'preflight', 'builder', 'reviewer'];
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -30,7 +31,7 @@ export function validateFactoryRun(run) {
   });
   if (!plain(run) || !plain(run.task) || !Array.isArray(run.receipts)) return hold('INVALID_ENVELOPE');
   const task = run.task;
-  if (task.contract !== 'N3_SOFTWARE_FACTORY_V1' || !ID.test(task.taskId || '') ||
+  if (task.contract !== 'N3_SOFTWARE_FACTORY_V1' || !isId(task.taskId) ||
       !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(task.repository || '') ||
       !SHA.test(task.baseSha || '') || !DIGEST.test(task.goalDigest || '') ||
       !uniqueList(task.editablePaths, safePath) ||
@@ -48,7 +49,7 @@ export function validateFactoryRun(run) {
     if (!plain(r)) return hold('INVALID_RECEIPT', stage);
     const { receiptDigest, ...body } = r;
     if (r.stage !== stage || r.role !== roles[i] || r.taskDigest !== taskDigest ||
-        r.predecessorDigest !== predecessor || !ID.test(r.actor || '') ||
+        r.predecessorDigest !== predecessor || !isId(r.actor) ||
         !DIGEST.test(receiptDigest || '') || digest(body) !== receiptDigest ||
         r.state !== 'PASS' || !plain(r.evidence)) return hold('INVALID_CHECKPOINT', stage);
     const e = r.evidence;
@@ -71,7 +72,7 @@ export function validateFactoryRun(run) {
       if (actors.has(r.actor) || !build ||
           e.testedSha !== build.evidence.candidateSha || e.testedSha !== run.observedCandidateSha ||
           e.diffDigest !== build.evidence.diffDigest || e.ciConclusion !== 'success' ||
-          !ID.test(e.ciRunId || '') || !DIGEST.test(e.testEvidenceDigest || '') ||
+          !isId(e.ciRunId) || !DIGEST.test(e.testEvidenceDigest || '') ||
           !uniqueList(e.passedAcceptanceIds, v => typeof v === 'string' && ID.test(v)) ||
           digest([...e.passedAcceptanceIds].sort()) !== digest([...task.acceptanceIds].sort())) {
         return hold('REVIEW_NOT_EXACT_OR_INDEPENDENT', stage);
