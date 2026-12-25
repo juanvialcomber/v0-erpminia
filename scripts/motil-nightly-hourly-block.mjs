@@ -1,0 +1,86 @@
+import {createHash} from 'node:crypto';
+import {validateManifest} from './motil-nightly-value-plan.mjs';
+
+const SHA=/^[a-f0-9]{40}$/;
+const marker=(body,key)=>String(body??'').split(/\r?\n/).filter(line=>line.startsWith(key+'=')).map(line=>line.slice(key.length+1));
+const stop=reason=>({status:'no_action',reason});
+
+export function chileSlot(now){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(now).map(p=>[p.type,p.value]));
+  const hour=Number(parts.hour);
+  if(![23,0,1].includes(hour))return null;
+  let night=parts.year+'-'+parts.month+'-'+parts.day;
+  if(hour<2){
+    const d=new Date(night+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);night=d.toISOString().slice(0,10);
+  }
+  return {night,slot:night+'-'+parts.hour};
+}
+
+// Inputs are independently verified REST metadata and exact local manifest bytes.
+// This pure function is a second fail-closed gate: no GitHub mutations or network.
+export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci}){
+  const manifest=JSON.parse(rawManifest);
+  const tasks=validateManifest(manifest);
+  const slot=chileSlot(now);
+  if(!slot||plan?.status!=='candidate'||plan.schemaVersion!==1||plan.repository!==manifest.repository||
+     plan.night!==slot.night||plan.maxBlocks!==manifest.maxBlocksPerNight||!SHA.test(plan.commit)||plan.commit!==currentMain||
+     plan.manifestDigest!==createHash('sha256').update(rawManifest).digest('hex')||
+     audit?.sha!==currentMain||audit.id!==plan.runId||audit.attempt!==1||audit.event!=='schedule'||audit.night!==slot.night||
+     audit.conclusion!=='success'||audit.reportUploaded!==true||audit.planUploaded!==true||audit.allTenChecksPassed!==true||plan.runAttempt!==1)
+    return stop('baseline_or_receipt_invalid');
+  if(!Array.isArray(plan.tasks)||plan.tasks.length===0||plan.tasks.length>manifest.maxBlocksPerNight)return stop('plan_invalid');
+  const ids=new Set(),paths=new Set();let priority=0;
+  for(const t of plan.tasks){
+    const listed=tasks.find(x=>x.id===t.id);
+    if(!listed||JSON.stringify(listed)!==JSON.stringify(t)||ids.has(t.id)||t.priority<=priority||t.paths.some(p=>paths.has(p)))return stop('plan_invalid');
+    ids.add(t.id);priority=t.priority;t.paths.forEach(p=>paths.add(p));
+  }
+  if(plan.branch!=='codex/motil-value-'+plan.tasks[0].id)return stop('plan_invalid');
+  if(!Array.isArray(open)||open.length>=100)return stop('open_inventory_invalid');
+  const allowed=p=>p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main';
+  const candidates=open.filter(p=>!allowed(p));
+  if(candidates.some(p=>!currentPR||p.number!==currentPR.number)||candidates.length>1||
+    (currentPR&&candidates.length!==1))return stop('review_pending');
+  const old=new Set();
+  for(const t of tasks){
+    const list=history?.[t.id];
+    if(!Array.isArray(list)||list.length>=100)return stop('history_invalid');
+    for(const pr of list.filter(p=>p.number!==currentPR?.number)){
+      if(!pr.created_at||!Number.isFinite(Date.parse(pr.created_at)))return stop('history_invalid');
+      if(marker(pr.body,'MOTIL_VALUE_NIGHT').includes(slot.night))return stop('night_already_closed');
+      old.add(t.id);
+      for(const id of marker(pr.body,'MOTIL_VALUE_TASK'))old.add(id);
+    }
+    if(branches?.[t.id]!==true&&branches?.[t.id]!==false)return stop('branch_inventory_invalid');
+    if(branches[t.id]&&!list.length&&(!currentPR||plan.branch!=='codex/motil-value-'+t.id))return stop('orphan_branch');
+  }
+  if(!currentPR){
+    if(candidates.length||branches[plan.tasks[0].id]||plan.tasks.some(t=>old.has(t.id)))return stop('history_or_branch_changed');
+    return {status:'execute',kind:'create',slot:slot.slot,branch:plan.branch,parentSha:currentMain,task:plan.tasks[0]};
+  }
+  if(currentPR.state!=='open'||currentPR.draft!==true||currentPR.base?.ref!=='main'||currentPR.head?.ref!==plan.branch||
+      !SHA.test(currentPR.head?.sha)||!branches[plan.tasks[0].id]||
+      marker(currentPR.body,'MOTIL_VALUE_RUN').join()!==plan.runId||
+      marker(currentPR.body,'MOTIL_VALUE_NIGHT').join()!==slot.night||
+      marker(currentPR.body,'MOTIL_VALUE_BASE').join()!==currentMain)return stop('draft_changed');
+  const done=marker(currentPR.body,'MOTIL_VALUE_TASK'),slots=marker(currentPR.body,'MOTIL_VALUE_SLOT');
+  if(done.length===0||done.length>plan.tasks.length||done.some((id,i)=>id!==plan.tasks[i].id)||
+      slots.length!==done.length||new Set(slots).size!==slots.length||slots.some(s=>!['23','00','01'].some(h=>s===slot.night+'-'+h)))return stop('reservation_invalid');
+  if(slots.includes(slot.slot))return stop('slot_used');
+  // Every reserved task must have committed exactly its own allowed files,
+  // in order, contiguous with main. Corrections may share the same task ID.
+  let parent=currentMain,index=0,seen=new Set();
+  for(const c of commits){
+    if(c.parentSha!==parent||!SHA.test(c.sha)||!Array.isArray(c.files)||c.files.length===0)return stop('commit_chain_invalid');
+    if(c.taskId!==done[index]&&c.taskId===done[index+1])index++;
+    if(c.taskId!==done[index]||!c.files.every(f=>plan.tasks[index].paths.includes(f)))return stop('commit_scope_invalid');
+    seen.add(c.taskId);parent=c.sha;
+  }
+  if(parent!==currentPR.head.sha||seen.size!==done.length||done.some(id=>!seen.has(id)))return stop('reservation_not_committed');
+  if(ci?.sha!==parent||ci.event!=='pull_request'||ci.conclusion!=='success'||ci.allReleaseChecksPassed!==true)return stop('prior_ci_not_green');
+  if(done.length===plan.tasks.length)return stop('plan_complete');
+  const next=plan.tasks[done.length];
+  if(old.has(next.id))return stop('task_already_retired');
+  if(branches[next.id])return stop('unexpected_task_branch');
+  return {status:'execute',kind:'append',slot:slot.slot,branch:plan.branch,parentSha:parent,task:next};
+}
