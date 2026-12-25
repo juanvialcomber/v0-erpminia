@@ -17,3 +17,22 @@ test('real generated XLSX gives original row provenance and does not trust cache
 test('invalid or unsupported ZIP never reaches spreadsheet library',()=>{
  assert.throws(()=>parseHistoricalTransferXlsx(Buffer.from('not a ZIP'),'x.xlsx'),/invalid_xlsx_zip/);
 });
+
+test('real generated multi-sheet XLSX records only structural labels, not row values',()=>{
+ const book=XLSX.utils.book_new();
+ const sheet=XLSX.utils.aoa_to_sheet([
+  ['PRIVATE USER'],['Código SBS','Descripción del producto','Cantidad solicitada','Cantidad despachada'],
+  ['PRIVATE-SKU','PRIVATE description',5,3]
+ ]);
+ XLSX.utils.book_append_sheet(book,sheet,'Check');
+ for(let i=0;i<20;i++)XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['PRIVATE CONTENT']]),'Extra'+i);
+ const bytes=Buffer.from(XLSX.write(book,{type:'buffer',bookType:'xlsx',compression:true}));
+ const result=parseHistoricalTransferXlsx(bytes,'example.xlsx');
+ assert.equal(result.sheetCount,21);
+ assert.equal(result.formatProfile.sheetLimitExceeded,true);
+ assert.equal(result.formatProfile.sheets[0].role,'check');
+ assert.equal(result.formatProfile.sheets[0].candidates[0].row,2);
+ assert.equal(result.formatProfile.sheets[0].candidates[0].labelCount,4);
+ assert.doesNotMatch(JSON.stringify(result.formatProfile),/PRIVATE/);
+ assert.equal(result.rows.length,0);
+});
