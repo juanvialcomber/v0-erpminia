@@ -6,6 +6,7 @@ import useSWR from 'swr';
 import { ArrowLeft, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
+import { InventoryQualityPanel } from './inventory-quality';
 
 type RegisterRow = {
   id: number;
@@ -86,6 +87,8 @@ export default function FinancialAssetRegisterPage(){
         <p className="mt-1 text-sm text-muted-foreground">Fuente completa de Daniel, preservada aunque una fila todavía no tenga contraparte operacional.</p>
       </div>
     </section>
+
+    <InventoryQualityPanel />
 
     {data?.summary ? (
       <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2 xl:grid-cols-5">
