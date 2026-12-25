@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { historicalBackfillBudget } from '@/lib/integrations/laudus/historical-budget.mjs';
 import { withLaudusApiUsageTracking } from '@/lib/integrations/laudus/api-usage';
 import { runLaudusAccountingBackfill } from '@/lib/integrations/laudus/accounting-backfill';
 
@@ -52,13 +53,14 @@ export async function GET(request: NextRequest) {
 
     const remaining = Number(budget?.tracked_remaining || 0);
     const exact = budget?.monthly_remaining_exact === true;
-    if (budgetError || !exact || remaining - MAX_CALLS_PER_RUN < MINIMUM_RESERVE) {
+    const admission=historicalBackfillBudget(budget,MAX_CALLS_PER_RUN);
+    if (budgetError || !exact || remaining - MAX_CALLS_PER_RUN < MINIMUM_RESERVE || !admission.allowed) {
       return NextResponse.json({
         accepted: false,
         status: 'skipped',
-        reason: budgetError ? 'budget_unavailable' : !exact ? 'budget_not_exact' : 'monthly_reserve',
+        reason: budgetError ? 'budget_unavailable' : !exact ? 'budget_not_exact' : admission.reason || 'monthly_reserve',
         remaining,
-        reserve: MINIMUM_RESERVE,
+        reserve: admission.reserve ?? MINIMUM_RESERVE,
       }, { status: 409 });
     }
 
@@ -88,7 +90,7 @@ export async function GET(request: NextRequest) {
       organizationId,
       status: 'accepted',
       maxCallsPerRun: MAX_CALLS_PER_RUN,
-      reserve: MINIMUM_RESERVE,
+      reserve: admission.reserve ?? MINIMUM_RESERVE,
       generatedAt: new Date().toISOString(),
     }, { status: 202 });
   } else {
@@ -105,13 +107,14 @@ export async function GET(request: NextRequest) {
 
     const remaining = Number(budget?.tracked_remaining || 0);
     const exact = budget?.monthly_remaining_exact === true;
-    if (budgetError || !exact || remaining - MAX_CALLS_PER_RUN < MINIMUM_RESERVE) {
+    const admission=historicalBackfillBudget(budget,MAX_CALLS_PER_RUN);
+    if (budgetError || !exact || remaining - MAX_CALLS_PER_RUN < MINIMUM_RESERVE || !admission.allowed) {
       results.push({
         organizationId,
         status: 'skipped',
-        reason: budgetError ? 'budget_unavailable' : !exact ? 'budget_not_exact' : 'monthly_reserve',
+        reason: budgetError ? 'budget_unavailable' : !exact ? 'budget_not_exact' : admission.reason || 'monthly_reserve',
         remaining,
-        reserve: MINIMUM_RESERVE,
+        reserve: admission.reserve ?? MINIMUM_RESERVE,
       });
       continue;
     }
