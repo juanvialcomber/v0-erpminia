@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StatePanel } from '@/components/ui/state-panel';
+import { CentralOpeningEvidence } from '@/components/bodega/central-opening-evidence';
 import { filterOpeningWork, summarizeOpeningWork, openingWorkGroup } from '@/lib/bodega/central-opening-worklist.mjs';
 
 type Row = { canonical_product_id: string; sku: string; description: string | null; family: string; unit_of_measure: string; source_quantity: number; catalog_minimum: number;
@@ -85,6 +86,7 @@ export function CentralOpeningPriority() {
           {expanded ? 'Ocultar materiales' : 'Ver todos los materiales'}<ChevronDown className={'h-4 w-4 ' + (expanded ? 'rotate-180' : '')} aria-hidden="true" />
         </Button>
       </div>
+      <CentralOpeningEvidence />
       <p className="text-xs text-muted-foreground">Un conteo no cambia el stock. El mínimo es de catálogo, no una meta confirmada de bodega.</p>
     </div>
     <div id={listId} hidden={!expanded} className="space-y-4 border-t p-4 sm:p-5">
