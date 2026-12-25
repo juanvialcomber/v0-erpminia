@@ -52,6 +52,7 @@ export async function GET(request: NextRequest) {
     latestUnitCoverage,
     operationalEvidence,
     canReview: reviewer,
+    acceptanceEnabledUnitKeys: REVIEWABLE_UNIT_KEYS,
     reviewableUnitKeys: reviewer ? REVIEWABLE_UNIT_KEYS : [],
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

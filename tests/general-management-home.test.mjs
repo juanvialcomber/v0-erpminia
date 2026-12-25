@@ -62,7 +62,11 @@ test('area links follow module grants and never send Gerencia to the Gantt',()=>
   assert.match(component,/\['\/api\/actions\/commitments',\.\.\.sessionKey\]/);
   assert.match(component,/Vista de administración: la agenda corresponde a tu cuenta/);
   assert.match(component,/!loading&&complete&&!agenda\.rows\.length/);
-  assert.ok(component.indexOf('<ManagementModuleSummary')<component.indexOf('aria-labelledby="gerencia-intervencion"'));
+  const today=component.indexOf('aria-labelledby="gerencia-intervencion"');
+  const modules=component.indexOf('<ManagementModuleSummary');
+  assert.ok(today>=0 && modules>today,'the personal agenda appears before module summaries');
+  assert.match(component,/complete&&!loading&&agenda\.rows\.length>0\?<dl aria-label="Resumen de la agenda"/);
+  assert.match(component,/row\.href==='\/dashboard\/acciones'\?'Ver en bandeja':'Abrir antecedente'/);
   assert.doesNotMatch(component,/scope=team|executive-escalations|method:['"]POST|gantt-performance/);
 });
 
