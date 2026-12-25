@@ -76,7 +76,7 @@ function harness({partial=false}={}){
    async maybeSingle(){return {data:{warehouse_id:'central'},error:null};},
    then(resolve){
     let data=table==='document_intake_items'?originals:table==='bodega_central_opening_priority_service_v1'?materials:
-     c.ids?receipts.filter(r=>c.ids.includes(r.id)):receipts.map(({rows,format_profile,...r})=>r);
+     c.ids?receipts.filter(r=>c.ids.includes(r.id)):receipts.map(({rows:_rows,format_profile:_profile,...r})=>r);
     return Promise.resolve({data,count:data.length+(partial&&c.ids?1:0),error:null}).then(resolve);
    }};
   return chain;
