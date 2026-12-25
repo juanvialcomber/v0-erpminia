@@ -40,3 +40,15 @@ correction or disagreement, never automatically certified. This feature does
 not write receipts, modify manifests, or backfill any missing evidence.
 The ingestion/reviewer step must be implemented and authorized separately.
 Do not put customer message IDs, credentials, or real raw source rows in Git.
+
+## Actionable outstanding evidence
+
+The comparison provides a structured checklist of missing evidence for each
+possible correction: authenticated sender, exact attachment hashes, same
+thread and chronological pair, archived correction message digest, unique
+reviewed row-bound receipt, original manifest and complete source query.
+If more than two candidate versions compete, the exact pair needs resolution.
+This is a diagnostic projection, not a receipt producer. Neither the page nor
+the API may set source verification flags or transfer candidate identity.
+Reviewers prepare and validate private evidence separately; only a separately
+authorized persistence step can record it.

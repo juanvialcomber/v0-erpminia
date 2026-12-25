@@ -24,7 +24,8 @@ type Vehicle = {
 };
 type ReviewItem={key:string;kind:'identity'|'source'|'meter'|'plan'|'history';linked:boolean;name:string;mine:string;code:string|null;date:string|null;rowCount:number;reason:string;required:string;sources:{date:string;sheet:string|null;row:number;manifestId:string|null;fileSha256:string}[];whatsappMessageId:string|null;allReportsOverdue:boolean};
 type ReviewQueue={state:'complete'|'partial'|'scope_limited';unlinkedRowCount:number|null;items:ReviewItem[]};
-type CorrectionLineage={state:'complete'|'partial'|'scope_limited';cases:{key:string;name:string;mine:string;date:string;state:'documented_correction'|'candidate_correction'|'identity_conflict'|'reading_conflict'|'report_conflict';identityReviewRequired:boolean;versions:{manifestId:string;fileSha256:string;sourceSheet:string;sourceRow:number;sentAt:string|null;status:string|null;unit:'h'|'km'|null;meter:number|null;target:number|null;linked:boolean}[]}[]};
+type CorrectionEvidence='sender'|'attachment'|'thread_order'|'message_evidence'|'review_receipt'|'exact_pair'|'original_manifest'|'source_completeness';
+type CorrectionLineage={state:'complete'|'partial'|'scope_limited';cases:{key:string;name:string;mine:string;date:string;state:'documented_correction'|'candidate_correction'|'identity_conflict'|'reading_conflict'|'report_conflict';identityReviewRequired:boolean;missingEvidence?:CorrectionEvidence[];versions:{manifestId:string;fileSha256:string;sourceSheet:string;sourceRow:number;sentAt:string|null;status:string|null;unit:'h'|'km'|null;meter:number|null;target:number|null;linked:boolean}[]}[]};
 type Fleet = {
   vehicles: Vehicle[];
   reportedEquipment: Vehicle[];
@@ -98,6 +99,16 @@ const correctionLabels:Record<CorrectionLineage['cases'][number]['state'],string
   reading_conflict:'Lecturas contradictorias · no asumir una corrección',
   report_conflict:'Diferencias de reporte · requieren revisión',
 };
+const correctionEvidenceLabels:Record<CorrectionEvidence,string>={
+  sender:'Verificar remitente autenticado en ambos correos.',
+  attachment:'Comprobar SHA-256 de ambos adjuntos originales.',
+  thread_order:'Confirmar mismo hilo de Gmail y orden temporal de los dos mensajes.',
+  message_evidence:'Conservar evidencia íntegra del mensaje que declara la corrección.',
+  review_receipt:'Registrar revisión explícita vinculada a ambos documentos y a la fila exacta.',
+  exact_pair:'Resolver cuál es el par correcto entre todas las versiones.',
+  original_manifest:'Recuperar los manifiestos originales completos.',
+  source_completeness:'Completar la consulta de fuentes antes de certificar.',
+};
 function WorkshopCorrectionReview({lineage,query}:{lineage?:CorrectionLineage;query:string}){
   if(!lineage||lineage.state==='scope_limited')return null;
   const q=query.trim().toLowerCase();
@@ -110,6 +121,7 @@ function WorkshopCorrectionReview({lineage,query}:{lineage?:CorrectionLineage;qu
       {visible.map(item=><article key={item.key} className="rounded-md border bg-muted/30 p-3 space-y-2">
         <h3 className="font-semibold break-words">{item.name} · {item.mine} · {day.format(new Date(item.date))}</h3>
         <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{correctionLabels[item.state]}</p>
+        {item.state==='candidate_correction'&&item.missingEvidence?.length?<div className="text-xs space-y-1"><p className="font-medium">Evidencia pendiente</p><ul className="list-disc pl-4 space-y-1">{item.missingEvidence.map(reason=><li key={reason}>{correctionEvidenceLabels[reason]}</li>)}</ul></div>:null}
         {item.identityReviewRequired?<p className="text-xs">Identidad pendiente. No copiar el vínculo de otra versión.</p>:null}
         <div className="grid gap-2 sm:grid-cols-2">
           {item.versions.map((v,i)=><div key={v.manifestId+'-'+v.sourceRow+'-'+v.fileSha256} className="min-w-0 rounded border bg-card p-3 space-y-1 text-xs">
