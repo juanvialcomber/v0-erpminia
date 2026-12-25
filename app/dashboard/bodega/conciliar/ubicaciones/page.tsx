@@ -26,8 +26,8 @@ async function fetcher(url:string) {
 export default function WarehouseLocationsPage(){
  return <WarehouseAccessBoundary><main className="max-w-6xl space-y-5 pb-8">
   <header className="space-y-1"><Link href="/dashboard/bodega/conciliar" className="text-sm text-primary underline">Volver a conciliar diferencias</Link><h1 className="text-2xl font-semibold">Bodegas y saldos por ubicación</h1><p className="text-sm text-muted-foreground">Central (002) es una bodega, no el total de Laudus. Los negativos son evidencia de una diferencia: quedan bloqueados como referencia de disponibilidad y no se corrigen automáticamente.</p></header>
-  <StockOpeningReview/>
   <WarehouseExceptions/>
+  <details className="rounded-lg border bg-card"><summary className="cursor-pointer p-4 font-medium">Ver estado de apertura y registros sin ubicación</summary><div className="border-t p-3"><StockOpeningReview/></div></details>
   <LocationWorklist/>
  </main></WarehouseAccessBoundary>;
 }
@@ -50,28 +50,32 @@ function StockOpeningReview(){
 }
 
 function WarehouseExceptions(){
- const [warehouse,setWarehouse]=useState('002');
+ const [warehouse,setWarehouse]=useState('all');
  const {data,error,isLoading}=useSWR<WarehouseReview>('/api/bodega/location-evidence?mode=warehouses',fetcher,{revalidateOnFocus:false,shouldRetryOnError:false});
  const visible=(data?.negatives||[]).filter(r=>warehouse==='all'||r.warehouseCode===warehouse);
  if(error)return <StatePanel tone="error" title="Registro de bodegas no verificado" description="No se puede distinguir la ubicación sin evidencia completa."/>;
  if(isLoading||!data)return <StatePanel tone="loading" title="Revisando bodegas y posiciones negativas"/>;
  const eligible=data.negatives.filter(r=>r.eligibility==='eligible'&&r.identity==='matched');
  return <section className="space-y-3 rounded-lg border bg-card p-4">
-  <h2 className="text-lg font-semibold">Maestro de bodegas</h2>
-  <p className="text-sm text-muted-foreground">Corte Laudus: {data.source?.latest_laudus_stock_date||'Sin fecha'} · {data.registry.filter(w=>w.state==='mapped').length} coincidencias por código. Las bodegas sin correspondencia no se activan por inferencia.</p>
-  <div className="divide-y rounded-md border">{data.registry.map(w=><div key={w.code} className="grid gap-1 p-3 sm:grid-cols-[90px_1fr_1fr_auto]"><span className="font-mono text-sm">{w.code}</span><span className="text-sm">{w.laudusName||'Sin bodega Laudus'}</span><span className="text-sm">{w.motilName||'Sin bodega MOTIL'}</span><span className="text-xs text-muted-foreground">{registryLabel[w.state]||'Revisar'}</span></div>)}</div>
-  <h2 className="text-lg font-semibold">Posiciones negativas reportadas</h2>
-  <p className="text-sm text-muted-foreground">{data.negatives.length} posiciones negativas de origen · {eligible.length} elegibles y enlazadas. Se muestran también las excluidas como diagnóstico, no inventario operativo.</p>
+  <div className="space-y-1"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Excepciones prioritarias</p><h2 className="text-xl font-semibold">Saldos negativos por bodega</h2><p className="text-sm text-muted-foreground">Revisa el movimiento y el conteo de cada posición. Corte Laudus: {data.source?.latest_laudus_stock_date||'Sin fecha'}.</p></div>
+  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+   <div className="rounded-md border p-3"><p className="text-2xl font-semibold tabular-nums">{eligible.length}</p><p className="text-xs font-medium">Posiciones elegibles</p></div>
+   <div className="rounded-md border p-3"><p className="text-2xl font-semibold tabular-nums">{data.negatives.length-eligible.length}</p><p className="text-xs font-medium">Diagnóstico excluido</p></div>
+   <div className="rounded-md border p-3"><p className="text-2xl font-semibold tabular-nums">{new Set(eligible.map(r=>r.warehouseCode)).size}</p><p className="text-xs font-medium">Bodegas afectadas</p></div>
+  </div>
+  <div className="flex flex-wrap gap-2" aria-label="Bodegas con excepciones"><button type="button" className="min-h-10 rounded border px-3 text-sm aria-pressed:bg-muted" aria-pressed={warehouse==='all'} onClick={()=>setWarehouse('all')}>Todas ({data.negatives.length})</button>{Array.from(new Set(data.negatives.map(r=>r.warehouseCode))).map(code=><button key={code} type="button" className="min-h-10 rounded border px-3 text-sm aria-pressed:bg-muted" aria-pressed={warehouse===code} onClick={()=>setWarehouse(code)}>{code} · {data.negatives.filter(r=>r.warehouseCode===code).length}</button>)}</div>
   <label className="flex flex-wrap items-center gap-3 text-sm"><span>Bodega</span><select value={warehouse} onChange={e=>setWarehouse(e.target.value)} className="rounded border bg-background px-3 py-2"><option value="all">Todas · sin compensar negativos</option>{data.registry.map(w=><option key={w.code} value={w.code}>{w.code} · {w.laudusName||w.motilName||'Sin nombre'}</option>)}</select></label>
+  <p aria-live="polite" className="text-xs text-muted-foreground">{visible.length} posiciones en el filtro · no se compensan entre bodegas.</p>
   <div className="divide-y rounded-md border">
     {visible.map((r,i)=><article key={`${r.productExternalId}:${r.warehouseCode}:${r.lot??''}:${i}`} className="space-y-2 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="font-medium">{r.sku||'Sin código'} · {r.name||'Sin descripción'}</p><p className="text-xs text-muted-foreground">Bodega {r.warehouseCode} · {r.warehouseName||'Sin nombre'} · corte {r.sourceCutoff?.slice(0,10)||'Sin fecha'}</p></div><span className="rounded border border-destructive/40 px-2 py-1 text-sm font-semibold text-destructive">Bloqueado · {fmt(r.reportedStock)} {r.unit||''}</span></div>
-      <p className="text-xs text-muted-foreground">Posiciones Laudus por bodega: {r.warehouseBalances.map(w=>`${w.code}: ${fmt(w.stock)}`).join(' · ')||'No verificadas'} · total reportado {fmt(r.consolidatedStock)}. No es disponibilidad física.</p>
-      <p className="text-xs text-muted-foreground">{r.latestMovement?`Último movimiento recuperado del producto: ${r.latestMovement.description||'Sin descripción'} · ${r.latestMovement.date?.slice(0,10)||'Sin fecha'} · cantidad ${fmt(r.latestMovement.quantity)}. No prueba el origen del saldo por bodega.`:'Sin Kardex recuperado; faltan movimientos de respaldo.'}</p>
+      <details className="rounded-md border p-2"><summary className="cursor-pointer text-sm font-medium">Ver referencias y último movimiento</summary><p className="mt-2 text-xs text-muted-foreground">Posiciones Laudus por bodega: {r.warehouseBalances.map(w=>`${w.code}: ${fmt(w.stock)}`).join(' · ')||'No verificadas'} · total reportado {fmt(r.consolidatedStock)}. No es disponibilidad física.</p>
+      <p className="text-xs text-muted-foreground">{r.latestMovement?`Último movimiento recuperado del producto: ${r.latestMovement.description||'Sin descripción'} · ${r.latestMovement.date?.slice(0,10)||'Sin fecha'} · cantidad ${fmt(r.latestMovement.quantity)}. No prueba el origen del saldo por bodega.`:'Sin Kardex recuperado; faltan movimientos de respaldo.'}</p></details>
       {r.eligibility!=='eligible'||r.identity!=='matched'?<p className="text-xs">Fuera del universo operativo elegible o identidad pendiente.</p>:r.productId?<><KardexDetailPanel key={r.productExternalId+':'+r.warehouseCode} product={r.productExternalId} warehouse={r.warehouseCode}/><Link href={'/dashboard/bodega/productos-360?productId='+encodeURIComponent(r.productId)} className="text-sm text-primary underline" prefetch={false}>Ver material y evidencia</Link></>:null}
     </article>)}
     {!visible.length?<p className="p-4 text-sm text-muted-foreground">No hay posiciones negativas reportadas para este código en la consulta. No confirma el inventario físico.</p>:null}
   </div>
+  <details className="rounded-md border"><summary className="cursor-pointer p-3 text-sm font-medium">Maestro de bodegas · {data.registry.filter(w=>w.state==='mapped').length} coincidencias por código</summary><p className="px-3 pb-2 text-xs text-muted-foreground">Las bodegas sin correspondencia no se activan por inferencia.</p><div className="divide-y border-t">{data.registry.map(w=><div key={w.code} className="grid gap-1 p-3 sm:grid-cols-[90px_1fr_1fr_auto]"><span className="font-mono text-sm">{w.code}</span><span className="text-sm">{w.laudusName||'Sin bodega Laudus'}</span><span className="text-sm">{w.motilName||'Sin bodega MOTIL'}</span><span className="text-xs text-muted-foreground">{registryLabel[w.state]||'Revisar'}</span></div>)}</div></details>
  </section>;
 }
 
