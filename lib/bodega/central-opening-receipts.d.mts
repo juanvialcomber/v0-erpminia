@@ -1,0 +1,1 @@
+export function countReceiptState(source:{source_cutoff:string},receipt:{same_timestamp:number|string;counted_at:string|null;counted_quantity:number|string|null;decision:string|null}|null|undefined):string;
