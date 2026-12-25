@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     if: github.repository == 'juanvialcomber/v0-erpminia' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 18
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
@@ -40,3 +40,12 @@ jobs:
         run: pnpm build
       - name: Audit runtime dependencies without dispatching repairs
         run: pnpm audit --prod --audit-level high
+      - name: Install browser QA dependency
+        run: npm ci --prefix qa/playwright --no-audit --no-fund --ignore-scripts
+      - name: Install Chromium for public browser QA
+        run: ./qa/playwright/node_modules/.bin/playwright install --with-deps chromium
+      - name: Public desktop and mobile browser QA
+        env:
+          MOTIL_QA_URL: https://www.motil.app
+          MOTIL_QA_HSE_OT: '1'
+        run: node qa/playwright/smoke.cjs
