@@ -1,0 +1,4 @@
+export type CentralEvidenceMaterial={canonical_product_id:string;sku:string;description:string|null;family:string;sourceDocumentCount:number;sources:Array<{name:string;versions:string[];receiptIds:string[]}>};
+export type CentralHistoricalEvidence={total:number;linked:number;unlinked:number;families:Array<{family:string;total:number;linked:number;unlinked:number}>;coverage:{originals:number;readable:number;withCandidateRows:number;failedReceipts:number;pendingReceipts:number};canInspect:boolean;materials:CentralEvidenceMaterial[];readOnly:true;stockChanged:false;approvedMovementCount:0};
+export function summarizeCentralHistoricalEvidence(priority:unknown[],originals:unknown[],receipts:unknown[],options?:{canInspect?:boolean}):CentralHistoricalEvidence;
+export function readCentralHistoricalEvidence(db:unknown,org:string,options?:{canInspect?:boolean}):Promise<CentralHistoricalEvidence>;
