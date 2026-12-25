@@ -250,3 +250,51 @@ test('only authorized organization-wide scope adds equipment staging and explici
  assert.deepEqual(calls.filter(c=>c.in.some(([,ids])=>ids.includes('gen1'))).map(c=>c.table).sort(),['motil_email_equipment_meter_stage','planning_asset_meter_readings']);
  assert.ok(calls.every(c=>c.eq.some(([key,value])=>key==='organization_id'&&value==='org')));
 });
+
+const unlinkedExample={...reported,id:'stage-a',candidate_asset_id:null,asset_name_raw:'Vehículo sintético XA',mine_name:'Faena Norte',review_reason:'IDENTITY_BLOCKED: patente declarada y CC discrepantes o ambiguos',report_date:'2026-12-24'};
+test('unlinked identity review groups exact reported labels and mines without creating assets',()=>{
+ const rows=[unlinkedExample,{...unlinkedExample,id:'stage-b',source_row:8,report_date:'2026-12-23',asset_name_raw:'Vehículo  sintético XA'},{...unlinkedExample,id:'stage-c',source_row:9,mine_name:'Faena Sur'},{...unlinkedExample,id:'stage-d',source_row:10,asset_name_raw:'Bomba sintética x 4',review_reason:'IDENTITY_BLOCKED: sin identidad inequívoca en maestro vigente'}];
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[],unlinkedEmail:rows},now);
+ assert.equal(d.reviewQueue.state,'complete');assert.equal(d.reviewQueue.unlinkedRowCount,4);assert.equal(d.reviewQueue.items.length,3);assert.equal(d.vehicles.length,5);assert.equal(d.reportedEquipment.length,0);
+ const conflict=d.reviewQueue.items.find(x=>x.mine==='Faena Norte'&&x.reason==='plate_cc_conflict');
+ assert.equal(conflict.rowCount,2);assert.equal(conflict.linked,false);assert.equal(conflict.sources.length,2);assert.equal(conflict.sources[0].row,7);assert.match(conflict.required,/patente y centro de costo/);
+ assert.ok(d.reviewQueue.items.some(x=>x.reason==='grouped_equipment'));assert.ok(!JSON.stringify(d.reviewQueue).includes('IDENTITY_BLOCKED'));
+});
+test('linked annual plan and same-day source conflict carry next evidence requirements',()=>{
+ const annual={...reported,candidate_asset_id:'v2',meter_unit:'Anual',meter_value:null,maintenance_interval:null,last_maintenance_meter:null,next_maintenance_meter:null,mine_name:'Faena Norte',review_reason:'PLAN_REVIEW'};
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[{...reported,mine_name:'Faena Sur'},{...reported,source_row:9,meter_value:93000,mine_name:'Faena Sur'},annual],unlinkedEmail:[]},now);
+ const conflict=d.reviewQueue.items.find(x=>x.reason==='same_day_conflict');
+ assert.equal(conflict.kind,'source');assert.equal(conflict.linked,true);assert.equal(conflict.sources.length,2);
+ const plan=d.reviewQueue.items.find(x=>x.reason==='annual_without_date');assert.equal(plan.kind,'plan');assert.match(plan.required,/fecha de última mantención anual/);
+ assert.deepEqual(d.summary,dashboard().summary);
+});
+test('unavailable queue source is partial, and site-scoped calls reveal no exception data',()=>{
+ const partial=buildFleetDashboard(assets,{...sources,reportedEmail:[reported],unlinkedEmail:null},now);
+ assert.equal(partial.reviewQueue.state,'partial');assert.equal(partial.reviewQueue.unlinkedRowCount,null);
+ const limited=buildFleetDashboard(assets,{...sources,reportedEmail:[reported]},now);
+ assert.equal(limited.reviewQueue.state,'scope_limited');assert.deepEqual(limited.reviewQueue.items,[]);
+});
+test('unlinked review read is tenant-scoped, candidate null, pending evidence and date bounded',async()=>{
+ const calls=[];const tables={canonical_assets_current:assets,asset_operational_state_v1:[],preventive_maintenance_hour_status_v1:[],preventive_maintenance_schedules:[],maintenance_work_orders:[],module_documents:[],asset_runtime_summary_v1:[],planning_asset_meter_readings:[],motil_email_equipment_meter_stage:[unlinkedExample]};
+ const db={from(table){const c={table,eq:[],in:[],is:[],gte:[],lte:[]};calls.push(c);return {select(cols,options){c.count=options.count;return this;},eq(...v){c.eq.push(v);return this;},in(...v){c.in.push(v);return this;},is(...v){c.is.push(v);return this;},gte(...v){c.gte.push(v);return this;},lte(...v){c.lte.push(v);return this;},not(){return this;},order(){return this;},limit(n){c.limit=n;return this;},then(resolve){const data=tables[table].filter(r=>!c.in.length||c.in[0][1].includes(r[c.in[0][0]]));return Promise.resolve(resolve({data,count:data.length,error:null}));}};}};
+ const limited=await loadFleetDashboard(db,'org',now,null,false);assert.equal(limited.reviewQueue.state,'scope_limited');assert.ok(!calls.some(c=>c.is.length));
+ calls.length=0;const wide=await loadFleetDashboard(db,'org',now,null,true);assert.equal(wide.reviewQueue.unlinkedRowCount,1);
+ const read=calls.find(c=>c.is.length);assert.deepEqual(read.is,[['candidate_asset_id',null]]);assert.deepEqual(read.gte,[['report_date','2026-11-24']]);assert.deepEqual(read.lte,[['report_date','2026-12-24']]);assert.equal(read.count,'exact');assert.equal(read.limit,1000);assert.ok(read.eq.some(([k,v])=>k==='organization_id'&&v==='org'));assert.ok(read.eq.some(([k,v])=>k==='official_meter_written'&&v===false));
+ const page=readFileSync(new URL('../app/dashboard/mantenimiento/vehiculos/page.tsx',import.meta.url),'utf8');assert.match(page,/Bandeja de revisión de respaldos/);assert.match(page,/Falta: \{item.required\}/);assert.match(page,/queue.state==='scope_limited'/);
+});
+
+test('same-day conflicting readings retain common overdue conclusion only if every valid row shares unit and target',()=>{
+ const a={...reported,meter_value:100008};
+ const b={...a,source_row:8,meter_value:100017};
+ const d=buildFleetDashboard(assets,{...sources,reportedEmail:[a,b],unlinkedEmail:[]},now);
+ const v=d.vehicles[0];assert.equal(v.reportedEmail.state,'conflict');assert.equal(v.reportedEmail.value,null);assert.equal(v.reportedEmail.remaining,null);assert.equal(v.reportedEmail.allReportsOverdue,true);assert.equal(v.maintenanceEstimate.date,null);
+ assert.equal(d.reviewQueue.items.find(i=>i.reason==='same_day_conflict').allReportsOverdue,true);
+ const invalid=buildFleetDashboard(assets,{...sources,reportedEmail:[a,b,{...a,source_file_sha256:'invalid',source_row:10}]},now).vehicles[0];assert.equal(invalid.reportedEmail.allReportsOverdue,false);
+ assert.deepEqual(d.summary,dashboard().summary);
+ for(const row of [{...b,meter_value:99000},{...b,meter_unit:'h'},{...b,maintenance_interval:11000,next_maintenance_meter:101000},{...b,review_reason:'METER_BLOCKED'},{...b,review_reason:'DATE_REVIEW'}]){
+  const mixed=buildFleetDashboard(assets,{...sources,reportedEmail:[a,row],unlinkedEmail:[]},now).vehicles[0];
+  assert.equal(mixed.reportedEmail.allReportsOverdue,false);
+ }
+ const page=readFileSync(new URL('../app/dashboard/mantenimiento/vehiculos/page.tsx',import.meta.url),'utf8');
+ assert.match(page,/Todos los reportes válidos indican vencimiento · no oficial/);assert.match(page,/function reportedDue\(vehicle:Vehicle\)\{return vehicle.reportedEmail.allReportsOverdue===true/);
+});

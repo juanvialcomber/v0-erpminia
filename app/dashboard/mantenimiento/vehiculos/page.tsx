@@ -20,11 +20,14 @@ type Vehicle = {
   meter: {state: string; value: number | null; unit: 'h' | 'km' | null; at: string | null};
   maintenanceEstimate:{state:string;reason:string|null;date:string|null;daysUntil:number|null;ratePerDay:number|null;sampleDays:number|null;spanDays:number|null};
   whatsapp:{state:string; status?:string|null; value?:number|null; unit?:'h'|'km'|null; firstReportedAt?:string;lastReportedAt?:string;messageId?:string;firstMessageId?:string;repeated?:boolean;differences?:string[]};
-  reportedEmail: {state:string; reportDate:string|null; unit:'h'|'km'|null; value:number|null; interval:number|null; lastMaintenance:number|null; nextMaintenance:number|null; reportedStatus:string|null; reportedWork:string|null; reportedIssue:string|null; sourceRow:number|null; sourceSheet:string|null; cacheVariance:boolean; remaining:number|null};
+  reportedEmail: {state:string; reportDate:string|null; unit:'h'|'km'|null; value:number|null; interval:number|null; lastMaintenance:number|null; nextMaintenance:number|null; reportedStatus:string|null; reportedWork:string|null; reportedIssue:string|null; sourceRow:number|null; sourceSheet:string|null; cacheVariance:boolean; remaining:number|null; allReportsOverdue:boolean};
 };
+type ReviewItem={key:string;kind:'identity'|'source'|'meter'|'plan'|'history';linked:boolean;name:string;mine:string;code:string|null;date:string|null;rowCount:number;reason:string;required:string;sources:{date:string;sheet:string|null;row:number;manifestId:string|null;fileSha256:string}[];whatsappMessageId:string|null;allReportsOverdue:boolean};
+type ReviewQueue={state:'complete'|'partial'|'scope_limited';unlinkedRowCount:number|null;items:ReviewItem[]};
 type Fleet = {
   vehicles: Vehicle[];
   reportedEquipment: Vehicle[];
+  reviewQueue: ReviewQueue;
   summary: {total: number; availabilityObserved: number | null; preventiveAlerts: number | null; documentAlerts: number | null; vehiclesWithOrders: number | null; meterRecorded: number | null};
   sourceStates: Record<string, string>;
 };
@@ -33,7 +36,7 @@ type Filter = 'all' | 'attention' | 'unknown' | 'reported';
 const fetcher = async (url: string): Promise<Fleet> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !Array.isArray(payload?.vehicles) || !Array.isArray(payload?.reportedEquipment) || !payload.summary || !payload.sourceStates)
+  if (!response.ok || !Array.isArray(payload?.vehicles) || !Array.isArray(payload?.reportedEquipment) || !payload.summary || !payload.sourceStates || !payload.reviewQueue || !Array.isArray(payload.reviewQueue.items))
     throw new Error(payload?.error || 'No fue posible verificar la flota');
   return payload;
 };
@@ -44,7 +47,7 @@ const day = new Intl.DateTimeFormat('es-CL', { timeZone: 'UTC', dateStyle: 'shor
 const estimateReason:Record<string,string>={source_unavailable:'Fuente de historial no disponible',same_day_conflict:'Fechas con lecturas contradictorias',no_report:'Sin reporte elegible',cross_source_conflict:'Fuentes contradictorias; verificar antes de estimar',reported_overdue:'Objetivo ya alcanzado según lectura reportada; no se proyecta fecha futura',plan_unverified:'Objetivo e intervalo no verificables',stale_reading:'Última lectura supera 3 días',date_unverified:'Fecha de reporte no verificable',identity_unverified:'Identidad candidata no unívoca',meter_blocked:'Horómetro o lectura no aptos',meter_unit_or_value_conflict:'Unidades o valores incompatibles',insufficient_history:'Faltan 3 fechas distintas y al menos 5 días de historial',latest_evidence_mismatch:'Última lectura no coincide con el historial',regressive_meter:'Lectura regresiva',zero_or_unstable_rate:'Tasa cero o inestable',outside_horizon:'Proyección fuera del horizonte de 90 días'};
 const sourceNames: Record<string,string> = { availability:'disponibilidad', preventive:'preventivos por horas', calendar:'preventivos por fecha', orders:'OT', documents:'documentos', runtime:'resumen de horómetro', planningMeter:'lecturas con unidad', reportedEmail:'reportes de correo',whatsapp:'WhatsApp (alcance autorizado)' };
 
-function reportedDue(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null&&vehicle.reportedEmail.remaining<=0;}
+function reportedDue(vehicle:Vehicle){return vehicle.reportedEmail.allReportsOverdue===true||(vehicle.reportedEmail.remaining!==null&&vehicle.reportedEmail.remaining<=0);}
 function reportedPlan(vehicle:Vehicle){return vehicle.reportedEmail.remaining!==null;}
 function estimatedUpcoming(vehicle:Vehicle){return ['estimate_due','estimate_upcoming'].includes(vehicle.maintenanceEstimate.state);}
 function estimateReview(vehicle:Vehicle){return vehicle.maintenanceEstimate.state==='review';}
@@ -84,11 +87,35 @@ function ReportedEmailPanel({vehicle}:{vehicle:Pick<Vehicle,'reportedEmail'|'mai
       <p className="mt-2 text-xs text-muted-foreground">No modifica lecturas, planes, disponibilidad ni OT oficiales.</p>
     </section>:null}</>;
 }
+const reviewKinds=[['identity','Identificación pendiente'],['source','Fuentes contradictorias o fechas'],['meter','Lecturas por validar'],['plan','Planes sin respaldo o vencidos reportados'],['history','Historial para estimar']] as const;
+const reviewReasonLabels:Record<string,string>={...estimateReason,plate_cc_conflict:'Patente y CC discrepantes',different_equipment:'Equipo o lectura no comparable',grouped_equipment:'Reporte agrupa varios equipos',identity_unconfirmed:'Identidad no inequívoca',annual_without_date:'Mantención anual sin fecha aprobada'};
+function ReviewWorklist({queue,query}:{queue:ReviewQueue;query:string}){
+  if(queue.state==='scope_limited')return null;
+  const q=query.trim().toLowerCase();
+  const visible=queue.items.filter(item=>!q||[item.name,item.mine,item.code].filter(Boolean).join(' ').toLowerCase().includes(q));
+  return <section className="space-y-3 rounded-lg border bg-card p-4" aria-label="Bandeja de revisión de respaldos">
+    <h2 className="font-semibold text-lg">Respaldos por completar</h2>
+    <p className="text-sm text-muted-foreground">Ventana de reportes de 30 días · {queue.unlinkedRowCount===null?'N/D':number.format(queue.unlinkedRowCount)} filas sin identidad vinculada · {queue.items.length} casos de revisión visibles. No representan activos adicionales ni modifican cifras oficiales.</p>
+    {queue.state==='partial'?<p role="status" className="text-sm text-destructive">Fuentes incompletas: la bandeja no certifica que se hayan recuperado todas las excepciones.</p>:null}
+    {reviewKinds.map(([kind,label])=>{const rows=visible.filter(item=>item.kind===kind);return <details key={kind} className="rounded-md border p-3">
+      <summary className="cursor-pointer text-sm font-semibold">{label} · {rows.length}</summary>
+      <div className="mt-3 space-y-3">{rows.length?rows.map(item=><article key={item.key} className="rounded-md border bg-muted/30 p-3">
+        <h3 className="text-sm font-semibold break-words">{item.name}{item.code?' · '+item.code:''}</h3>
+        <p className="text-xs text-muted-foreground">{item.mine} · {item.date?day.format(new Date(item.date)):'Sin fecha verificable'} · {item.linked?'Identidad candidata':'Sin vínculo canónico'} · {item.rowCount} fila(s) fuente</p>
+        <p className="mt-2 text-sm font-medium">{reviewReasonLabels[item.reason]||'Revisión requerida'}</p>
+        {item.allReportsOverdue?<p className="text-sm font-semibold text-amber-700">Todos los reportes válidos indican vencimiento · no oficial. Lecturas/saldo en disputa.</p>:null}
+        <p className="text-sm">Falta: {item.required}</p>
+        {item.sources.length?<ul className="mt-2 space-y-1 text-xs text-muted-foreground">{item.sources.map((ref,i)=><li key={i} className="break-words">{day.format(new Date(ref.date))} · {ref.sheet} fila {ref.row} · SHA {ref.fileSha256.slice(0,12)} · manifiesto {ref.manifestId}</li>)}</ul>:<p className="mt-2 text-xs text-muted-foreground">Referencia de origen incompleta; localizar el respaldo original.</p>}
+        {item.whatsappMessageId?<p className="text-xs text-muted-foreground">WhatsApp asociado: mensaje {item.whatsappMessageId} (no oficial)</p>:null}
+      </article>):<p className="text-xs text-muted-foreground">{queue.state==='partial'?'Sin casos visibles en fuentes disponibles.':'Sin casos coincidentes.'}</p>}</div>
+    </details>;})}
+  </section>;
+}
 function ReportedEquipmentRow({vehicle}:{vehicle:Vehicle}){
   return <article className="rounded-lg border bg-card p-4">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="font-semibold break-words">{vehicle.code || 'Sin código'} · {vehicle.name || 'Equipo sin nombre'}</h3>
-      {reportedDue(vehicle)?<Badge variant="outline" className="border-amber-500/60">Vencimiento reportado · no oficial</Badge>:null}
+      {reportedDue(vehicle)?<Badge variant="outline" className="border-amber-500/60" >{vehicle.reportedEmail.allReportsOverdue?'Todos los reportes válidos indican vencimiento · no oficial':'Vencimiento reportado · no oficial'}</Badge>:null}
       {reportedDiscrepancy(vehicle)?<Badge variant="outline" className="border-amber-500/60">Discrepancia reportada</Badge>:null}
       {estimatedUpcoming(vehicle)?<Badge variant="outline" className="border-amber-500/60">Próxima estimada · hasta 7 días</Badge>:null}
     </div>
@@ -104,7 +131,7 @@ function VehicleRow({ vehicle }: { vehicle: Vehicle }) {
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="break-words font-semibold">{vehicle.code || 'Sin código'} · {vehicle.name || 'Vehículo sin nombre'}</h2>
-          {reportedDue(vehicle)?<Badge variant="outline" className="border-amber-500/60">Vencimiento reportado · no oficial</Badge>:null}
+          {reportedDue(vehicle)?<Badge variant="outline" className="border-amber-500/60" >{vehicle.reportedEmail.allReportsOverdue?'Todos los reportes válidos indican vencimiento · no oficial':'Vencimiento reportado · no oficial'}</Badge>:null}
           {reportedDiscrepancy(vehicle)?<Badge variant="outline" className="border-amber-500/60">Discrepancia reportada</Badge>:null}
           {estimatedUpcoming(vehicle)?<Badge variant="outline" className="border-amber-500/60">{vehicle.maintenanceEstimate.state==='estimate_due'?'Fecha estimada alcanzada':'Próxima estimada · 7 días'}</Badge>:null}
           {attention(vehicle)?<Badge variant="outline" className="text-destructive">Requiere atención</Badge>:null}
@@ -207,6 +234,7 @@ export default function VehiclesPage() {
           <Input aria-label="Buscar código, patente o modelo" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar código, patente, modelo…" className="pl-9"/>
         </div>
       </div>
+      <ReviewWorklist queue={data.reviewQueue} query={query}/>
       <p className="text-sm text-muted-foreground">{filtered.length} de {data.summary.total} vehículos</p>
       {filtered.length===0?<StatePanel tone="neutral" title={data.summary.total?'Sin coincidencias':'No hay vehículos identificados'} description={data.summary.total?'Prueba otro filtro o búsqueda.':'El maestro canónico no contiene vehículos activos identificados.'}/>:null}
       <div className="space-y-3">{filtered.map(vehicle=><VehicleRow key={vehicle.id} vehicle={vehicle}/>)}</div>
