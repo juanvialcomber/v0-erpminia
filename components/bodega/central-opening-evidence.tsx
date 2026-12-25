@@ -8,7 +8,7 @@ import {StatePanel} from '@/components/ui/state-panel';
 import type {CentralHistoricalEvidence} from '@/lib/bodega/central-opening-evidence.mjs';
 
 const familyLabels:Record<string,string>={epp:'EPP',repuesto:'Repuestos',sondaje:'Sondaje',filtro:'Filtros'};
-const versionLabels:Record<string,string>={'transfer-review-v1':'Lectura v1','transfer-review-v2':'Muestra v2','transfer-review-v1-recovery-chunked':'Recuperación'};
+const versionLabels:Record<string,string>={'transfer-review-v1':'Lectura v1','transfer-review-v2':'Muestra v2','transfer-review-v1-recovery-chunked':'Recuperación','transfer-review-v2-selective-v1':'Lectura selectiva'};
 const endpoint='/api/bodega/central-opening-evidence';
 async function fetcher(url:string):Promise<CentralHistoricalEvidence>{
  const response=await fetch(url,{credentials:'include',cache:'no-store'});
@@ -38,6 +38,7 @@ export function CentralOpeningEvidence(){
     </div>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{data.families.map(f=><p key={f.family} className="text-xs"><strong>{f.linked}/{f.total}</strong> {familyLabels[f.family]||f.family}</p>)}</div>
     <p className="text-xs text-muted-foreground">{data.coverage.readable}/{data.coverage.originals} originales distintos con recibo legible · {data.coverage.withCandidateRows} con candidatos · {data.coverage.failedReceipts} lecturas fallidas conservadas por versión · {data.coverage.pendingReceipts} lecturas pendientes.</p>
+    {data.coverage.selective?<p className="text-xs text-muted-foreground">Lectura selectiva: {data.coverage.selective.reviewRequired}/{data.coverage.selective.admitted} recibos · {data.coverage.selective.pending} pendientes · {data.coverage.selective.failed} fallidos · {data.coverage.selective.groups} grupos / {data.coverage.selective.observations} observaciones. Sin duplicar originales.</p>:null}
     <p className="rounded border border-amber-500/30 p-2 text-xs">Un vínculo no acredita un traslado: fecha, folio, origen, destino y unidad requieren verificación contra el original. Hay lecturas acotadas; “sin vínculo” no significa ausencia de respaldo o stock. No se suman cantidades ni se aprueban movimientos.</p>
     <div className="flex flex-wrap gap-2"><Button asChild size="sm" variant="outline"><Link href="/dashboard/bodega/traslados-historicos" prefetch={false}>Abrir bandeja de respaldos</Link></Button><Button size="sm" variant="ghost" disabled={isValidating} onClick={()=>void mutate()}>Actualizar cruce</Button></div>
     {data.canInspect?<div className="space-y-3 border-t pt-3">

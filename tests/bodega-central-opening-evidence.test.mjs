@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
 import {summarizeCentralHistoricalEvidence,readCentralHistoricalEvidence} from '../lib/bodega/central-opening-evidence.mjs';
 import {createRecoveryReceipt,RECOVERY_VERSION} from '../lib/bodega/historical-transfer-recovery.mjs';
+import {encodeSelectiveGroups,SELECTIVE_VERSION} from '../lib/bodega/historical-transfer-selective.mjs';
 const V1='transfer-review-v1',V2='transfer-review-v2';
 const materials=[
  {canonical_product_id:'a',sku:'A',description:'Synthetic A',family:'epp'},
@@ -112,4 +113,25 @@ test('real API entry enforces organization and admin-only details before bounded
  let response=await build(true,true,false)({});assert.equal(response.status,200);assert.equal(response.headers['Cache-Control'],'private, no-store');assert.equal(response.body.materials.length,0);
  response=await build(true,true,true)({});assert.equal(response.body.materials.length,4);assert.equal(response.body.materials[0].sourceDocumentCount,1);
  assert.doesNotMatch(source,/\.(insert|update|upsert|delete)\(/);
+});
+
+test('selective compressed receipt links one distinct original, preserves existing aggregates and rejects V2 predecessor',()=>{
+ const zero=v1('v1-fourth',originals[3],[]);
+ const row={...candidate('d'),role:'check',kind:'verification_list',state:'review_required'};
+ const groups=[group('d',[row,row])];
+ const {chunks,manifest}=encodeSelectiveGroups(groups);
+ const selected={id:'selective-fourth',intake_item_id:zero.intake_item_id,source_sha256:zero.source_sha256,parser_version:SELECTIVE_VERSION,status:'review_required',candidate_count:1,rows:chunks,error_code:null,
+  format_profile:{selectiveComparison:{version:SELECTIVE_VERSION,baselineReceiptId:zero.id,baselineCandidateCount:0,signatureSha256:'f'.repeat(64),reviewGroupCount:1,observationCount:2,movementCount:0,stockChanged:false,manifest}}};
+ const basis=receipts.filter(r=>r.id!==pending.id).concat(zero,selected);
+ const out=summarizeCentralHistoricalEvidence(materials,originals,basis,{canInspect:true});
+ assert.equal(out.linked,3);assert.equal(out.coverage.originals,4);assert.equal(out.coverage.readable,3);
+ assert.deepEqual(out.coverage.selective,{admitted:1,reviewRequired:1,failed:0,pending:0,groups:1,observations:2});
+ assert.equal(out.materials[3].sourceDocumentCount,1);
+ assert.deepEqual(out.materials[3].sources[0].versions,[SELECTIVE_VERSION]);
+ assert.doesNotMatch(JSON.stringify(out),/"quantity"|gzip\+base64|source_sha256|rawQuantity/);
+ const nonAdmin=summarizeCentralHistoricalEvidence(materials,originals,basis);
+ assert.deepEqual(nonAdmin.materials,[]);assert.doesNotMatch(JSON.stringify(nonAdmin),/synthetic-|receiptIds|canonical_product_id/);
+ assert.throws(()=>summarizeCentralHistoricalEvidence(materials,originals,basis.concat(v2('v2-fourth',zero,[group('d',[candidate('d')])]))));
+ const bad=structuredClone(selected);bad.format_profile.selectiveComparison.manifest.sha256='0'.repeat(64);
+ assert.throws(()=>summarizeCentralHistoricalEvidence(materials,originals,basis.filter(r=>r.id!==selected.id).concat(bad)));
 });
