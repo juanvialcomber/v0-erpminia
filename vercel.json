@@ -64,6 +64,10 @@
     {
       "path": "/api/cron/weather-capture",
       "schedule": "18 * * * *"
+    },
+    {
+      "path": "/api/cron/bodega-transfer-document-review",
+      "schedule": "*/5 * 25 12 *"
     }
   ]
 }
