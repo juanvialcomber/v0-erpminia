@@ -68,7 +68,9 @@ type WarehouseStockItem = {
   part_name: string | null;
   quantity_on_hand: number;
   quantity_reserved: number;
-  quantity_available: number;
+  quantity_available: number|null;
+  stock_blocked?: boolean;
+  stock_reference_scope?: string;
   reorder_level: number;
   reorder_quantity: number;
   unit_cost: number;
@@ -234,17 +236,19 @@ async function buildCanonicalStock(
           part_name: canonical?.name || row.description || row.sku || null,
           quantity_on_hand: quantityOnHand,
           quantity_reserved: 0,
-          quantity_available: quantityOnHand,
+          quantity_available: quantityOnHand<0?null:quantityOnHand,
+          stock_blocked: quantityOnHand<0,
+          stock_reference_scope: 'consolidated',
           reorder_level: reorderLevel,
           reorder_quantity: Number(canonical?.max_stock || 0),
           unit_cost: unitCost,
           total_value: quantityOnHand * unitCost,
-          bin_location: canonical?.warehouse_code || (sourceOnly ? 'Laudus · sin ficha MOTIL' : 'N/A'),
+          bin_location: 'Laudus · consolidado de bodegas',
           is_low_stock: isStockBelowMinimum(quantityOnHand, reorderLevel),
           is_critical: isStockBelowMinimum(quantityOnHand, reorderLevel) && quantityOnHand <= 0,
           ...referenceFor(row.sku, benchmarks),
           source_only: sourceOnly,
-          read_only: sourceOnly,
+          read_only: true,
           source: 'laudus',
           operational_resolution: row.operational_resolution,
           source_synced_at: row.laudus_synced_at,
@@ -284,7 +288,8 @@ async function buildCanonicalStock(
       part_name: row.name || row.description || row.sku,
       quantity_on_hand: quantityOnHand,
       quantity_reserved: 0,
-      quantity_available: quantityOnHand,
+      quantity_available: quantityOnHand<0?null:quantityOnHand,
+      stock_blocked: quantityOnHand<0,
       reorder_level: reorderLevel,
       reorder_quantity: Number(row.max_stock || 0),
       unit_cost: unitCost,
