@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {materialCaseHref} from '@/lib/bodega/material-review-workspace.mjs';
+import {exactCountTarget} from '@/lib/bodega/count-target.mjs';
 
 type Product = {
   canonical_product_id: string;
@@ -70,7 +71,7 @@ const formatDate = (value: string) => new Intl.DateTimeFormat('es-CL', {
 }).format(new Date(value));
 
 const statusLabel = (decision: Count['decision']) => decision === 'approved_for_opening'
-  ? 'Aprobado para apertura'
+  ? 'Conteo aprobado · no activa stock'
   : decision === 'recount_required' ? 'Requiere reconteo' : 'Conteo registrado · sin confirmación de apertura';
 
 export default function ConteoMotilPage() {
@@ -91,6 +92,7 @@ export default function ConteoMotilPage() {
   const [laudusOnly, setLaudusOnly] = useState(true);
   const [countPage, setCountPage] = useState(0);
   const [activeProduct, setActiveProduct] = useState<string | null>(null);
+  const openedTarget = useRef<string | null>(null);
   const [requestId, setRequestId] = useState('');
   const [quantity, setQuantity] = useState('');
   const [note, setNote] = useState('');
@@ -119,6 +121,15 @@ export default function ConteoMotilPage() {
     setMessage('');
     setErrorMessage('');
   }
+
+  // Only an authorized, exact deep link may open the empty form. Never
+  // copy the ERP reference into the physical quantity or submit automatically.
+  useEffect(() => {
+    const product = exactCountTarget(targetProductId, data?.canCount, data?.products, openedTarget.current);
+    if (!product) return;
+    openedTarget.current = product.canonical_product_id;
+    openCount(product);
+  }, [targetProductId, data]);
 
   async function submit(payload: Record<string, unknown>, photo?: File | null) {
     setSaving(true);
@@ -231,11 +242,11 @@ export default function ConteoMotilPage() {
         </Button>
       </div>
 
-      {targetProductId?<div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"><p className="text-sm font-medium">Conteo del material seleccionado en conciliación</p><Button asChild variant="outline" size="sm"><Link href={returnHref??"/dashboard/bodega/conciliar"}>{returnHref?"Volver a este caso":"Volver a conciliación"}</Link></Button></div>:null}
-      <p className="text-sm text-muted-foreground">La cantidad de Laudus sirve como referencia para localizar y comparar el material; solo el conteo físico confirmado puede convertirse en saldo inicial MOTIL.</p>
+      {targetProductId?<div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"><p className="text-sm font-medium">Material seleccionado para conteo</p><Button asChild variant="outline" size="sm"><Link href={returnHref??"/dashboard/bodega"}>{returnHref?"Volver a este caso":"Volver a Bodega"}</Link></Button></div>:null}
+      <p className="text-sm text-muted-foreground">Ingresa lo que encontraste físicamente en Central (002). Laudus es una referencia; guardar o aprobar un conteo no activa stock.</p>
       <details className="rounded-md border"><summary className="cursor-pointer px-3 py-2 text-sm">Cómo se valida el conteo</summary><p className="border-t p-3 text-xs text-muted-foreground">Cada conteo conserva la cantidad observada, su referencia, una foto privada opcional y su historial de revisión o confirmación. La apertura se publica por separado en el libro de movimientos. Los ajustes requieren la revisión de otra persona. Laudus no se copia al saldo de MOTIL.</p></details>
 
-      {message ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">{message}{savedCountId&&<Link href={`/dashboard/bodega/movimientos?countId=${encodeURIComponent(savedCountId)}`} className="font-medium text-primary underline">Ir a apertura de saldo</Link>}{returnHref&&<Link href={returnHref} className="font-medium text-primary underline">Volver al caso de conciliación</Link>}</div> : null}
+      {message ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">{message}{savedCountId&&<Link href={`/dashboard/bodega/movimientos?countId=${encodeURIComponent(savedCountId)}`} className="font-medium text-primary underline">Ver registro en movimientos</Link>}{returnHref&&<Link href={returnHref} className="font-medium text-primary underline">Volver al caso de conciliación</Link>}</div> : null}
       {errorMessage ? <div role="alert" className="flex items-start gap-2 rounded-md border p-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{errorMessage}</div> : null}
       {error ? <div role="alert" className="rounded-md border p-4 text-sm text-destructive">{error.message}</div> : null}
 
@@ -264,38 +275,42 @@ export default function ConteoMotilPage() {
 
         {isLoading ? <p className="rounded-md border p-4 text-sm text-muted-foreground">Cargando productos de MOTIL…</p> : null}
         {data?.products.map((product) => {
-          const editing = activeProduct === product.canonical_product_id;
+          const editing = data.canCount && activeProduct === product.canonical_product_id;
           return (
             <article key={product.canonical_product_id} className="space-y-3 rounded-lg border p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-medium">{product.product_name}</p>
+                  <p className="break-words font-semibold">{product.product_name}</p>
                   <p className="text-xs text-muted-foreground">{product.product_code} · Unidad validada: {product.unit_of_measure}</p>
                   <p className="text-sm text-muted-foreground">Laudus Central · Referencia: <strong className="tabular-nums">{product.laudus_quantity == null ? 'sin saldo coincidente' : Number(product.laudus_quantity).toLocaleString('es-CL', { maximumFractionDigits: 6 }) + ' ' + (product.laudus_unit || product.unit_of_measure)}</strong>{product.laudus_synced_at ? ` · actualizado ${formatDate(product.laudus_synced_at)}` : ''}</p>
                   {product.description && product.description !== product.product_name ? <p className="mt-1 text-sm text-muted-foreground">{product.description}</p> : null}
                 </div>
-                {data.canCount && !editing ? <Button size="sm" variant="outline" onClick={() => openCount(product)}>Registrar cantidad física</Button> : null}
+                {data.canCount && !editing ? <Button className="min-h-11" disabled={saving || preparingEvidence} onClick={() => openCount(product)}>Registrar cantidad física</Button> : null}
               </div>
               {editing ? (
-                <div className="space-y-3 rounded-md border bg-muted/20 p-3">
-                  <div className="grid gap-3 md:grid-cols-3">
-                    <div className="space-y-1"><Label htmlFor="motil-count-quantity">Cantidad física observada ({product.unit_of_measure})</Label><Input id="motil-count-quantity" inputMode="decimal" value={quantity} onChange={(event) => setQuantity(event.target.value)} placeholder="Ej.: 12 o 12,5" /></div>
-                    <div className="space-y-1"><Label htmlFor="motil-count-evidence">Pasillo, etiqueta o documento (opcional)</Label><Input id="motil-count-evidence" value={evidence} onChange={(event) => setEvidence(event.target.value)} maxLength={500} placeholder="Ubicación o referencia" /></div>
-                    <div className="space-y-1"><Label htmlFor="motil-count-note">Observación (opcional)</Label><Input id="motil-count-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} /></div>
+                <div className="space-y-4 rounded-md border bg-muted/20 p-4">
+                  <fieldset className="space-y-2"><legend className="font-semibold">1. Cantidad observada</legend>
+                    <div className="space-y-1 max-w-sm"><Label htmlFor="motil-count-quantity">Cantidad física observada ({product.unit_of_measure})</Label><Input id="motil-count-quantity" className="h-12 text-lg tabular-nums" inputMode="decimal" value={quantity} onChange={(event) => { setQuantity(event.target.value); setConfirmed(false); }} placeholder="Ej.: 12 o 12,5" disabled={saving} /><p className="text-xs text-muted-foreground">Escribe 0 únicamente si verificaste que no hay unidades.</p></div></fieldset>
+                  <fieldset className="space-y-3 border-t pt-3"><legend className="font-semibold">2. Ubicación y respaldo</legend><div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1"><Label htmlFor="motil-count-evidence">Pasillo, etiqueta o documento (opcional)</Label><Input id="motil-count-evidence" value={evidence} onChange={(event) => setEvidence(event.target.value)} maxLength={500} placeholder="Ej.: pasillo 3, estante B" disabled={saving} /></div>
+                    <div className="space-y-1"><Label htmlFor="motil-count-note">Observación (opcional)</Label><Input id="motil-count-note" value={note} onChange={(event) => setNote(event.target.value)} maxLength={1000} disabled={saving} /></div>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <input ref={evidenceInput} className="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/heic" capture="environment" onChange={(event) => void chooseEvidence(event.target.files?.[0])} aria-label="Adjuntar foto del conteo" />
                     <Button type="button" size="sm" variant="outline" disabled={preparingEvidence || saving} onClick={() => evidenceInput.current?.click()}><Camera className="mr-2 h-4 w-4" />{preparingEvidence ? 'Preparando evidencia…' : evidencePhoto ? 'Cambiar foto de evidencia' : 'Tomar foto de evidencia'}</Button>
                     {evidencePhoto ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><CheckCircle2 className="h-4 w-4 text-emerald-600" />Foto lista · {(evidencePhoto.size / 1024 / 1024).toFixed(1)} MB</span> : <span className="text-xs text-muted-foreground">Opcional · se guarda privada y vinculada al conteo.</span>}
                   </div>
-                  <label className="flex cursor-pointer items-start gap-2 text-sm">
-                    <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1" />
+                  </fieldset>
+                  <fieldset className="space-y-3 border-t pt-3"><legend className="font-semibold">3. Confirmar y guardar</legend>
+                  <label className="flex cursor-pointer items-start gap-3 rounded-md border bg-background p-3 text-sm">
+                    <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-1 h-5 w-5 shrink-0" disabled={saving} />
                     <span>Confirmo que observé físicamente el producto, su unidad y la cantidad ingresada.</span>
                   </label>
-                  <div className="flex gap-2">
-                    <Button size="sm" disabled={!confirmed || !quantity.trim() || saving || preparingEvidence} onClick={() => recordCount(product)}>{saving ? 'Guardando…' : 'Guardar conteo MOTIL'}</Button>
-                    <Button size="sm" variant="outline" disabled={saving || preparingEvidence} onClick={() => { setActiveProduct(null); setRequestId(''); setEvidencePhoto(null); }}>Cancelar</Button>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button className="min-h-11" disabled={!confirmed || !quantity.trim() || saving || preparingEvidence} onClick={() => recordCount(product)}>{saving ? 'Guardando…' : 'Guardar conteo MOTIL'}</Button>
+                    <Button className="min-h-11" variant="outline" disabled={saving || preparingEvidence} onClick={() => { setActiveProduct(null); setRequestId(''); setEvidencePhoto(null); }}>Cancelar</Button>
                   </div>
+                  <p className="text-xs text-muted-foreground">Guardar registra evidencia, no modifica existencias.</p></fieldset>
                 </div>
               ) : null}
             </article>
@@ -323,7 +338,7 @@ export default function ConteoMotilPage() {
                 <p className="font-medium">{count.product_name}</p>
                 <p className="text-xs text-muted-foreground">{count.product_code} · {count.unit_of_measure} · {formatDate(count.counted_at)}</p>
               </div>
-              <Badge variant={count.decision === 'approved_for_opening' ? 'secondary' : 'outline'}>{count.decision === 'approved_for_opening' && count.reviewed_by === count.counted_by ? 'Apertura confirmada por jefatura' : statusLabel(count.decision)}</Badge>
+              <Badge variant={count.decision === 'approved_for_opening' ? 'secondary' : 'outline'}>{count.decision === 'approved_for_opening' && count.reviewed_by === count.counted_by ? 'Conteo aprobado por jefatura · no activa stock' : statusLabel(count.decision)}</Badge>
             </div>
             <p className="text-lg font-semibold tabular-nums">{Number(count.counted_quantity).toLocaleString('es-CL', { maximumFractionDigits: 6 })} {count.unit_of_measure}</p>
             {count.note ? <p className="text-sm text-muted-foreground">Observación: {count.note}</p> : null}
