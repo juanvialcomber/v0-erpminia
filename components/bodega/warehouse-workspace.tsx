@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatePanel } from '@/components/ui/state-panel';
 import { warehouseWorkGroups } from '@/lib/bodega/warehouse-workspace.mjs';
+import { CentralOpeningPriority } from '@/components/bodega/central-opening-priority';
 import {MotilCommitments} from '@/components/actions/motil-commitments';
 
 const workIcons = [PackageCheck, Boxes, ClipboardCheck];
@@ -23,6 +24,7 @@ export function WarehouseToday() {
       <h1 className="text-3xl font-semibold tracking-tight">Mi Bodega</h1>
       <p className="text-sm text-muted-foreground">¿Qué necesitas resolver hoy?</p>
     </header>
+    <CentralOpeningPriority />
     <MotilCommitments area="Bodega"/>
     <div className="divide-y overflow-hidden rounded-lg border bg-card" aria-label="Trabajo diario de Bodega">
       {warehouseWorkGroups.map((group,index) => {

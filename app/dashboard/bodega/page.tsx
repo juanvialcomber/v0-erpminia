@@ -18,8 +18,10 @@ import { DataSourceStatusStrip } from '@/components/data/data-source-status-stri
 import { DataReceptionReadiness } from '@/components/data/data-reception-readiness';
 import { useDataSourceStatus } from '@/hooks/use-data-source-status';
 import { LaudusInventoryReadinessCard } from '@/components/integrations/laudus-inventory-readiness-card';
+import { CentralOpeningPriority } from '@/components/bodega/central-opening-priority';
 import { CentralStockCanonicalizationPreview } from '@/components/bodega/central-stock-canonicalization-preview';
-import { LaudusInventoryReconciliationQueue } from '@/components/integrations/laudus-inventory-reconciliation-queue';
+import { reconciliationView } from '@/lib/bodega/review-queue-summary.mjs';
+import { LaudusInventoryReconciliationQueue, useInventoryReviewQueue } from '@/components/integrations/laudus-inventory-reconciliation-queue';
 import { ProcurementReceiptInbox } from '@/components/procurement/procurement-receipt-inbox';
 
 const fetcher = async (url: string) => {
@@ -59,6 +61,8 @@ function DetailedBodegaPage() {
   const initialStatus = searchParams.get('status') || 'all';
   const dataHealth = searchParams.get('dataHealth');
   const negativeStockMode = dataHealth === 'negative_stock' || initialStatus === 'negative';
+  const {data: reviewQueue,error: reviewQueueError,isLoading: reviewQueueLoading}=useInventoryReviewQueue(null,!negativeStockMode);
+  const queueState=reconciliationView(reviewQueue?.summary,Boolean(reviewQueueError)||reviewQueueLoading);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState(initialStatus);
   const endpoint = useMemo(() => { const params = new URLSearchParams(); if (query.trim()) params.set('q', query.trim()); if (status !== 'all') params.set('status', status); return `/api/inventory/intelligence?${params.toString()}`; }, [query, status]);
@@ -95,6 +99,8 @@ function DetailedBodegaPage() {
       </PageHeaderActions>
     </PageHeader>
 
+    {!negativeStockMode ? <CentralOpeningPriority /> : null}
+
     {!negativeStockMode ? <section aria-label="Resumen para reunión" className="grid gap-3 lg:grid-cols-3">
       <div className="rounded-lg border bg-card p-4">
         <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Estado</p>
@@ -103,14 +109,14 @@ function DetailedBodegaPage() {
       </div>
       <div className="rounded-lg border bg-card p-4">
         <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Diferencias</p>
-        <p className="mt-2 text-sm font-medium">{operationalDifferenceSummary?number(operationalDifferenceSummary.blockingReviews)+' casos por conciliar':'Conciliación no disponible'}</p>
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">{operationalDifferenceSummary?(number(operationalDifferenceSummary.legacyMotilStale)+' contrastes históricos MOTIL · Laudus se conserva como referencia'):'No se reemplaza una conciliación ausente por cero.'}</p>
+        <p className="mt-2 text-sm font-medium">{queueState.pending!==null?number(queueState.pending)+' casos por conciliar':'Conciliación no disponible'}</p>
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">{queueState.pending===null?'No se reemplaza una conciliación ausente por cero.':operationalDifferenceSummary?number(operationalDifferenceSummary.blockingReviews)+' productos bloqueantes por regla operativa · '+number(operationalDifferenceSummary.legacyMotilStale)+' contrastes históricos MOTIL · Laudus se conserva como referencia':'Diagnóstico operativo no disponible.'}</p>
       </div>
       <div className="rounded-lg border bg-card p-4">
         <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Decisión</p>
-        <p className="mt-2 text-sm font-medium">{!operationalDifferenceSummary ? 'Conciliación aún no disponible' : Number(operationalDifferenceSummary.blockingReviews)>0 ? number(operationalDifferenceSummary.blockingReviews)+' casos requieren revisión' : 'Sin casos prioritarios de conciliación'}</p>
+        <p className="mt-2 text-sm font-medium">{queueState.status==='unavailable' ? 'Conciliación aún no disponible' : queueState.status==='pending' ? 'Revisar la cola de casos abiertos' : operationalDifferenceSummary?.blockingReviews===0 ? 'Sin casos prioritarios de conciliación' : 'Revisar diagnóstico operativo'}</p>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">Los cruces con Laudus quedan como evidencia de conciliación; no habilitan disponibilidad en MOTIL.</p>
-        <Link href={Number(overview.negative_stock_products||0)>0?'/dashboard/bodega?status=negative':'/dashboard/bodega/fuentes'} className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2">{Number(overview.negative_stock_products||0)>0?'Conciliar saldos':'Revisar fuentes'} <ArrowRight className="h-3 w-3"/></Link>
+        <Link href={queueState.status==='pending'?'/dashboard/bodega/conciliar':Number(overview.negative_stock_products||0)>0?'/dashboard/bodega/conciliar/ubicaciones':'/dashboard/bodega/fuentes'} className="mt-3 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2">{queueState.status==='pending'?'Ver casos pendientes':Number(overview.negative_stock_products||0)>0?'Revisar saldos negativos':'Revisar fuentes'} <ArrowRight className="h-3 w-3"/></Link>
       </div>
     </section> : null}
 
@@ -178,7 +184,7 @@ function DetailedBodegaPage() {
     </section> : null}
 
     <section className="space-y-4">
-      <div className="flex flex-col gap-1"><h2 className="text-lg font-semibold">Existencias</h2><p className="text-sm text-muted-foreground">Busca por producto o código y abre la posición para revisar su evidencia. El total Laudus es consolidado, no el saldo de una bodega..</p></div>
+      <div className="flex flex-col gap-1"><h2 className="text-lg font-semibold">Existencias</h2><p className="text-sm text-muted-foreground">Busca por producto o código y abre la posición para revisar su evidencia. El total Laudus es consolidado, no el saldo de una bodega.</p></div>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center"><div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar código o producto" /></div><Select value={status} onValueChange={setStatus}><SelectTrigger className="w-full lg:w-52"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos los estados</SelectItem><SelectItem value="healthy">Saldo positivo (referencia)</SelectItem><SelectItem value="reorder">Bajo mínimo (referencia)</SelectItem><SelectItem value="out_of_stock">Saldo en cero (referencia)</SelectItem><SelectItem value="negative">Saldo negativo (revisar)</SelectItem><SelectItem value="expired">Vencido</SelectItem><SelectItem value="expiring">Próximo a vencer</SelectItem></SelectContent></Select></div>
 
       {isLoading ? <StatePanel tone="loading" title="Cargando inventario" description="Consultando las existencias registradas." /> : !error && positions.length === 0 ? <StatePanel tone="neutral" title={negativeStockMode ? 'No quedan saldos negativos' : 'No hay productos para mostrar'} description={negativeStockMode ? 'La cola Data Health está vacía para este filtro.' : 'Prueba con otros filtros o revisa si las existencias ya fueron importadas.'} /> : null}

@@ -41,7 +41,7 @@ async function warehouseReview(context:OrgContext) {
     context.supabase.from('bodega_stock_source_authority_service_v1').select('authority_state,latest_laudus_stock_date,latest_laudus_stock_sync').eq('organization_id',org).maybeSingle(),
     context.supabase.from('laudus_warehouses_service_v1').select('external_id,name',{count:'exact'}).eq('organization_id',org),
     context.supabase.from('warehouses').select('id,code,name,status',{count:'exact'}).eq('organization_id',org),
-    context.supabase.schema('integration').from('laudus_product_stock').select('product_external_id,warehouse_external_id,lot,stock,source_date_to',{count:'exact'}).eq('organization_id',org).lt('stock',0),
+    context.supabase.from('motil_bodega_stock_positions_service_v1').select('product_external_id,warehouse_external_id,lot,stock,source_date_to',{count:'exact'}).eq('organization_id',org).lt('stock',0),
   ]);
   if(authority.error)throw authority.error;
   const registry=warehouseRegistry(complete<{external_id:string;name:string|null}>(laudus),complete<MaterialWarehouse>(motil));
@@ -52,8 +52,8 @@ async function warehouseReview(context:OrgContext) {
   let movements:NegativeMovement[]=[];
   if(ids.length) {
     const [productResult,stockResult,kardexResult]=await Promise.all([
-      context.supabase.schema('integration').from('laudus_products').select('external_id,canonical_product_id,sku,description,unit_of_measure,inventory_eligibility,reconciliation_status',{count:'exact'}).eq('organization_id',org).in('external_id',ids),
-      context.supabase.schema('integration').from('laudus_product_stock').select('product_external_id,warehouse_external_id,lot,stock,source_date_to',{count:'exact'}).eq('organization_id',org).in('product_external_id',ids),
+      context.supabase.from('motil_bodega_product_identity_service_v1').select('external_id,canonical_product_id,sku,description,unit_of_measure,inventory_eligibility,reconciliation_status',{count:'exact'}).eq('organization_id',org).in('external_id',ids),
+      context.supabase.from('motil_bodega_stock_positions_service_v1').select('product_external_id,warehouse_external_id,lot,stock,source_date_to',{count:'exact'}).eq('organization_id',org).in('product_external_id',ids),
       context.supabase.from('laudus_product_kardex_latest_service_v1').select('product_external_id,movement_date,description,quantity,resulting_stock,synced_at',{count:'exact'}).eq('organization_id',org).in('product_external_id',ids),
     ]);
     products=complete<NegativeProduct>(productResult);positions=complete<MaterialPosition>(stockResult);movements=complete<NegativeMovement>(kardexResult);
@@ -71,9 +71,9 @@ async function warehouseKardex(context:OrgContext,request:NextRequest) {
     return NextResponse.json({error:'Filtro Kardex no válido.'},{status:400,headers});
   // A current reported negative is necessary to read its reconciliation detail.
   const [negative,product,mapped]=await Promise.all([
-    context.supabase.schema('integration').from('laudus_product_stock').select('product_external_id',{count:'exact',head:true})
+    context.supabase.from('motil_bodega_stock_positions_service_v1').select('product_external_id',{count:'exact',head:true})
       .eq('organization_id',org).eq('product_external_id',productId).eq('warehouse_external_id',warehouse).lt('stock',0),
-    context.supabase.schema('integration').from('laudus_products').select('canonical_product_id,inventory_eligibility,reconciliation_status')
+    context.supabase.from('motil_bodega_product_identity_service_v1').select('canonical_product_id,inventory_eligibility,reconciliation_status')
       .eq('organization_id',org).eq('external_id',productId).maybeSingle(),
     context.supabase.from('warehouses').select('id').eq('organization_id',org).eq('code',warehouse).eq('status','active').maybeSingle(),
   ]);
@@ -81,10 +81,10 @@ async function warehouseKardex(context:OrgContext,request:NextRequest) {
   if(negative.count===0||!product.data||product.data.inventory_eligibility!=='eligible'||
      product.data.reconciliation_status!=='matched'||!product.data.canonical_product_id)
     return NextResponse.json({error:'Posición operativa no verificada.'},{status:404,headers});
-  let query=context.supabase.schema('integration').from('laudus_product_kardex')
-    .select('movement_external_id,movement_date,movement_type,description,quantity,resulting_stock,synced_at,warehouse_code:source_payload->>warehouseId',{count:'exact'})
+  let query=context.supabase.from('motil_bodega_kardex_service_v1')
+    .select('movement_external_id,movement_date,movement_type,description,quantity,resulting_stock,synced_at,warehouse_code',{count:'exact'})
     .eq('organization_id',org).eq('product_external_id',productId);
-  if(filter!=='all')query=query.eq('source_payload->>warehouseId',warehouse);
+  if(filter!=='all')query=query.eq('warehouse_code',warehouse);
   const result=await query.order('movement_date',{ascending:false,nullsFirst:false}).order('movement_external_id',{ascending:false})
     .order('id',{ascending:false}).range((page-1)*PAGE_SIZE,page*PAGE_SIZE-1);
   if(result.error||result.count===null||!Array.isArray(result.data)||
@@ -174,7 +174,7 @@ export async function GET(request:NextRequest) {
         // Preserve duplicate/error evidence while avoiding the same rows fetched twice.
         links=[...links.filter(l=>!externalIds.includes(l.product_external_id||'')),...owners];
         const [stock,warehouseRows,physical]=await Promise.all([
-          context.supabase.schema('integration').from('laudus_product_stock')
+          context.supabase.from('motil_bodega_stock_positions_service_v1')
             .select('product_external_id,warehouse_external_id,lot,stock,source_date_to',{count:'exact'})
             .eq('organization_id',org).in('product_external_id',externalIds),
           context.supabase.from('warehouses').select('id,code,name,status',{count:'exact'}).eq('organization_id',org),

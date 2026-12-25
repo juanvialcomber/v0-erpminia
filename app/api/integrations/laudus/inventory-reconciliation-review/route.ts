@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { materialReviewFocus } from '@/lib/bodega/material-review-workspace.mjs';
+import { summarizeReviewQueue } from '@/lib/bodega/review-queue-summary.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import {
   getUserModuleAccess,
@@ -43,15 +44,16 @@ export async function GET(request: NextRequest) {
   try {
     let reviewsQuery = context.supabase
       .from('data_reconciliation_reviews')
-      .select('id,issue_key,entity_id,issue_type,status,evidence_reference,created_at,updated_at')
+      .select('id,issue_key,entity_id,entity_type,issue_type,status,evidence_reference,created_at,updated_at', {count:'exact'})
       .eq('organization_id', context.organizationId)
       .eq('status', 'open')
       .or('issue_key.like.laudus:inventory_mismatch:%,issue_key.like.laudus:negative_stock:%')
       .order('updated_at', { ascending: false }).order('id');
     if(focus)reviewsQuery=reviewsQuery.eq('id',focus.reviewId).eq('entity_id',focus.productId);
-    const {data:reviews,error}=await reviewsQuery.limit(focus?1:100);
+    const {data:reviews,error,count}=await reviewsQuery.limit(focus?1:100);
 
     if (error) throw error;
+    if (count === null || !Array.isArray(reviews) || reviews.length !== Math.min(count,focus?1:100)) throw new Error('Incomplete review queue');
 
     const productIds = [...new Set((reviews || []).map((row) => row.entity_id).filter(Boolean))] as string[];
 
@@ -112,6 +114,7 @@ export async function GET(request: NextRequest) {
         id: review.id,
         kind,
         issueType: review.issue_type,
+        entityType: review.entity_type,
         productId: review.entity_id,
         sku: mismatch?.sku || firstNegative?.sku || null,
         description: mismatch?.description || firstNegative?.description || null,
@@ -169,11 +172,7 @@ export async function GET(request: NextRequest) {
       rows,
       ...(focus?{latestCount,countEvidenceUnavailable}:{}),
       canDecide,
-      summary: {
-        pending: rows.length,
-        mismatches: rows.filter((row) => row.kind === 'inventory_mismatch').length,
-        negativeStock: rows.filter((row) => row.kind === 'negative_stock').length,
-      },
+      summary: summarizeReviewQueue(count, rows),
       decisionPolicy: {
         approve: 'Aceptar la evidencia Laudus para este caso. No modifica stock automáticamente.',
         reject: 'Rechazar la evidencia Laudus para este caso. Requiere motivo y no modifica stock automáticamente.',
