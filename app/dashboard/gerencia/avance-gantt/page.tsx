@@ -181,6 +181,7 @@ export default function GanttProgressPage() {
   const [milestoneReviews, setMilestoneReviews] = useState<MinasGanttReview[] | null>(null);
   const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
+  const [acceptanceEnabledUnitKeys,setAcceptanceEnabledUnitKeys]=useState<string[]|null>(null);
   const [refreshVersion,setRefreshVersion] = useState(0);
   const [loadingReviews, setLoadingReviews] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -201,6 +202,8 @@ export default function GanttProgressPage() {
     let active = true;
     setLoadError('');
     setLoadingReviews(true);
+    setReviewableUnitKeys([]);
+    setAcceptanceEnabledUnitKeys(null);
     fetch('/api/gerencia/gantt-acceptance', { credentials: 'include', cache: 'no-store' })
       .then(async (response) => {
         const payload = await response.json();
@@ -213,9 +216,14 @@ export default function GanttProgressPage() {
         setUnavailableUnitKeys(validCoverage?coverage.unavailableUnitKeys:[]);
         setOperationalEvidence(payload.operationalEvidence ?? null);
         setMilestoneReviews(Array.isArray(payload.milestoneReviews) ? payload.milestoneReviews : null);
+        setAcceptanceEnabledUnitKeys(Array.isArray(payload.acceptanceEnabledUnitKeys)?payload.acceptanceEnabledUnitKeys:null);
         setReviewableUnitKeys(Array.isArray(payload.reviewableUnitKeys) ? payload.reviewableUnitKeys : []);
       })
-      .catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : 'No fue posible cargar el Gantt.'); })
+      .catch((error) => { if (active) {
+        setLoadError(error instanceof Error ? error.message : 'No fue posible cargar el Gantt.');
+        setLatestUnitReviews(null);setOperationalEvidence(null);setMilestoneReviews(null);setReviews([]);
+        setReviewableUnitKeys([]);setAcceptanceEnabledUnitKeys(null);
+      } })
       .finally(() => { if (active) setLoadingReviews(false); });
     return () => { active = false; };
   }, [loading, user, refreshVersion]);
@@ -287,7 +295,7 @@ export default function GanttProgressPage() {
       <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
       <OperationalExceptions areas={operationalEvidence?.reviewAreas} day={operationalEvidence?.day} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <GanttManagementPerformance/>
-      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} unavailableUnitKeys={unavailableUnitKeys} reviewable={reviewableUnitKeys} day={operationalEvidence?.day} sourceAreas={operationalEvidence?.reviewAreas} sourceStatuses={agendaOperationalSources(operationalEvidence)}/>
+      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} unavailableUnitKeys={unavailableUnitKeys} reviewable={reviewableUnitKeys} acceptanceEnabled={acceptanceEnabledUnitKeys} day={operationalEvidence?.day} sourceAreas={operationalEvidence?.reviewAreas} sourceStatuses={agendaOperationalSources(operationalEvidence)}/>
       <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 

@@ -5,7 +5,7 @@ import {Button} from '@/components/ui/button';
 import type {GanttUnit} from '@/lib/gerencia/gantt-progress';
 import type {ReviewAreaEvidence} from '@/lib/gerencia/operational-review-evidence';
 import {acceptanceStates,buildAcceptanceFollowup,type AcceptanceState} from '@/lib/gerencia/gantt-acceptance-followup.mjs';
-import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptanceBoardLabels,acceptanceBoardSteps,acceptancePreparation,operationalSourceState,summarizeOperationalSourceCoverage,reviewSourceLabels} from '@/lib/gerencia/gantt-acceptance-board.mjs';
+import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptanceBoardLabels,acceptanceBoardSteps,acceptancePreparation,operationalSourceState,summarizeOperationalSourceCoverage,reviewSourceLabels,acceptanceReviewCapability} from '@/lib/gerencia/gantt-acceptance-board.mjs';
 
 export type AcceptanceSummary={unit_key:string;decision:string;reviewer_name:string;created_at:string;comment:string;evidence_reference:string|null};
 type AreaRow={unit:GanttUnit;review:AcceptanceSummary|null;state:AcceptanceState;due:string|null;pastPlanEnd:boolean};
@@ -28,7 +28,7 @@ const gateLabels={verified:'Comprobado en el plan',pending:'Pendiente en el plan
 const date=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeZone:'America/Santiago'});
 const dateTitle=(value:string)=>Number.isFinite(Date.parse(value))?date.format(new Date(value)):'Fecha no disponible';
 
-function AcceptanceDossier({row,reviewable,source,sourceState}:{row:AreaRow;reviewable:boolean;source?:ReviewAreaEvidence;sourceState?:string}) {
+function AcceptanceDossier({row,reviewable,reviewMessage,source,sourceState}:{row:AreaRow;reviewable:boolean;reviewMessage:string;source?:ReviewAreaEvidence;sourceState?:string}) {
   const {unit,review,state}=row;
   const steps=unit.gates.filter(gate=>gate.key!=='acceptance');
   const prep=acceptancePreparation(unit.gates,sourceState);
@@ -51,7 +51,7 @@ function AcceptanceDossier({row,reviewable,source,sourceState}:{row:AreaRow;revi
         <div><dt className="text-xs text-muted-foreground">Preparación según el plan</dt><dd>{prep.planLabel}</dd></div>
       </dl>
       {prep.nextLabel&&<p className="text-sm"><strong>Primero por resolver:</strong> {prep.nextLabel}{prep.nextState==='blocked'?' (bloqueado en el plan)':''}.</p>}
-      <p className="text-xs text-muted-foreground">{reviewable?'Tu perfil puede registrar la revisión de esta área.':'Tu perfil no puede registrar la revisión de esta área.'} Los indicadores y el estado del plan no cierran el área.</p>
+      <p className="text-xs text-muted-foreground">{reviewMessage} Los indicadores y el estado del plan no cierran el área.</p>
     </div>
     {review&&<div className="space-y-2 rounded-lg bg-background/70 p-3">
       <h4 className="font-semibold">Última decisión registrada</h4>
@@ -75,9 +75,9 @@ function AcceptanceDossier({row,reviewable,source,sourceState}:{row:AreaRow;revi
   </section>;
 }
 
-export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUnitKeys=[],sourceAreas=[],sourceStatuses=null}:{
+export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUnitKeys=[],sourceAreas=[],sourceStatuses=null,acceptanceEnabled=null}: {
   units:GanttUnit[];latest:AcceptanceSummary[]|null;reviewable:string[];day?:string|null;
-  unavailableUnitKeys?:string[];sourceAreas?:ReviewAreaEvidence[];sourceStatuses?:{key:string;state:string}[]|null;
+  unavailableUnitKeys?:string[];sourceAreas?:ReviewAreaEvidence[];sourceStatuses?:{key:string;state:string}[]|null;acceptanceEnabled?:string[]|null;
 }){
   const [filter,setFilter]=useState<Filter>('all');
   const [selected,setSelected]=useState<string|null>(null);
@@ -87,6 +87,7 @@ export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUn
   const active=options.includes(filter)?filter:'all';
   const showing=active==='all'?rows:active==='followup'?rows.filter(row=>row.state!=='accepted'):rows.filter(row=>row.state===active);
   const selectedRow=rows.find(row=>row.unit.key===selected);
+  const selectedCapability=selectedRow?acceptanceReviewCapability(acceptanceEnabled,reviewable,selectedRow.unit.key):null;
   const agenda=acceptanceAgendaCsv(rows,verifiedDay,sourceStatuses);
   const sourceCoverage=summarizeOperationalSourceCoverage(units,sourceStatuses);
 
@@ -154,7 +155,7 @@ export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUn
         </li>)}
         {!showing.length&&<li className="py-3 text-sm text-muted-foreground">No hay áreas en esta selección.</li>}
       </ul>
-      {selectedRow?<AcceptanceDossier row={selectedRow} reviewable={reviewable.includes(selectedRow.unit.key)} source={sourceAreas.find(area=>area.key===selectedRow.unit.key)} sourceState={operationalSourceState(sourceStatuses,selectedRow.unit.key)}/>:
+      {selectedRow?<AcceptanceDossier row={selectedRow} reviewable={selectedCapability?.canReview===true} reviewMessage={selectedCapability?.label??'No se pudo comprobar la habilitación de revisión.'} source={sourceAreas.find(area=>area.key===selectedRow.unit.key)} sourceState={operationalSourceState(sourceStatuses,selectedRow.unit.key)}/>:
         <p id="gantt-ficha-aceptacion" className="rounded-xl bg-muted/35 p-4 text-sm text-muted-foreground">Selecciona un área para ver su última decisión y el siguiente paso.</p>}
     </div>
   </section>;

@@ -11,6 +11,8 @@ interface StockItem {
   part_code: string;
   part_name: string;
   quantity_on_hand: number;
+  stock_blocked?: boolean;
+  stock_reference_scope?: string;
   quantity_reserved: number;
   reorder_level: number;
   unit_cost: number;
@@ -106,10 +108,11 @@ export function InventoryDashboard() {
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="text-right">
-                      <p className="text-sm font-semibold">{item.quantity_on_hand}</p>
+                      <p className="text-sm font-semibold">{item.stock_blocked?'Bloqueado · saldo negativo':item.quantity_on_hand}</p>
+                      {item.stock_reference_scope==='consolidated'?<p className="text-xs text-muted-foreground">Laudus consolidado · referencia</p>:null}
                       <p className="text-xs text-muted-foreground">Reservado: {item.quantity_reserved}</p>
                     </div>
-                    {isStockBelowMinimum(item.quantity_on_hand, item.reorder_level) ? (
+                    {item.stock_blocked ? <Badge variant="destructive">Conciliar</Badge> : isStockBelowMinimum(item.quantity_on_hand, item.reorder_level) ? (
                       <Badge className="bg-red-600/20 text-red-700">Critico</Badge>
                     ) : (
                       <Badge className="bg-green-600/20 text-green-700">OK</Badge>

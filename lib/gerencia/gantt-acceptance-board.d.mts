@@ -18,3 +18,5 @@ export function acceptancePreparation(gates:readonly Gate[]|undefined,sourceStat
 export function acceptanceAgendaCsv(rows:readonly {
   unit:{name:string;key:string;gates?:readonly Gate[]};state:AcceptanceState;due:string|null;pastPlanEnd:boolean;review:{evidence_reference:string|null}|null;
 }[],day:string|null,sourceAreas?:readonly Source[]|null):string|null;
+
+export function acceptanceReviewCapability(enabled:readonly string[]|null,reviewable:readonly string[],key:string):{canReview:boolean;label:string};

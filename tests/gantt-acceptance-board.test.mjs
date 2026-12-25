@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptancePreparation,agendaOperationalSources,operationalSourceState,summarizeOperationalSourceCoverage,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
+import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptancePreparation,agendaOperationalSources,operationalSourceState,summarizeOperationalSourceCoverage,acceptanceReviewCapability,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
 import {buildAcceptanceFollowup} from '../lib/gerencia/gantt-acceptance-followup.mjs';
 const units=[
   {key:'bodega',name:'Bodega',endsOn:'2026-12-16'},
@@ -115,4 +115,15 @@ test('all 14 plan areas keep their own source state; gaps and duplicate sources 
   assert.equal(summarizeOperationalSourceCoverage(roster,null),null);
   assert.equal(operationalSourceState(sources,'legal'),'unavailable');
   assert.equal(operationalSourceState(sources,'despacho'),'unknown');
+});
+
+
+test('area enablement and reviewer permission are separate and fail closed',()=>{
+ assert.deepEqual(acceptanceReviewCapability(['minas'],['minas'],'minas'),{canReview:true,label:'Tu perfil puede registrar la revisión de esta área.'});
+ assert.match(acceptanceReviewCapability(['minas'],['minas'],'bodega').label,/aún no está habilitado/);
+ assert.match(acceptanceReviewCapability(['minas'],[],'minas').label,/solo consulta/);
+ assert.equal(acceptanceReviewCapability(null,['minas'],'minas').canReview,false);
+ const api=readFileSync('app/api/gerencia/gantt-acceptance/route.ts','utf8');
+ assert.match(api,/acceptanceEnabledUnitKeys: REVIEWABLE_UNIT_KEYS/);
+ assert.match(api,/reviewableUnitKeys: reviewer \? REVIEWABLE_UNIT_KEYS : \[\]/);
 });

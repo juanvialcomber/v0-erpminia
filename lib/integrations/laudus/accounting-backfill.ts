@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { historicalBackfillBudget } from '@/lib/integrations/laudus/historical-budget.mjs';
 import { listLaudus } from '@/lib/integrations/laudus/client';
 
 type JsonRow = Record<string, any>;
@@ -205,6 +206,17 @@ export async function runLaudusAccountingBackfill(
       await releaseLease(db, organizationId, leaseToken);
     }
     throw new Error('Laudus accounting backfill lease state invalid');
+  }
+
+  // Re-read after acquiring the lease: a previously admitted request may
+  // have waited while another workflow consumed the monthly budget.
+  const {data:budget,error:budgetError}=await db.from('laudus_api_budget_service_v1')
+    .select('tracked_remaining,monthly_remaining_exact').eq('organization_id',organizationId).maybeSingle();
+  const admission=historicalBackfillBudget(budget,boundedMaxCalls);
+  if(budgetError||!admission.allowed){
+    await releaseLease(db,organizationId,leaseToken);
+    return {organizationId,status:'skipped_budget' as const,reason:budgetError?'budget_unavailable':admission.reason,
+      reserve:admission.reserve,apiCalls:0,rowsRead:0,rowsStaged:0};
   }
 
   let windowFrom = isoDay(String(state.next_date_from));
