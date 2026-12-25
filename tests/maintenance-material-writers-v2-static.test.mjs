@@ -7,7 +7,6 @@ const sql=fs.readFileSync(new URL('../docs/production/sql/maintenance-material-w
 const manifest=JSON.parse(fs.readFileSync(new URL('../scripts/fixtures/maintenance-material-writers-preimage.review.json',base),'utf8'));
 const sections=sql.match(/CREATE OR REPLACE FUNCTION[\s\S]*?\$function\$;/g)??[];
 const get=(name,needle='')=>sections.find(x=>x.startsWith('CREATE OR REPLACE FUNCTION public.'+name+'(')&&x.split('\n')[0].includes(needle));
-const idx=(s,q)=>{const i=s.indexOf(q);assert.ok(i>=0,q);return i};
 const ordered=(s,...needles)=>{let offset=0;for(const needle of needles){const i=s.indexOf(needle,offset);assert.ok(i>=0,needle);offset=i+needle.length}};
 test('exact nine proposed replacements preserve signatures/defaults, security and search_path',()=>{
  assert.equal(sections.length,9);assert.equal(manifest.length,9);
