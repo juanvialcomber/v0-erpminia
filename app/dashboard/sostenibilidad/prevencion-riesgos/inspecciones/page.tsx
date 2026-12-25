@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import useSWR from 'swr';
+import { inspectionFindingCount, summarizeInspectionFindings } from '@/lib/hse/inspection-findings.mjs';
 import { AlertCircle, CheckCircle, Clock, Eye, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,7 @@ const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new Error(payload?.error || 'No fue posible cargar las inspecciones.');
+  if (!Array.isArray(payload) && !Array.isArray(payload?.data)) throw new Error('La fuente no devolvió una lista de inspecciones verificable.');
   return payload;
 };
 
@@ -69,8 +71,8 @@ export default function InspeccionesInternasPage() {
     return inspeccionesList.filter((insp) => {
       const matchSearch = !query ||
         insp.numero_inspeccion.toLowerCase().includes(query) ||
-        insp.faena.toLowerCase().includes(query) ||
-        insp.inspector.toLowerCase().includes(query);
+        (insp.faena||'').toLowerCase().includes(query) ||
+        (insp.inspector||'').toLowerCase().includes(query);
       return matchSearch && (!estado || insp.estado === estado);
     });
   }, [estado, inspeccionesList, searchTerm]);
@@ -102,7 +104,8 @@ export default function InspeccionesInternasPage() {
     cerrada: <AlertCircle className="h-4 w-4 text-muted-foreground" />,
   };
 
-  const totalHallazgos = filteredInspecciones.reduce((sum, insp) => sum + Number(insp.hallazgos_count || 0), 0);
+  const findings = summarizeInspectionFindings(filteredInspecciones);
+  const sourceAvailable = !isLoading && !error && !!inspecciones;
 
   return (
     <div className="space-y-6">
@@ -162,11 +165,11 @@ export default function InspeccionesInternasPage() {
           ['Inspecciones', filteredInspecciones.length],
           ['Planificadas', filteredInspecciones.filter((i) => i.estado === 'planificada').length],
           ['Realizadas', filteredInspecciones.filter((i) => i.estado === 'realizada').length],
-          ['Hallazgos', totalHallazgos],
+          ['Hallazgos registrados', findings.total ?? 'Sin dato'],
         ].map(([label, value]) => (
           <div key={String(label)} className="bg-card px-5 py-4">
             <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 text-2xl font-semibold">{isLoading ? '—' : value}</p>
+            <p className="mt-1 text-2xl font-semibold">{sourceAvailable ? value : '—'}</p>
           </div>
         ))}
       </section>
@@ -175,8 +178,9 @@ export default function InspeccionesInternasPage() {
         <CardHeader><CardTitle className="text-base">Registro de inspecciones</CardTitle></CardHeader>
         <CardContent>
           {isLoading ? <StatePanel tone="loading" title="Cargando inspecciones" className="border-0 bg-transparent" /> : null}
-          {!isLoading && !error && filteredInspecciones.length === 0 ? <StatePanel tone="neutral" title="No hay inspecciones para mostrar" description="Crea una inspección o cambia los filtros aplicados." className="border-0 bg-transparent" /> : null}
-          {!isLoading && filteredInspecciones.length > 0 ? (
+          {sourceAvailable && filteredInspecciones.length === 0 ? <StatePanel tone="neutral" title="No hay inspecciones para mostrar" description="Crea una inspección o cambia los filtros aplicados." className="border-0 bg-transparent" /> : null}
+          {sourceAvailable && findings.unknown > 0 ? <p className="px-4 py-2 text-sm text-muted-foreground">{findings.unknown} inspecciones sin número de hallazgos registrado. No se incluyen en el total.</p> : null}
+          {sourceAvailable && filteredInspecciones.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead><tr className="border-b"><th className="px-4 py-3 text-left font-medium">Número</th><th className="px-4 py-3 text-left font-medium">Lugar o área</th><th className="px-4 py-3 text-left font-medium">Inspector</th><th className="px-4 py-3 text-left font-medium">Fecha</th><th className="px-4 py-3 text-left font-medium">Hallazgos</th><th className="px-4 py-3 text-left font-medium">Estado</th><th className="px-4 py-3 text-right font-medium">Acciones</th></tr></thead>
@@ -186,7 +190,7 @@ export default function InspeccionesInternasPage() {
                     <td className="px-4 py-3">{insp.faena}</td>
                     <td className="px-4 py-3">{insp.inspector}</td>
                     <td className="px-4 py-3">{new Date(insp.fecha_planificada).toLocaleDateString('es-CL')}</td>
-                    <td className="px-4 py-3"><Badge variant="outline">{insp.hallazgos_count}</Badge></td>
+                    <td className="px-4 py-3"><Badge variant="outline">{inspectionFindingCount(insp.hallazgos_count) ?? 'Sin dato'}</Badge></td>
                     <td className="px-4 py-3"><div className="flex items-center gap-2">{estadoIcon[insp.estado]}<span className="capitalize text-muted-foreground">{insp.estado}</span></div></td>
                     <td className="px-4 py-3 text-right"><div className="inline-flex items-center gap-1">
                       <Button variant="ghost" size="icon-sm" aria-label={`Abrir inspección ${insp.numero_inspeccion}`} onClick={() => { setSelectedInspeccion(insp); setModalOpen(true); }}><Eye className="h-4 w-4" /></Button>

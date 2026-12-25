@@ -93,14 +93,7 @@ export default function CarpetaArranqueImportPage({ legalContext = false }: { le
 
   const downloadTemplate = () => {
     const headers = ['EMPRESA_NOMBRE', 'EMPRESA_RUT', 'CONTACTO_EMAIL'];
-    const rows = [
-      ['Constructora Patagua Ltda.', '76.123.456-7', 'contacto@patagua.cl'],
-      ['Servicios Mineros Andes SpA', '77.987.654-3', 'prevencion@andes.cl'],
-    ];
-
-    const csv = [headers, ...rows]
-      .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';'))
-      .join('\n');
+    const csv = headers.join(';');
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -222,7 +215,7 @@ export default function CarpetaArranqueImportPage({ legalContext = false }: { le
         <div className="flex gap-2">
           <Button variant="outline" onClick={downloadTemplate}>
             <Download className="mr-2 h-4 w-4" />
-            Plantilla Excel
+            Plantilla CSV sin datos
           </Button>
           <Button asChild>
             <Link href={legalContext ? "/dashboard/legal/contratistas-documentos" : "/dashboard/sostenibilidad/prevencion-riesgos/carpeta-arranque"}>

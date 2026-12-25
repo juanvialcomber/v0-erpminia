@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { WhatsappOperationalUpdates } from '@/components/production/whatsapp-operational-updates';
 
+import { DispatchDocumentReview } from '@/components/production/dispatch-document-review';
+
 export default function DespachosNovedadesPage(){
   return <main className="space-y-5">
     <div className="space-y-1">
@@ -13,6 +15,7 @@ export default function DespachosNovedadesPage(){
       <Link className="inline-block pt-1 text-xs underline underline-offset-2"
         href="/dashboard/produccion">Volver a Producción</Link>
     </div>
+    <DispatchDocumentReview />
     <WhatsappOperationalUpdates mode="dispatch"/>
   </main>;
 }

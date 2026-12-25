@@ -59,9 +59,9 @@ test('dedicated closure terminates a running or paused timer before final close'
 
 
 test('paused calendar time never inflates mechanic execution duration at close', () => {
-  assert.match(closeRoute, /const effectiveHours = Math\.max\(/);
+  assert.match(closeRoute, /const effectiveHours = delegated \? timerHours : Math\.max\(/);
   assert.match(closeRoute, /Number\.isFinite\(timerHours\)/);
-  const effectiveHoursBlock = closeRoute.match(/const effectiveHours = Math\.max\([\s\S]*?\n    \);/)?.[0] || '';
+  const effectiveHoursBlock = closeRoute.match(/const effectiveHours = delegated \? timerHours : Math\.max\([\s\S]*?\n    \);/)?.[0] || '';
   assert.ok(effectiveHoursBlock);
   assert.doesNotMatch(effectiveHoursBlock, /downtime/);
 });

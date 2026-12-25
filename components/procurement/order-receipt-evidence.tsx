@@ -24,11 +24,12 @@ async function readReceipt(url:string):Promise<ReceiptEvidence>{
 }
 export function OrderReceiptEvidence({orderId, showPurchaseLink=false}:{orderId:string|null;showPurchaseLink?:boolean}){
   const canonical=isCanonicalPurchaseId(orderId)?orderId:null;
-  const {data,error,isLoading}=useSWR(canonical?'/api/procurement/order-receipt-evidence?orden='+encodeURIComponent(canonical):null,readReceipt,{shouldRetryOnError:false,revalidateOnFocus:false});
+  const {data,error,isLoading,mutate}=useSWR(canonical?'/api/procurement/order-receipt-evidence?orden='+encodeURIComponent(canonical):null,readReceipt,{shouldRetryOnError:false,revalidateOnFocus:false});
+  const verified=!error&&!isLoading?data:undefined;
   const current=labels[data?.state??'not_verified'];
   return <section id="respaldo-recepcion" aria-label="Respaldo de recepción" className="scroll-mt-20 space-y-2 rounded-lg bg-muted/50 p-4 text-sm">
-    <h3 className="flex flex-wrap items-center gap-2 font-medium"><PackageCheck className="size-4" aria-hidden="true"/> Recepción de Bodega{data?.orderNumber?' · OC '+data.orderNumber:''}</h3>
-    {isLoading?<p role="status">Consultando el respaldo de MOTIL…</p>:error?<p role="alert">No fue posible verificar la recepción. No significa que no exista.</p>:<>
+    <h3 className="flex flex-wrap items-center gap-2 font-medium"><PackageCheck className="size-4" aria-hidden="true"/> Recepción de Bodega{verified?.orderNumber?' · OC '+verified.orderNumber:''}</h3>
+    {isLoading?<p role="status">Consultando el respaldo de MOTIL…</p>:error?<><p role="alert">No fue posible verificar la recepción. No significa que no exista.</p>{canonical?<button type="button" className="underline" onClick={()=>void mutate().catch(()=>{})}>Reintentar recepción</button>:null}</>:<>
       <p className="font-semibold">{current.status}</p>
       <p className="text-muted-foreground">{current.action}</p>
       {data?.receipts.length?<details className="rounded-md bg-card p-3">
@@ -40,7 +41,7 @@ export function OrderReceiptEvidence({orderId, showPurchaseLink=false}:{orderId:
       </details>:null}
     </>}
     <p className="text-xs text-muted-foreground">La guía Laudus no sustituye el comprobante de recepción.</p>
-    {showPurchaseLink&&canonical&&data&&data.state!=='not_verified'?<Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-card px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary" href={'/dashboard/compras/flujo?orden='+encodeURIComponent(canonical)+'#respaldo-recepcion'}>Abrir respaldo en Compras <ArrowRight className="size-4" aria-hidden="true"/></Link>:null}
+    {showPurchaseLink&&canonical&&verified&&verified.state!=='not_verified'?<Link className="inline-flex min-h-10 items-center gap-2 rounded-md bg-card px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary" href={'/dashboard/compras/flujo?orden='+encodeURIComponent(canonical)+'#respaldo-recepcion'}>Abrir respaldo en Compras <ArrowRight className="size-4" aria-hidden="true"/></Link>:null}
   </section>;
 }
 export function LinkedPurchaseReceipt(){

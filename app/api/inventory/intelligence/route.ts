@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { scopedStockReference,warehouseScopedLaudusReference } from '@/lib/bodega/location-evidence.mjs';
 
 function num(value: unknown) {
   if (value == null || value === '') return null;
@@ -92,7 +93,7 @@ export async function GET(request: NextRequest) {
     const reconciliationPromise = positionSkus.length
       ? context.supabase
           .from('laudus_inventory_reconciliation_service_v1')
-          .select('sku,description,unit_of_measure,laudus_stock,stock_position_count,nonzero_stock_position_count,source_date_to,laudus_synced_at,motil_stock,motil_unit_cost,motil_updated_at,quantity_delta,reconciliation_state')
+          .select('canonical_product_id,product_external_id,sku,description,unit_of_measure,laudus_stock,stock_position_count,nonzero_stock_position_count,source_date_to,laudus_synced_at,motil_stock,motil_unit_cost,motil_updated_at,quantity_delta,reconciliation_state')
           .eq('organization_id', organizationId)
           .in('sku', positionSkus)
       : Promise.resolve({ data: [], error: null } as any);
@@ -159,6 +160,37 @@ export async function GET(request: NextRequest) {
       if (row?.sku) operationalBySku.set(String(row.sku).toUpperCase(), row);
     }
 
+    // The consolidated source is product-level; warehouse rows require exact, complete Laudus positions.
+    const scopedLinks=new Map<string,any[]>();
+    const scopedPositions:any[]=[];
+    if(laudusIsPrimary){
+      const localProductIds=[...new Set(rawPositions.filter((r:any)=>r.warehouse_code&&r.product_id).map((r:any)=>r.product_id))];
+      for(let start=0;start<localProductIds.length;start+=50){
+        const linkEvidence=await context.supabase.from('laudus_inventory_reconciliation_service_v1')
+          .select('canonical_product_id,product_external_id,laudus_stock,stock_position_count',{count:'exact'})
+          .eq('organization_id',organizationId).in('canonical_product_id',localProductIds.slice(start,start+50));
+        if(linkEvidence.error||linkEvidence.count===null||!Array.isArray(linkEvidence.data)||linkEvidence.data.length!==linkEvidence.count)continue;
+        for(const row of linkEvidence.data){
+          if(!row.canonical_product_id||!row.product_external_id)continue;
+          const entries=scopedLinks.get(row.canonical_product_id)||[];
+          entries.push(row);scopedLinks.set(row.canonical_product_id,entries);
+        }
+      }
+      const candidateIds=[...new Set(rawPositions.filter((r:any)=>r.warehouse_code&&scopedLinks.get(r.product_id)?.length===1).map((r:any)=>scopedLinks.get(r.product_id)![0].product_external_id))];
+      for(let start=0;start<candidateIds.length;start+=30){
+        const batch=candidateIds.slice(start,start+30);
+        const evidence=await context.supabase.schema('integration').from('laudus_product_stock')
+          .select('product_external_id,warehouse_external_id,lot,stock,source_date_to',{count:'exact'})
+          .eq('organization_id',organizationId).in('product_external_id',batch);
+        // A failed or truncated batch contributes no source positions. No consolidated fallback for a local row.
+        if(!evidence.error&&evidence.count!==null&&Array.isArray(evidence.data)&&evidence.data.length===evidence.count)scopedPositions.push(...evidence.data);
+      }
+    }
+    const localReference=(row:any)=>{
+      const links=scopedLinks.get(row?.product_id)||[];
+      return row?.warehouse_code&&links.length===1?warehouseScopedLaudusReference(links[0],scopedPositions,row.warehouse_code,authority):null;
+    };
+
     const canonicalPositions = rawPositions.map((row: any) => {
       const sku = String(row.product_code || '').trim().toUpperCase();
       const laudus = reconciliationBySku.get(sku) || null;
@@ -175,12 +207,7 @@ export async function GET(request: NextRequest) {
         operational_quantity: num(operational?.operational_quantity),
         legacy_motil_quantity: num(operational?.legacy_motil_quantity),
         operational_stock_date: operational?.laudus_stock_date ?? null,
-        effective_quantity: laudusIsPrimary && laudus?.laudus_stock != null
-          ? laudus.laudus_stock
-          : row.quantity_available,
-        effective_source: laudusIsPrimary && laudus?.laudus_stock != null
-          ? 'laudus'
-          : 'motil',
+        ...scopedStockReference(row.warehouse_code,row.quantity_available,laudus?.laudus_stock,laudusIsPrimary,localReference(row)),
         source_authority_state: authority?.authority_state || 'review_laudus_unavailable',
       };
     });
@@ -193,7 +220,7 @@ export async function GET(request: NextRequest) {
           .filter((row: any) => row?.canonical_product_id && row?.sku)
           .filter((row: any) => !canonicalSkus.has(String(row.sku).trim().toUpperCase()))
           .map((row: any) => {
-            const quantity = num(row.operational_quantity) ?? 0;
+            const quantity = num(row.operational_quantity);
             const sku = String(row.sku || '').trim();
             return {
               stock_id: `laudus:${row.canonical_product_id}`,
@@ -202,11 +229,11 @@ export async function GET(request: NextRequest) {
               product_name: String(row.description || sku),
               family: row.operational_category || null,
               unit: row.unit_of_measure || null,
-              quantity_available: quantity,
+              quantity_available: null,
               quantity_reserved: 0,
               unit_cost: null,
               stock_value: null,
-              stock_status: quantity < 0 ? 'negative' : quantity === 0 ? 'out_of_stock' : 'healthy',
+              stock_status: quantity === null ? 'review' : quantity < 0 ? 'negative' : quantity === 0 ? 'out_of_stock' : 'healthy',
               last_counted_date: null,
               warehouse_code: null,
               validation_status: 'laudus_primary',
@@ -220,7 +247,7 @@ export async function GET(request: NextRequest) {
               operational_quantity: quantity,
               legacy_motil_quantity: num(row.legacy_motil_quantity),
               operational_stock_date: row.laudus_stock_date ?? null,
-              effective_quantity: quantity,
+              ...scopedStockReference(null,null,quantity,true),
               effective_source: 'laudus',
               source_authority_state: authority?.authority_state || 'review_laudus_unavailable',
             };
@@ -260,10 +287,8 @@ export async function GET(request: NextRequest) {
         laudus: dieselLaudus,
         hasConflict: hasDieselConflict,
         sourcesDiffer: dieselSourcesDiffer,
-        effectiveQuantity: laudusIsPrimary && dieselLaudus?.laudus_stock != null
-          ? dieselLaudus.laudus_stock
-          : currentDiesel?.quantity_available ?? null,
-        effectiveSource: laudusIsPrimary && dieselLaudus?.laudus_stock != null ? 'laudus' : 'motil',
+        effectiveQuantity: scopedStockReference(currentDiesel?.warehouse_code,currentDiesel?.quantity_available,dieselLaudus?.laudus_stock,laudusIsPrimary,localReference(currentDiesel)).effective_quantity,
+        effectiveSource: scopedStockReference(currentDiesel?.warehouse_code,currentDiesel?.quantity_available,dieselLaudus?.laudus_stock,laudusIsPrimary,localReference(currentDiesel)).effective_source,
         operationalResolution: dieselOperational?.operational_resolution ?? null,
       } : null,
       reconciliationSummary: summary,

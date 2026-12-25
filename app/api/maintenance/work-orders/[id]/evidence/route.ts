@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, getModuleAccessLevel } from '@/lib/api/module-access';
 import { canBypassAssignedMaintenanceExecution, requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
+import { canSignTechnicianCloseHandoff } from '@/lib/maintenance/work-order-close-delegation';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
@@ -21,7 +22,12 @@ async function authorize(request: NextRequest, workOrderId: string, mode: 'read'
     return { ...context, executionPersonId: null as string | null };
   }
   const executionAccess = await requireAssignedMaintenanceExecution(context, workOrderId);
-  if (!executionAccess.ok) return { ok: false as const, response: executionAccess.response };
+  if (!executionAccess.ok) {
+    if (mode === 'read' && await canSignTechnicianCloseHandoff(context, workOrderId)) {
+      return { ...context, executionPersonId: null as string | null };
+    }
+    return { ok: false as const, response: executionAccess.response };
+  }
   return { ...context, executionPersonId: executionAccess.personId };
 }
 

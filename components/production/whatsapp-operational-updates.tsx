@@ -114,8 +114,9 @@ export function WhatsappOperationalUpdates({mode='overview',variant='area'}:{mod
       {!recoveryOnly&&availableMail?<><p className="font-medium">{count(mail.reports)} versiones de reportes diarios recibidas</p>
         <p className="text-muted-foreground">{count(mail.linked)} de {count(mail.observations)} registros vinculados a equipos{(mail.observations??0)>(mail.linked??0)?<> · <span className="text-foreground">{count((mail.observations??0)-(mail.linked??0))} sin vínculo válido</span></>:null}.</p></>:null}
       {mail?.state==='unavailable'?<p className="text-muted-foreground">No fue posible comprobar los reportes diarios.</p>:null}
-      {!recoveryOnly&&!data.scopeLimited?<p>{summary.observations>0?<><span className="font-medium">{count(summary.reports)} reportes con novedades</span>{summary.pending>0?<> · {count(summary.pending)} bloques informados como pendientes</>:null}.</>:<>Sin novedades clasificadas hoy.</>}</p>:null}
+      {!recoveryOnly&&!data.scopeLimited?<p>{summary.observations>0?<><span className="font-medium">{count(summary.reports)} reportes con novedades</span>{summary.pending>0?<> · {count(summary.pending)} bloques informados como pendientes</>:null}.</>:<> {(mode==='dispatch'&&data.sourceLimitReached)?"Cobertura incompleta; no se puede confirmar que no haya novedades.":"Sin novedades clasificadas hoy."} </>}</p>:null}
       {data.scopeLimited?<p className="text-xs text-muted-foreground">Se muestran los reportes de tu faena. Las novedades sin faena confirmada no se incluyen.</p>:null}
+      {!recoveryOnly&&mode==='dispatch'&&data.scopeLimited&&data.sourceLimitReached&&summary.observations===0?<p className="text-xs text-muted-foreground">Cobertura incompleta de los reportes de tu faena.</p>:null}
       {!recoveryOnly&&!data.scopeLimited&&data.sourceLimitReached?<p className="text-xs text-muted-foreground">Resumen de las fuentes recientes disponibles; cobertura no exhaustiva.</p>:null}
       <p className="text-xs text-muted-foreground">Información reportada; no certifica la ejecución ni reemplaza el estado validado.</p>
       <details className="group border-t border-border pt-2">
