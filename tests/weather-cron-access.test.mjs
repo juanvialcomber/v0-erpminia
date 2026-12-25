@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { z } from 'zod';
+import * as closurePreviewIsolation from '../lib/maintenance/closure-preview-isolation.mjs';
 
 const compile = (path, modules, globals = {}) => {
   const module = { exports: {} };
@@ -28,6 +29,7 @@ test('weather and La Patagua crons reach their handlers without a user session; 
     '@/lib/auth/signed-session': { verifyCustomSession: async () => null },
     '@/lib/maintenance/viewer-mode': { resolveMaintenanceViewerMode: () => 'general' },
     '@/lib/i18n/dictionaries': { LOCALE_COOKIE: 'locale', LOCALE_HEADER: 'x-locale' },
+    '@/lib/maintenance/closure-preview-isolation.mjs': closurePreviewIsolation,
   }, { process: { env: {} }, Headers, URL, console });
   const request = pathname => ({
     nextUrl: new URL('https://example.test' + pathname), url: 'https://example.test' + pathname,
@@ -115,4 +117,22 @@ test('provider failure and database failure never report successful capture', as
   assert.equal(provider.calls.length, 1);
   const database = captureHarness({ insertError: { code: 'test-error' } });
   assert.equal((await database.GET(database.request(database.secret))).status, 503);
+});
+
+test('unqualified closure preview refuses public cron before creating auth or database clients',async()=>{
+  const makeResponse=(status,body)=>({status,body,headers:new Headers(),cookies:{get(){},set(){}}});
+  const forbidden=()=>{throw Error('Candidate preview attempted a live lookup');};
+  const {proxy}=compile('proxy.ts',{
+    'next/server':{NextResponse:{next:forbidden,json:(body,options)=>makeResponse(options.status,body)}},
+    '@supabase/supabase-js':{createClient:forbidden},
+    '@supabase/ssr':{createServerClient:forbidden},
+    '@/lib/auth/signed-session':{verifyCustomSession:forbidden},
+    '@/lib/maintenance/viewer-mode':{resolveMaintenanceViewerMode:forbidden},
+    '@/lib/i18n/dictionaries':{LOCALE_COOKIE:'locale',LOCALE_HEADER:'x-locale'},
+    '@/lib/maintenance/closure-preview-isolation.mjs':closurePreviewIsolation,
+  },{process:{env:{VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'fix/preventive-close-semantics'}},Headers,URL,console});
+  const req=pathname=>({nextUrl:new URL('https://fixture.invalid'+pathname),url:'https://fixture.invalid'+pathname,method:'GET',headers:new Headers(),cookies:{get(){}}});
+  for(const path of ['/api/cron/weather-capture','/api/cron/patagua-reconcile','/auth/login']){
+    const result=await proxy(req(path));assert.equal(result.status,503);assert.equal(result.body.code,'QA_PREVIEW_CONFIG_REQUIRED');
+  }
 });
