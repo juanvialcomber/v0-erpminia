@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { projectKardexRows,latestCount } from '@/lib/bodega/warehouse-kardex.mjs';
 import { stockSearchPattern } from '@/lib/bodega/stock-search-pattern.mjs';
 import { classifyLocationEvidence,warehouseRegistry,negativeStockEvidence } from '@/lib/bodega/location-evidence.mjs';
 import type { LegacyMaterial,MaterialLink,MaterialPosition,MaterialWarehouse,PhysicalObservation,NegativeProduct,NegativeMovement } from '@/lib/bodega/location-evidence.mjs';
@@ -44,12 +45,62 @@ async function warehouseReview(context:OrgContext) {
   }
   return NextResponse.json({registry,negatives:negativeStockEvidence(negatives,products,movements,registry,positions),source:authority.data||null,readOnly:true},{headers});
 }
+async function warehouseKardex(context:OrgContext,request:NextRequest) {
+  const org=context.organizationId;
+  const productId=request.nextUrl.searchParams.get('product')||'';
+  const warehouse=request.nextUrl.searchParams.get('warehouse')||'';
+  const filter=request.nextUrl.searchParams.get('filter')||warehouse;
+  const page=Number(request.nextUrl.searchParams.get('page')||'1');
+  if(!/^[0-9]{1,18}$/.test(productId)||!/^\d{3}$/.test(warehouse)||
+    (filter!==warehouse&&filter!=='all')||!Number.isInteger(page)||page<1||page>1000)
+    return NextResponse.json({error:'Filtro Kardex no válido.'},{status:400,headers});
+  // A current reported negative is necessary to read its reconciliation detail.
+  const [negative,product,mapped]=await Promise.all([
+    context.supabase.schema('integration').from('laudus_product_stock').select('product_external_id',{count:'exact',head:true})
+      .eq('organization_id',org).eq('product_external_id',productId).eq('warehouse_external_id',warehouse).lt('stock',0),
+    context.supabase.schema('integration').from('laudus_products').select('canonical_product_id,inventory_eligibility,reconciliation_status')
+      .eq('organization_id',org).eq('external_id',productId).maybeSingle(),
+    context.supabase.from('warehouses').select('id').eq('organization_id',org).eq('code',warehouse).eq('status','active').maybeSingle(),
+  ]);
+  if(negative.error||negative.count===null||product.error||mapped.error)throw new Error('Unverified Kardex scope');
+  if(negative.count===0||!product.data||product.data.inventory_eligibility!=='eligible'||
+     product.data.reconciliation_status!=='matched'||!product.data.canonical_product_id)
+    return NextResponse.json({error:'Posición operativa no verificada.'},{status:404,headers});
+  let query=context.supabase.schema('integration').from('laudus_product_kardex')
+    .select('movement_external_id,movement_date,movement_type,description,quantity,resulting_stock,synced_at,warehouse_code:source_payload->>warehouseId',{count:'exact'})
+    .eq('organization_id',org).eq('product_external_id',productId);
+  if(filter!=='all')query=query.eq('source_payload->>warehouseId',warehouse);
+  const result=await query.order('movement_date',{ascending:false,nullsFirst:false}).order('movement_external_id',{ascending:false})
+    .order('id',{ascending:false}).range((page-1)*PAGE_SIZE,page*PAGE_SIZE-1);
+  if(result.error||result.count===null||!Array.isArray(result.data)||
+     result.data.length!==Math.max(0,Math.min(PAGE_SIZE,result.count-(page-1)*PAGE_SIZE)))throw new Error('Incomplete Kardex page');
+  let physical=null,queue=null,countStatus='warehouse_unmapped';
+  if(mapped.data?.id) {
+    const canonicalId=product.data.canonical_product_id;
+    const [verified,queued]=await Promise.all([
+      context.supabase.from('bodega_stock_physical_verifications').select('counted_quantity,verified_at')
+        .eq('organization_id',org).eq('canonical_product_id',canonicalId).eq('product_external_id',productId)
+        .eq('warehouse_id',mapped.data.id).order('verified_at',{ascending:false}).limit(2),
+      context.supabase.from('bodega_motil_stock_count_queue_v1').select('counted_quantity,counted_at,decision')
+        .eq('organization_id',org).eq('canonical_product_id',canonicalId).eq('warehouse_id',mapped.data.id)
+        .order('counted_at',{ascending:false}).limit(2),
+    ]);
+    if(verified.error||queued.error||!Array.isArray(verified.data)||!Array.isArray(queued.data))throw new Error('Unverified physical evidence');
+    physical=latestCount(verified.data,'verified_at');queue=latestCount(queued.data,'counted_at');
+    countStatus=(verified.data.length&&!physical)||(queued.data.length&&!queue)?'review':physical||queue?'recorded':'pending';
+  }
+  return NextResponse.json({warehouse,filter,page,pageSize:PAGE_SIZE,total:result.count,
+    movements:projectKardexRows(result.data,filter),physical,queue,countStatus,readOnly:true},{headers});
+}
 export async function GET(request:NextRequest) {
   const access=await requireModuleAccess(request,MODULE_KEYS.BODEGA_INVENTARIO);
   if(!access.authorized)return access.response;
   const context=await getOrganizationContext(request);
   if(!context.ok)return context.response;
   if (access.organizationId !== context.organizationId || access.user.id !== context.userId) return NextResponse.json({error:'Organización no verificada.'},{status:403,headers});
+  if(request.nextUrl.searchParams.get('mode')==='kardex') {
+    try{return await warehouseKardex(context,request);}catch{return NextResponse.json({error:'No se pudo verificar el Kardex y el conteo por bodega.'},{status:503,headers});}
+  }
   if(request.nextUrl.searchParams.get('mode')==='warehouses') {
     try{return await warehouseReview(context);}catch{return NextResponse.json({error:'No se pudo verificar el registro de bodegas y las posiciones negativas.'},{status:503,headers});}
   }
