@@ -1,0 +1,44 @@
+-- MB-11 local transactional cases; fixture IDs synthetic.
+DO $field$
+DECLARE o uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); ed uuid:=gen_random_uuid(); pe uuid:=gen_random_uuid(); worker uuid:=gen_random_uuid(); cargo uuid:=gen_random_uuid(); wo uuid:=gen_random_uuid(); asset uuid:=gen_random_uuid(); r jsonb; n int; e public.work_order_labor_entries%ROWTYPE; st timestamptz:=clock_timestamp(); 
+BEGIN
+ PERFORM set_config('mb09.actor',a::text,true);
+ INSERT INTO profiles(id,organization_id,role,status) VALUES(a,o,'tecnico','active'),(ed,o,'admin','active');
+ INSERT INTO people(id,organization_id,profile_id,employment_status,full_name) VALUES(pe,o,a,'active','Fixture assigned'),(worker,o,ed,'active','Fixture worker');
+ INSERT INTO maintenance_work_orders(id,organization_id,created_by,assigned_person_id,canonical_asset_id,work_type,status,timer_status,actual_duration_hours) VALUES(wo,o,a,pe,asset,'corrective','open','idle',1);
+ PERFORM set_config('mb10.event_fault','field_started',true);
+ BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,pe,'start','open'); RAISE EXCEPTION 'unexpected start success'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'MB10_INJECTED_EVENT_FAILURE' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM maintenance_work_orders WHERE id=wo AND (status<>'open' OR start_date IS NOT NULL)) THEN RAISE EXCEPTION 'partial start commit'; END IF;
+ PERFORM set_config('mb10.event_fault','',true);
+ r:=public.motil_field_action_preview_v2(o,wo,pe,'start','open');
+ IF r->>'status'<>'in_progress' OR NOT EXISTS(SELECT 1 FROM maintenance_work_orders WHERE id=wo AND status='in_progress' AND start_date IS NOT NULL) THEN RAISE EXCEPTION 'start not recorded'; END IF;
+ PERFORM public.motil_field_action_preview_v2(o,wo,pe,'start','in_progress');
+ IF (SELECT count(*) FROM work_order_events WHERE work_order_id=wo AND event_type='field_started')<>1 THEN RAISE EXCEPTION 'start double event'; END IF;
+ BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,pe,'note','open','stale'); RAISE EXCEPTION 'stale note accepted'; EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,pe,'labor','in_progress',NULL,st,st+interval '25 hours'); RAISE EXCEPTION 'invalid hours accepted'; EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
+ BEGIN PERFORM public.motil_field_action_preview_v2(gen_random_uuid(),wo,pe,'note','in_progress','wrong tenant'); RAISE EXCEPTION 'wrong tenant accepted'; EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+ PERFORM set_config('mb10.event_fault','labor_logged',true);
+ BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,pe,'labor','in_progress',NULL,st,st+interval '90 minutes'); RAISE EXCEPTION 'unexpected labor success'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'MB10_INJECTED_EVENT_FAILURE' THEN RAISE; END IF; END;
+ IF EXISTS(SELECT 1 FROM work_order_labor_entries WHERE work_order_id=wo) THEN RAISE EXCEPTION 'partial labor commit'; END IF;
+ PERFORM set_config('mb10.event_fault','',true);
+ r:=public.motil_field_action_preview_v2(o,wo,pe,'labor','in_progress',NULL,st,st+interval '90 minutes');
+ IF (r->>'hours')::numeric<>1.50 OR NOT EXISTS(SELECT 1 FROM work_order_labor_entries l JOIN work_order_events ev ON ev.source_record_id=l.id::text AND ev.work_order_id=l.work_order_id WHERE l.id=(r->>'laborId')::uuid AND l.hours=1.50 AND ev.event_type='labor_logged' AND ev.actor_id=a) THEN RAISE EXCEPTION 'labor receipt mismatch'; END IF;
+ PERFORM set_config('mb10.event_fault','field_note',true);
+ BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,pe,'note','in_progress','fixture'); RAISE EXCEPTION 'unexpected note success'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'MB10_INJECTED_EVENT_FAILURE' THEN RAISE; END IF; END;
+ PERFORM set_config('mb10.event_fault','',true);
+ PERFORM public.motil_field_action_preview_v2(o,wo,pe,'note','in_progress','fixture');
+ BEGIN PERFORM public.motil_add_work_order_labor_preview_v2(o,wo,pe,1,0,NULL); RAISE EXCEPTION 'assigned no ED module accepted'; EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+ PERFORM set_config('mb09.actor',ed::text,true);
+ BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,worker,'note','in_progress','ED not assigned'); RAISE EXCEPTION 'ED field bypass'; EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+ PERFORM set_config('mb10.event_fault','labor_added',true);
+ BEGIN PERFORM public.motil_add_work_order_labor_preview_v2(o,wo,worker,2,100,NULL); RAISE EXCEPTION 'unexpected module labor success'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'MB10_INJECTED_EVENT_FAILURE' THEN RAISE; END IF; END;
+ IF (SELECT count(*) FROM work_order_labor_entries WHERE work_order_id=wo)<>1 THEN RAISE EXCEPTION 'partial module labor commit'; END IF;
+ PERFORM set_config('mb10.event_fault','',true);
+ e:=public.motil_add_work_order_labor_preview_v2(o,wo,worker,2,100,NULL);
+ IF e.hours<>2 OR NOT EXISTS(SELECT 1 FROM work_order_events WHERE work_order_id=wo AND event_type='labor_added' AND actor_id=ed AND source_record_id=e.id::text) THEN RAISE EXCEPTION 'module labor receipt mismatch'; END IF;
+ UPDATE maintenance_work_orders SET status='completed' WHERE id=wo;
+ BEGIN PERFORM public.motil_add_work_order_labor_preview_v2(o,wo,worker,1,0,NULL); RAISE EXCEPTION 'late module labor accepted'; EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ PERFORM set_config('mb09.actor',a::text,true);
+ BEGIN PERFORM public.motil_field_action_preview_v2(o,wo,pe,'note','completed','late'); RAISE EXCEPTION 'late field note accepted'; EXCEPTION WHEN SQLSTATE '55000' THEN NULL; END;
+ IF (SELECT count(*) FROM work_order_labor_entries WHERE work_order_id=wo)<>2 THEN RAISE EXCEPTION 'late labor changed record'; END IF;
+END;$field$;

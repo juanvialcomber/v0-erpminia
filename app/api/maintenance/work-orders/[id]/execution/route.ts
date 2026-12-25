@@ -1,13 +1,14 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } from '@/lib/maintenance/atomic-close-api.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { getMaintenanceWorkOrderScope, requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { summarizeWorkOrderPersonHours } from '@/lib/maintenance/work-order-person-hours.mjs';
-import { changeWorkOrderSupport, isWorkOrderSupportId, readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
-import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopHeadCanAccessAssignee, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
+import { isWorkOrderSupportId, readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
+import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
 
 const SUPPORT_LOCKED = new Set(['completed', 'closed', 'cancelled', 'canceled']);
 const ORDER_FIELDS = 'id, work_order_number, title, description, status, assigned_to_name, assigned_person_id, workshop_site, scheduled_date, start_date, completion_date, actual_duration_hours, down_time_hours, root_cause, preventive_actions, canonical_asset_id, meter_reading, meter_unit, meter_exit_reading';
@@ -138,6 +139,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if(!atomicClosePreviewAllowed(process.env)){const result=atomicCloseUnavailable();return NextResponse.json(result.body,{status:result.status});}
   const access = await requireModuleAccess(request, MODULE_KEYS.MANT_OPERACIONES, true);
   if (!access.authorized) return access.response;
   const context = await getOrganizationContext(request);
@@ -155,79 +157,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const body = (await request.json()) as ExecutionPayload;
 
     if (body.action === 'add_support' || body.action === 'remove_support' || body.action === 'set_support_hours') {
-      if (!isWorkOrderSupportId(body.technicianId)) return NextResponse.json({ error: 'Selecciona una persona válida.' }, { status: 400 });
-      const personId = body.technicianId.toLowerCase();
-      const { data: order, error: orderError } = await context.supabase
-        .from('maintenance_work_orders')
-        .select('status, assigned_person_id, canonical_asset_id, workshop_site, support_people, updated_at')
-        .eq('organization_id', context.organizationId).eq('id', id).maybeSingle();
-      if (missingSupportColumn(orderError)) return NextResponse.json({ error: 'El registro de apoyos aún no está habilitado.' }, { status: 503 });
-      if (orderError) throw orderError;
-      if (!order) return NextResponse.json({ error: 'La orden no existe' }, { status: 404 });
-      if (SUPPORT_LOCKED.has(order.status)) return NextResponse.json({ error: 'La OT cerrada o anulada no admite cambios de apoyos.' }, { status: 409 });
-      const workshopScope = await resolveWorkshopHeadScope(context);
-      if (!workshopHeadCanAccessOrder(workshopScope, order)) return NextResponse.json({ error: 'No puedes modificar una OT de otro taller.' }, { status: 403 });
-      let personName: string | null = null;
-      if (body.action === 'add_support') {
-        const { data: person, error } = await context.supabase.from('people')
-          .select('id,full_name,role_title')
-          .eq('organization_id', context.organizationId).eq('id', personId)
-          .eq('employment_status', 'active').maybeSingle();
-        if (error) throw error;
-        if (!person) return NextResponse.json({ error: 'El apoyo debe ser una persona activa de la organización.' }, { status: 400 });
-        if (!workshopHeadCanAccessAssignee(workshopScope, person)) return NextResponse.json({ error: 'La persona está fuera del taller permitido.' }, { status: 403 });
-        personName = person.full_name;
-      }
-      if (body.action === 'set_support_hours' || body.supportHours !== undefined) {
-        const { count, error } = await context.supabase.from('work_order_labor_entries')
-          .select('id', { head: true, count: 'exact' }).eq('organization_id', context.organizationId)
-          .eq('work_order_id', id).eq('technician_id', personId);
-        if (error) throw error;
-        if (count !== 0) return NextResponse.json({ error: 'Esta persona ya tiene mano de obra registrada. Gestiona sus horas en Mano de obra.' }, { status: 409 });
-      }
-      const result = changeWorkOrderSupport(order.support_people, order.assigned_person_id, body.action, personId, personName, body.supportHours);
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
-      if (!result.changed) return NextResponse.json({ data: result.roster });
-      const mutation = context.supabase.from('maintenance_work_orders')
-        .update({ support_people: result.roster, updated_at: new Date().toISOString() })
-        .eq('organization_id', context.organizationId).eq('id', id).eq('status', order.status);
-      const guarded = order.updated_at == null ? mutation.is('updated_at', null) : mutation.eq('updated_at', order.updated_at);
-      const { data: updated, error } = await guarded.select('id').maybeSingle();
-      if (error) throw error;
-      if (!updated) return NextResponse.json({ error: 'La OT cambió. Actualiza la ficha antes de volver a guardar.' }, { status: 409 });
-      const { error: eventError } = await context.supabase.from('work_order_events').insert({
-        organization_id: context.organizationId, work_order_id: id, canonical_asset_id: order.canonical_asset_id,
-        event_type: 'work_order_updated', event_at: new Date().toISOString(), actor_id: context.authUserId,
-        source_table: 'maintenance_work_orders', source_record_id: id,
-        summary: body.action === 'add_support' ? 'Apoyo agregado a la orden' : body.action === 'remove_support' ? 'Apoyo retirado de la orden' : 'Horas del apoyo actualizadas',
-        payload: { changed_fields: ['support_people'], person_id: personId, operation: body.action,
-          ...(body.supportHours !== undefined ? {
-            worked_hours: result.roster.find(row => row.person_id === personId)?.worked_hours ?? null,
-            previous_worked_hours: readWorkOrderSupport(order.support_people).find(row => row.person_id === personId)?.worked_hours ?? null,
-          } : {}),
-        },
+      if (!isWorkOrderSupportId(body.technicianId) || (body.supportHours!==undefined && !['number','string'].includes(typeof body.supportHours))) return NextResponse.json({ error: 'Selecciona una persona y horas válidas.' }, { status: 400 });
+      const {data,error}=await context.supabase.rpc('motil_change_work_order_support_preview_v2',{
+        p_org:context.organizationId,p_ot:id,p_action:body.action,p_person:body.technicianId,
+        p_hours:body.supportHours===undefined?null:String(body.supportHours),
       });
-      if (eventError) console.error('Work order support audit event failed', eventError.code);
-      return NextResponse.json({ data: result.roster });
+      if(error){const result=atomicWriterError(error);return NextResponse.json(result.body,{status:result.status});}
+      return NextResponse.json({data});
     }
 
     if (body.action === 'install_part' || body.action === 'return_part') {
-      if (!body.workOrderPartId || !body.quantity || body.quantity <= 0) return NextResponse.json({ error: 'Repuesto y cantidad son obligatorios' }, { status: 400 });
-      const functionName = body.action === 'install_part' ? 'install_work_order_part' : 'return_work_order_part';
-      const { data, error } = await context.supabase.rpc(functionName, {
-        p_organization_id: context.organizationId,
-        p_work_order_part_id: body.workOrderPartId,
-        p_quantity: body.quantity,
-        p_actor_id: context.userId,
-        p_actor_name: null,
-        p_notes: body.notes || null,
+      if (!body.workOrderPartId || typeof body.quantity!=='number' || !Number.isSafeInteger(body.quantity) || body.quantity<=0) return NextResponse.json({ error: 'Repuesto y cantidad entera positiva son obligatorios' }, { status: 400 });
+      const {data,error}=await context.supabase.rpc('motil_execution_part_preview_v1',{
+        p_org:context.organizationId,p_ot:id,p_part:body.workOrderPartId,p_action:body.action,p_quantity:body.quantity,p_notes:body.notes||null,
       });
-      if (error) throw error;
-      return NextResponse.json({ data });
+      if(error){const result=atomicWriterError(error);return NextResponse.json(result.body,{status:result.status});}
+      return NextResponse.json({data});
     }
 
     if (body.action === 'add_labor') {
-      if (!body.technicianId || !body.hours || body.hours <= 0) return NextResponse.json({ error: 'Persona y horas son obligatorias' }, { status: 400 });
+      if (!body.technicianId || typeof body.hours !== 'number' || !Number.isFinite(body.hours) || body.hours <= 0 || (body.hourlyCost !== undefined && (typeof body.hourlyCost !== 'number' || !Number.isFinite(body.hourlyCost) || body.hourlyCost < 0))) return NextResponse.json({ error: 'Persona y horas son obligatorias' }, { status: 400 });
       const { data: worker, error: workerError } = await context.supabase
         .from('people')
         .select('id,full_name,employment_status')
@@ -237,38 +186,30 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         .maybeSingle();
       if (workerError) throw workerError;
       if (!worker) return NextResponse.json({ error: 'La persona seleccionada no está activa en el maestro de personas.' }, { status: 400 });
-      const { data, error } = await context.supabase.rpc('add_work_order_labor', {
-        p_organization_id: context.organizationId,
-        p_work_order_id: id,
-        p_technician_id: worker.id,
-        p_technician_name: worker.full_name,
+      const { data, error } = await context.supabase.rpc('motil_add_work_order_labor_preview_v2', {
+        p_org: context.organizationId,
+        p_ot: id,
+        p_worker: worker.id,
         p_hours: body.hours,
-        p_hourly_cost: Math.max(0, Number(body.hourlyCost || 0)),
+        p_hourly_cost: body.hourlyCost ?? 0,
         p_notes: body.notes || null,
-        p_actor_id: context.userId,
       });
-      if (error) throw error;
+      if (error) {
+        if (['42501','55000','22023'].includes(error.code || '')) return NextResponse.json({error:'No se pudo registrar la mano de obra. Actualiza la ficha y revisa los datos.'},{status:error.code==='42501'?403:error.code==='55000'?409:400});
+        throw error;
+      }
       return NextResponse.json({ data }, { status: 201 });
     }
 
     if (body.action === 'add_external_service') {
-      const amount = Number(body.amount || 0);
-      if (!body.providerName?.trim() || !body.serviceDescription?.trim() || !Number.isFinite(amount) || amount < 0) return NextResponse.json({ error: 'Proveedor, servicio y monto válido son obligatorios' }, { status: 400 });
-
-      const { data, error } = await context.supabase.from('work_order_external_services').insert({
-        organization_id: context.organizationId,
-        work_order_id: id,
-        provider_name: body.providerName.trim(),
-        service_description: body.serviceDescription.trim(),
-        document_number: body.documentNumber?.trim() || null,
-        service_date: body.serviceDate || new Date().toISOString().slice(0, 10),
-        amount,
-        status: body.serviceStatus || 'approved',
-        notes: body.notes || null,
-        created_by: context.userId,
-      }).select('*').single();
-      if (error) throw error;
-      return NextResponse.json({ data }, { status: 201 });
+      const amount=Number(body.amount??0),status=body.serviceStatus??'approved';
+      if(!body.providerName?.trim()||!body.serviceDescription?.trim()||!Number.isFinite(amount)||amount<0||!['pending','approved','completed'].includes(status))return NextResponse.json({error:'Proveedor, servicio y monto válido son obligatorios'},{status:400});
+      const {data,error}=await context.supabase.rpc('motil_add_external_service_preview_v1',{
+        p_org:context.organizationId,p_ot:id,p_provider:body.providerName.trim(),p_description:body.serviceDescription.trim(),
+        p_document:body.documentNumber?.trim()||null,p_service_date:body.serviceDate||new Date().toISOString().slice(0,10),p_amount:amount,p_status:status,p_notes:body.notes||null,
+      });
+      if(error){const result=atomicWriterError(error);return NextResponse.json(result.body,{status:result.status});}
+      return NextResponse.json({data},{status:201});
     }
 
     return NextResponse.json({ error: 'Acción no soportada' }, { status: 400 });

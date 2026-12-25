@@ -37,3 +37,7 @@ node --test scripts/test-maintenance-close-real-schema.mjs
 
 # MB-10: isolated writer rollback and real API receipt concurrency.
 node --test scripts/test-maintenance-close-preview.mjs
+
+# MB-11: remaining closure writers and timer races, isolated databases only.
+node --test scripts/test-maintenance-close-writers-mb11.mjs
+node --test scripts/test-maintenance-timer-writers.mjs

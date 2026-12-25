@@ -189,7 +189,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
         </header>
         <WorkOrderExecutionPanel workOrderId={id} canEditMeters={canEdit} onMetersSaved={mutate} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} readOnly />
         <WorkOrderFluidUsagePanel workOrderId={id} readOnly />
-        <WorkOrderWastePanel workOrderId={id} readOnly />
+        <WorkOrderWastePanel workOrderId={id} />
         <WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} />
       </div>
     );
@@ -493,3 +493,4 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
     </details>
   </div>;
 }
+

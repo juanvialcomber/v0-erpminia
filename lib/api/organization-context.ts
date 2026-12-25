@@ -107,6 +107,10 @@ function isAssignedWorkOrderExecutionMutation(request: NextRequest) {
     return true;
   }
 
+  // Waste logistics has its own assigned-executor/ED checks; the exact route only.
+  if (method === 'PATCH' && /^\/api\/maintenance\/work-orders\/[^/]+\/waste$/.test(path)) {
+    return true;
+  }
   if (method === 'POST' && /^\/api\/maintenance\/work-orders\/[^/]+\/(?:fluids\/closure|waste)$/.test(path)) {
     return true;
   }
@@ -239,3 +243,4 @@ export async function getOrganizationContext(
     supabase,
   };
 }
+

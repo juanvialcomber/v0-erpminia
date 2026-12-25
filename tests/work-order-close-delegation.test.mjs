@@ -90,8 +90,14 @@ test('delegated technician can add waste but not update existing disposal or upl
   const waste=readFileSync('app/api/maintenance/work-orders/[id]/waste/route.ts','utf8');
   const post=waste.slice(waste.indexOf('export async function POST'),waste.indexOf('export async function PATCH'));
   const patch=waste.slice(waste.indexOf('export async function PATCH'));
-  assert.match(post,/canSignTechnicianCloseHandoff\(context, id\)/);
-  assert.match(post,/delegated && order.status !== 'in_progress'/);
+  assert.match(waste,/canSignTechnicianCloseHandoff\(context, id\)/);
+  assert.match(post,/mutateWaste\(request,params,'generate'\)/);
+  assert.match(patch,/mutateWaste\(request,params,'logistics'\)/);
+  assert.match(waste,/mode==='generate'&&!baseWrite&&await canSignTechnicianCloseHandoff/);
+  assert.match(waste,/motil_record_standalone_waste_v2/);
+  const atomicWaste=readFileSync('docs/production/sql/maintenance-waste-writers-v2.review.sql','utf8');
+  assert.match(atomicWaste,/p_mode='generate' AND r='tecnico' AND w.status='in_progress'/);
+  assert.match(atomicWaste,/p_mode='logistics'/);
   assert.doesNotMatch(patch,/canSignTechnicianCloseHandoff/);
   const evidence=readFileSync('app/api/maintenance/work-orders/[id]/evidence/route.ts','utf8');
   assert.match(evidence,/mode === 'read' && await canSignTechnicianCloseHandoff/);

@@ -66,8 +66,12 @@ test('generic work-order completion cannot bypass the dedicated close authority'
   assert.match(tires, /statusAfter = 'in_repair'/);
   assert.match(tires, /requireOperationalMaintenanceWorkOrder/);
   assert.match(tires, /from\('tire_master'\)[\s\S]*?\.eq\('organization_id', context\.organizationId\)/);
-  assert.match(field, /startUpdate\.eq\('status', workOrder\.status\)/);
-  assert.match(field, /if \(!started\) return NextResponse\.json/);
+  const fieldAtomic=await readFile(new URL('../docs/production/sql/maintenance-field-writers-v2.review.sql', import.meta.url),'utf8');
+  assert.match(field,/motil_field_action_preview_v2/);
+  assert.match(field,/p_expected_status:workOrder.status/);
+  assert.match(fieldAtomic,/w.status IS DISTINCT FROM p_expected_status/);
+  assert.match(fieldAtomic,/FOR UPDATE/);
+  assert.match(fieldAtomic,/w.assigned_person_id IS DISTINCT FROM p_person/);
 });
 
 

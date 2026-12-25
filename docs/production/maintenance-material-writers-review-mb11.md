@@ -1,0 +1,22 @@
+# MB-11 material, stock and purchase writer review
+
+Inputs: `juanvialcomber/v0-erpminia` PR #311 head `52589a98bb9848330451c0c2fb899a465c49bb1e` and read-only deployed function metadata. No data rows retrieved or changed. This directory is an unpublished review artifact, not a migration.
+
+Repo review files: docs/production/sql/maintenance-material-writers-v2.review.sql, scripts/fixtures/maintenance-material-writers-preimage.review.json, tests/maintenance-material-writers-v2-static.test.mjs. The parent MB-11 runner qualifies only three install/return functions; remaining six retain static-only status. No migration or production apply.
+
+## Intent
+- Install and both return overloads: non-locking tenant-scoped parent discovery (except explicit parent), OT lock, re-read same child and unchanged binding. No terminal status denial. Preserve existing events, updates and stock semantics. NULL quantities rejected on previously unchecked overloads.
+- New issues/reservations: existing parent-first locks retained; terminal check after lock and tenant authorization, allow pre-start.
+- Coverage: lock on initial OT read; skip automatic reservations for completed/cancelled/closed, preserve the live coverage recalculation. Release remains allowed for terminal reconciliation and locks parent first.
+- Vouchers: idempotent create replay before terminal gate; lock existing parent before explicitly locking voucher, re-check association. Preserve later actor capability, idempotency, delivery-only terminal restriction, cancel/reject/approval semantics.
+- Requirements upsert/replace/cancel already lock OT. Separate policy approval required for changing closed requirements, and direct child DML/grants, trigger and ancestor locks need the broader MB-11 gate.
+- No change to receipt snapshots, purchase writer, weighted purchase costs, permissions, historical OT, stock ledger semantics or preview readiness.
+
+## Fixture requirements (not executed)
+1. PostgreSQL disposable fixture with exact preimage and types, triggers/FKs, RLS/role privileges. Verify pg_get_functiondef hashes in manifest and effective grants (deployed listed RPCs are service_role-only); apply candidate in a transaction and rollback; do not substitute a production project.
+2. Parent races with two sessions: A holds closing lock, B install/return/voucher/create/issue/reserve/release must wait; after A commits closed, pre-existing installation/return/release and replay follow current policies, fresh issue/reserve/delivery fail with zero side effects. Reverse order closing sees committed current facts. Validate lock-clock ordering, tenant mismatch, parent rebind while waiting, no duplicate events.
+3. Prestart issue/reserve still succeeds; no in_progress-only predicate. Install/return both overloads after close preserve quantities, stock, audit events, cost; no writes to historical close snapshot or frozen receipt (verify hashes before/after). Null/over-limit quantity, event failure and rollback.
+4. Voucher same request-id exact replay after close succeeds and mismatched replay fails. Existing approved delivery gate remains active. Cancel/reject cleanup after terminal still follows original permissions and state. Race voucher create/approve/deliver with close and direct child DML. Cross-OT multistock lock order is NOT certified.
+5. Refresh terminal updates current derived projection without reserve; release restores actual stock reservation; verify upsert/replace/cancel behavior against current policy. Validate grants, role scope, service-role identity, indirect triggers, and no cross-tenant leakage.
+6. Purchases remain HOLD: receive_purchase_order selects stock by organization + part_code but actual unique indexes also distinguish batch and warehouse. p_warehouse_code currently writes only receipt. Resolve canonical scope first; prove parent link from header and request-lines, ordered OT/request/order locks and immutable links reverified after locking; inspect award_intake_quotation quote→intake→OT inversion and all direct request writers before changing. Test OT-less/closed receipt, multi-OT linked line, two cross-stock OCs, weighted costs/decimal precision, lot/warehouse selection, duplicate stock creation and rollback. No inferred link or new close restriction. No SQL receipt patch.
+7. Keep preview readiness false until real checks pass; no production mutation or branch changes authorized.

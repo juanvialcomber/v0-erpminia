@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable } from '@/lib/maintenance/atomic-close-api.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
@@ -8,6 +9,7 @@ import { isStaleWorkOrderTimer } from '@/lib/maintenance/work-order-terrain-inpu
 import { resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if(!atomicClosePreviewAllowed(process.env)){const result=atomicCloseUnavailable();return NextResponse.json(result.body,{status:result.status});}
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
@@ -84,6 +86,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }, { status: 409 });
   }
 
+  // Only the isolated preview may use the MB-11 candidate. A missing
+  // capability must not silently fall through to the legacy timer writer.
+  if (process.env.VERCEL_ENV === 'preview') {
+    const capability = await context.supabase.rpc('motil_timer_writer_preview_ready_v1');
+    if (capability.error || capability.data !== true) {
+      return NextResponse.json({ ok: false, error: 'El cronómetro no está habilitado en este preview aislado.' }, { status: 503 });
+    }
+  }
+
   const { data, error } = await context.supabase.rpc('switch_work_order_timer', {
     p_organization_id: context.organizationId,
     p_from_work_order_id: fromWorkOrderId,
@@ -95,6 +106,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   if (error?.code === 'P0002') return NextResponse.json({ ok: false, error: 'OT no encontrada.' }, { status: 404 });
   if (error?.code === '22023') return NextResponse.json({ ok: false, error: error.message || 'Cambio de OT inválido.' }, { status: 400 });
+  if (error?.code === '42501') return NextResponse.json({ ok: false, error: 'No tienes autorización para cambiar estas OT.' }, { status: 403 });
+  if (error?.message === 'TIMER_RECOVERY_REQUIRED') return NextResponse.json({ ok: false, error: 'Confirma primero la fecha y hora real de pausa de la OT anterior.' }, { status: 409 });
+  if (error?.message === 'TIMER_ORDER_NOT_ACTIVE') return NextResponse.json({ ok: false, error: 'Una de las OT ya no está disponible para registrar tiempo.' }, { status: 409 });
   if (error?.code === '55000' || error?.code === '23505') {
     return NextResponse.json({ ok: false, error: error.message || 'No se pudo cambiar de OT por un conflicto de cronómetro.' }, { status: 409 });
   }
