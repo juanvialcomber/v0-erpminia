@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 const exportSchema = z.object({
   format: z.enum(['json', 'csv']).default('json'),
-  documentIds: z.array(z.string().uuid()).optional(),
+  documentIds: z.array(z.guid()).optional(),
   filters: z.object({
     module: z.string().default('prevención'),
     status: z.string().optional(),
@@ -138,7 +138,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error('[v0] Export error:', error);
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Parámetros inválidos', details: error.errors }, { status: 400 });
+      return NextResponse.json({ error: 'Parámetros inválidos', details: error.issues }, { status: 400 });
     }
     return NextResponse.json({ error: 'La exportación falló' }, { status: 500 });
   }

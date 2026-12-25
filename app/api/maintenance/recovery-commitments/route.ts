@@ -13,10 +13,10 @@ const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value=>Number.isFinite
 const note=z.string().trim().min(10).max(1000).refine(value=>!isReservedRecoveryNote(value));
 const digest=z.string().regex(/^[a-f0-9]{64}$/);
 const changeSchema=z.discriminatedUnion('action',[
-  z.object({action:z.literal('create'),assetId:z.string().uuid(),orderId:z.string().uuid(),sourceRowId:z.string().uuid(),sourceVersion:digest,orderScope:digest,confirmLink:z.literal(true),assigneeId:z.string().uuid(),dueDate:date,note}).strict(),
-  z.object({action:z.literal('reschedule'),id:z.string().uuid(),revision:z.number().int().positive(),assigneeId:z.string().uuid(),dueDate:date,note,refreshRestriction:z.boolean().optional()}).strict(),
-  z.object({action:z.literal('revalidate'),id:z.string().uuid(),revision:z.number().int().positive(),assetId:z.string().uuid(),orderId:z.string().uuid(),sourceRowId:z.string().uuid(),sourceVersion:digest,orderScope:digest,confirmLink:z.literal(true),assigneeId:z.string().uuid(),note}).strict(),
-  z.object({action:z.literal('confirm'),id:z.string().uuid(),revision:z.number().int().positive(),note}).strict(),
+  z.object({action:z.literal('create'),assetId:z.guid(),orderId:z.guid(),sourceRowId:z.guid(),sourceVersion:digest,orderScope:digest,confirmLink:z.literal(true),assigneeId:z.guid(),dueDate:date,note}).strict(),
+  z.object({action:z.literal('reschedule'),id:z.guid(),revision:z.number().int().positive(),assigneeId:z.guid(),dueDate:date,note,refreshRestriction:z.boolean().optional()}).strict(),
+  z.object({action:z.literal('revalidate'),id:z.guid(),revision:z.number().int().positive(),assetId:z.guid(),orderId:z.guid(),sourceRowId:z.guid(),sourceVersion:digest,orderScope:digest,confirmLink:z.literal(true),assigneeId:z.guid(),note}).strict(),
+  z.object({action:z.literal('confirm'),id:z.guid(),revision:z.number().int().positive(),note}).strict(),
 ]);
 const error=(message:string,status:number)=>NextResponse.json({error:message},{status,headers});
 const receipt=(item:unknown)=>NextResponse.json({item},{headers});
@@ -29,10 +29,10 @@ export async function GET(request:NextRequest){
   const day=recoveryLocalDay();
   const linkAssetId=request.nextUrl.searchParams.get('linkAssetId');
   if(linkAssetId!==null){
-    if(!z.string().uuid().safeParse(linkAssetId).success)return error('Equipo no válido',400);
+    if(!z.guid().safeParse(linkAssetId).success)return error('Equipo no válido',400);
     if(!await canManageRecovery(context))return error('Tu cargo no puede validar la vinculación.',403);
     const commitmentId=request.nextUrl.searchParams.get('commitmentId');
-    if(commitmentId!==null&&!z.string().uuid().safeParse(commitmentId).success)return error('Compromiso no válido',400);
+    if(commitmentId!==null&&!z.guid().safeParse(commitmentId).success)return error('Compromiso no válido',400);
     let original: {sourceRowId:string;startedOn:string;workOrderId:string|null}|undefined;
     if(commitmentId!==null){
       const current=await context.supabase.from('motil_operational_commitments').select(recoveryColumns)
@@ -47,7 +47,7 @@ export async function GET(request:NextRequest){
     return NextResponse.json(evidence,{headers});
   }
   const assetId=request.nextUrl.searchParams.get('assetId');
-  if(assetId!==null&&!z.string().uuid().safeParse(assetId).success)return error('Equipo no válido',400);
+  if(assetId!==null&&!z.guid().safeParse(assetId).success)return error('Equipo no válido',400);
   return NextResponse.json(await loadRecoveryCommitments(context,day,request.nextUrl.searchParams.get('assignees')==='1',assetId??undefined),{headers});
 }
 export async function POST(request:NextRequest){

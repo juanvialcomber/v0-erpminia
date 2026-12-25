@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const workflow = read('../.github/workflows/motil-nightly-quality.yml');
@@ -35,39 +32,85 @@ test('QA cannot assign Copilot, access production credentials or publish changes
   assert.match(workflow, /pnpm audit --prod --audit-level high/);
 });
 
-function runReport(outcomes = {}) {
-  const lines = workflow.match(/      - name: Publish MOTIL diagnosis[\s\S]+?        run: \|\n([\s\S]+)$/)?.[1];
-  assert.ok(lines);
-  const dir = mkdtempSync(join(tmpdir(), 'motil-nightly-summary-'));
-  const result = join(dir, 'summary.md');
+import { CHECKS, createReport, renderSummary } from '../scripts/motil-nightly-report.mjs';
+
+function env(overrides = {}) {
+  return { GITHUB_REPOSITORY: 'juanvialcomber/v0-erpminia', GITHUB_SHA: 'a'.repeat(40),
+    GITHUB_RUN_ID: '123', GITHUB_RUN_ATTEMPT: '1', GITHUB_EVENT_NAME: 'schedule',
+    ...Object.fromEntries(CHECKS.map(([, key]) => [key, 'success'])), ...overrides };
+}
+test('every existing check is captured exactly once, including public browser QA', () => {
+  assert.equal(CHECKS.length, 10);
+  assert.equal(new Set(CHECKS.map(([id]) => id)).size, 10);
+  for (const [id, key] of CHECKS) {
+    assert.match(workflow, new RegExp('id: ' + id + '\\n'));
+    assert.ok(workflow.includes(key + ': ${{ steps.' + id + '.outcome }}'));
+  }
+  assert.match(workflow, /node qa\/playwright\/smoke.cjs/);
+  assert.match(workflow, /retention-days: 7/);
+  assert.match(workflow, /name: motil-nightly-report/);
+  assert.equal((workflow.match(/runs-on:/g) || []).length, 1);
+});
+test('green receipt is versioned, tied to exact commit and run, no extra secrets', () => {
+  const r = createReport(env({ SECRET: 'not-for-output' }), new Date('2026-12-25T12:00:00Z'));
+  assert.deepEqual(r.counts, { passed: 10, failed: 0, incomplete: 0 });
+  assert.equal(r.outcome, 'passed');
+  assert.equal(r.schemaVersion, 1);
+  assert.equal(r.commit, 'a'.repeat(40));
+  assert.equal(r.runId, '123');
+  assert.equal(r.generatedAt, '2026-12-25T12:00:00.000Z');
+  assert.equal(r.firstFailure, null);
+  assert.ok(!JSON.stringify(r).includes('not-for-output'));
+  assert.match(renderSummary(r), /10 pasaron · 0 fallaron · 0 sin completar/);
+});
+test('failure identifies first failing check and distinguishes skipped browser checks', () => {
+  const r = createReport(env({ BUILD_RESULT: 'failure', AUDIT_RESULT: 'skipped', BROWSER_INSTALL_RESULT: 'skipped', CHROMIUM_RESULT: 'skipped', BROWSER_QA_RESULT: 'skipped' }));
+  assert.equal(r.firstFailure.id, 'build');
+  assert.equal(r.outcome, 'failed');
+  assert.deepEqual(r.counts, { passed: 5, failed: 1, incomplete: 4 });
+  assert.match(renderSummary(r), /Primero corrige:\*\* Compilación y regresiones/);
+});
+test('cancelled, missing and unknown outcomes are incomplete, not success', () => {
+  for (const value of ['cancelled', 'skipped', '', 'unknown']) {
+    const r = createReport(env({ BROWSER_QA_RESULT: value }));
+    assert.equal(r.outcome, 'incomplete');
+    assert.equal(r.counts.incomplete, 1);
+    assert.match(renderSummary(r), /Corrida incompleta/);
+  }
+});
+test('public browser QA failure is an actionable failure, not a green build', () => {
+  const r = createReport(env({ BROWSER_QA_RESULT: 'failure', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_RUN_ATTEMPT: '2' }));
+  assert.equal(r.firstFailure.id, 'browser_qa');
+  assert.equal(r.runAttempt, 2);
+  assert.match(renderSummary(r), /Manual/);
+  assert.match(renderSummary(r), /QA público escritorio y móvil/);
+});
+test('receipt refuses absent or malformed run identity', () => {
+  assert.throws(() => createReport(env({ GITHUB_SHA: 'missing' })), /invalid GitHub run identity/);
+  assert.throws(() => createReport(env({ GITHUB_REPOSITORY: 'other/repo' })), /invalid GitHub run identity/);
+});
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+test('entry point writes machine-readable receipt and Spanish job summary for the same run', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'motil-nightly-receipt-'));
+  const reportPath = join(dir, 'report.json');
+  const summaryPath = join(dir, 'summary.md');
   try {
-    execFileSync('bash', ['-c', lines.split('\n').map(line => line.replace(/^ {10}/, '')).join('\n')], {
-      env: { ...process.env, GITHUB_STEP_SUMMARY: result, GITHUB_EVENT_NAME: 'schedule',
-        GITHUB_SHA: '1234567', GITHUB_RUN_ID: '123', CHECKOUT_RESULT: 'success',
-        PNPM_RESULT: 'success', NODE_RESULT: 'success', INSTALL_RESULT: 'success',
-        SECRET_SCAN_RESULT: 'success', BUILD_RESULT: 'success', AUDIT_RESULT: 'success', ...outcomes },
+    execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/motil-nightly-report.mjs', import.meta.url))], {
+      env: { ...process.env, ...env({ BROWSER_QA_RESULT: 'failure' }), REPORT_PATH: reportPath, GITHUB_STEP_SUMMARY: summaryPath },
     });
-    return readFileSync(result, 'utf8');
+    const receipt = JSON.parse(readFileSync(reportPath, 'utf8'));
+    const summary = readFileSync(summaryPath, 'utf8');
+    assert.equal(receipt.outcome, 'failed');
+    assert.equal(receipt.firstFailure.id, 'browser_qa');
+    assert.ok(summary.includes(receipt.runUrl));
+    assert.ok(summary.includes(receipt.commit));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}
-
-test('a green nightly report names the commit and links this run', () => {
-  const report = runReport();
-  assert.match(report, /Programada.*1234567/);
-  assert.match(report, /7 pasaron · 0 fallaron · 0 sin completar/);
-  assert.match(report, /actions\/runs\/123/);
-});
-
-test('a failure points to the first failed check and does not count a skipped audit', () => {
-  const report = runReport({ BUILD_RESULT: 'failure', AUDIT_RESULT: 'skipped' });
-  assert.match(report, /Primero corrige:\*\* Compilación y regresiones/);
-  assert.match(report, /5 pasaron · 1 fallaron · 1 sin completar/);
-  assert.match(report, /Dependencias de producción \| No se ejecutó/);
-});
-
-test('missing outcomes do not turn a partial run green', () => {
-  assert.match(runReport({ AUDIT_RESULT: '' }), /Corrida incompleta/);
-  assert.doesNotMatch(runReport({ AUDIT_RESULT: '' }), /No hay una corrección pendiente/);
 });

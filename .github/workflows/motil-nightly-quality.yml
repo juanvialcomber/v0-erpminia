@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     if: github.repository == 'juanvialcomber/v0-erpminia' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 18
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
@@ -48,9 +48,23 @@ jobs:
       - name: Audit runtime dependencies without dispatching repairs
         id: audit
         run: pnpm audit --prod --audit-level high
+      - name: Install browser QA dependency
+        id: browser_install
+        run: npm ci --prefix qa/playwright --no-audit --no-fund --ignore-scripts
+      - name: Install Chromium for public browser QA
+        id: chromium
+        run: ./qa/playwright/node_modules/.bin/playwright install --with-deps chromium
+      - name: Public desktop and mobile browser QA
+        id: browser_qa
+        env:
+          MOTIL_QA_URL: https://www.motil.app
+          MOTIL_QA_HSE_OT: '1'
+        run: node qa/playwright/smoke.cjs
       - name: Publish MOTIL diagnosis
+        id: diagnosis
         if: ${{ always() && !cancelled() }}
         env:
+          REPORT_PATH: ${{ runner.temp }}/motil-nightly-report.json
           CHECKOUT_RESULT: ${{ steps.checkout.outcome }}
           PNPM_RESULT: ${{ steps.pnpm.outcome }}
           NODE_RESULT: ${{ steps.node.outcome }}
@@ -58,56 +72,16 @@ jobs:
           SECRET_SCAN_RESULT: ${{ steps.secrets_check.outcome }}
           BUILD_RESULT: ${{ steps.build.outcome }}
           AUDIT_RESULT: ${{ steps.audit.outcome }}
-        run: |
-          set -eu
-          case "$GITHUB_EVENT_NAME" in
-            schedule) trigger='Programada' ;;
-            workflow_dispatch) trigger='Manual' ;;
-            *) trigger='No identificado' ;;
-          esac
-
-          first_failure=''
-          first_command=''
-          passed=0
-          failed=0
-          incomplete=0
-
-          row() {
-            local label="$1" outcome="$2" command="$3" result
-            case "$outcome" in
-              success) result='Pasó'; passed=$((passed + 1)) ;;
-              failure)
-                result='Falló'
-                failed=$((failed + 1))
-                if [ -z "$first_failure" ]; then
-                  first_failure="$label"
-                  first_command="$command"
-                fi
-                ;;
-              cancelled) result='Cancelado'; incomplete=$((incomplete + 1)) ;;
-              *) result='No se ejecutó'; incomplete=$((incomplete + 1)) ;;
-            esac
-            printf '| %s | %s | %s |\n' "$label" "$result" "$command"
-          }
-
-          {
-            printf '## MOTIL · Chequeo nocturno\n\n'
-            printf '**Ejecución:** %s · **Commit:** `%s`\n\n' "$trigger" "$GITHUB_SHA"
-            printf '| Chequeo | Resultado | Dónde revisar |\n| --- | --- | --- |\n'
-            row 'Código de main' "$CHECKOUT_RESULT" 'Paso de checkout'
-            row 'Preparar pnpm' "$PNPM_RESULT" 'Paso de instalación de pnpm'
-            row 'Preparar Node' "$NODE_RESULT" 'Paso de instalación de Node'
-            row 'Dependencias fijadas' "$INSTALL_RESULT" '`pnpm install --frozen-lockfile`'
-            row 'Secretos en código' "$SECRET_SCAN_RESULT" '`pnpm security:secrets`'
-            row 'Compilación y regresiones' "$BUILD_RESULT" '`pnpm build`'
-            row 'Dependencias de producción' "$AUDIT_RESULT" '`pnpm audit --prod --audit-level high`'
-            printf '\n**Resultado:** %s pasaron · %s fallaron · %s sin completar.\n\n' "$passed" "$failed" "$incomplete"
-            if [ -n "$first_failure" ]; then
-              printf '**Primero corrige:** %s. Revisa %s en el log antes de repetir.\n\n' "$first_failure" "$first_command"
-            elif [ "$incomplete" -gt 0 ]; then
-              printf '**Corrida incompleta:** no equivale a un resultado verde. Revisa los pasos sin completar.\n\n'
-            else
-              printf 'No hay una corrección pendiente en los chequeos ejecutados.\n\n'
-            fi
-            printf '[Abrir logs de esta corrida](https://github.com/juanvialcomber/v0-erpminia/actions/runs/%s)\n' "$GITHUB_RUN_ID"
-          } >> "$GITHUB_STEP_SUMMARY"
+          BROWSER_INSTALL_RESULT: ${{ steps.browser_install.outcome }}
+          CHROMIUM_RESULT: ${{ steps.chromium.outcome }}
+          BROWSER_QA_RESULT: ${{ steps.browser_qa.outcome }}
+        run: node scripts/motil-nightly-report.mjs
+      - name: Save Monitor-compatible diagnosis
+        if: ${{ always() && !cancelled() && steps.diagnosis.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: motil-nightly-report
+          path: ${{ runner.temp }}/motil-nightly-report.json
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
