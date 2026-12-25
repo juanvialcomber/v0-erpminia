@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "project": "motil",
+  "repository": "juanvialcomber/v0-erpminia",
+  "policy": "owner-reviewed manifest; one nightly draft PR, at most three sequential hourly blocks, exact CI gate per block; no paid inference/production mutations/auto merge",
+  "protectedDraft": {
+    "number": 311,
+    "head": "9b2a09b85f94aa10a6a1dce119ef8885729ab073"
+  },
+  "tasks": [
+    {
+      "id": "geology-exception-priority-filter",
+      "priority": 1,
+      "area": "Geología",
+      "benefit": "La reunión puede aislar excepciones fundacionales, de validación o soporte sin revisar todas las tarjetas; mantiene el denominador, límites de fuente y rango original.",
+      "evidence": "components/production/geologia-next-best-evidence.tsx: data.top presenta todas las excepciones; recovery_priority ya viene del API y no hay control para filtrarlas.",
+      "paths": [
+        "components/production/geologia-next-best-evidence.tsx",
+        "lib/production/geology-exception-filter.mjs",
+        "tests/geology-exception-filter.test.mjs"
+      ],
+      "acceptance": [
+        "Filtro Todas/Fundacional/Validación/Soporte sobre data.top, sin cambiar orden ni rank original; resumen de filas visibles y total mostrado.",
+        "Los límites de fuente y las métricas canónicas permanecen intactos y separados; no transformar excepciones en tareas.",
+        "Sin nueva consulta, sin escrituras ni cambios de API; no confundir filas visibles con el universo completo.",
+        "Pruebas de las cuatro opciones, ranking estable, categorías desconocidas y resultado vacío; CI y preview si disponible."
+      ]
+    },
+    {
+      "id": "plant-evidence-review-reason-filter",
+      "priority": 2,
+      "area": "Planta / Metalurgia",
+      "benefit": "En la conciliación el equipo puede concentrarse en conflictos o evidencia incompleta sin perder el alcance de la jornada.",
+      "evidence": "components/production/plant-shift-evidence-reconciliation.tsx ya distingue estado, conflictos, OCR y fórmulas; shiftCases sólo filtra todos/jornada/sin identidad.",
+      "paths": [
+        "components/production/plant-shift-evidence-reconciliation.tsx",
+        "lib/production/plant-evidence-reason-filter.mjs",
+        "tests/plant-evidence-reason-filter.test.mjs"
+      ],
+      "acceptance": [
+        "Añadir filtro Todos/Conflictos/Mediciones faltantes/OCR/Fórmula/Columnas usando indicadores existentes, compuesto con alcance de fecha.",
+        "Conservar orden y evidencia de origen, mostrar número de casos filtrados y total de la selección anterior; no inventar valores ni reclasificar estados.",
+        "Sin nuevas consultas, sin tocar cálculo, base, API o datos oficiales.",
+        "Prueba de filtros combinados, casos con varias señales, falta de dato y resultado vacío; CI y preview si disponible."
+      ]
+    }
+  ],
+  "maxBlocksPerNight": 3
+}

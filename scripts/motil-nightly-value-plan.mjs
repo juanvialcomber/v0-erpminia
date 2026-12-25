@@ -1,0 +1,117 @@
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import {CHECKS} from './motil-nightly-report.mjs';
+
+const REPO='juanvialcomber/v0-erpminia';
+const SHA=/^[a-f0-9]{40}$/;
+const ID=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const PATH=/^(components\/production\/[a-z0-9-]+\.tsx|lib\/production\/[a-z0-9-]+\.mjs|tests\/[a-z0-9-]+\.test\.mjs)$/;
+const branchFor=id=>'codex/motil-value-'+id;
+const no=reason=>({status:'no_action',reason});
+function chile(value){
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value));
+  const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+  return {date:p.year+'-'+p.month+'-'+p.day,minute:Number(p.hour)*60+Number(p.minute)};
+}
+export function validateManifest(m){
+  if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||m.maxBlocksPerNight!==3||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
+  const ids=new Set(),priorities=new Set();
+  for(const t of m.tasks){
+    if(!ID.test(t.id)||ids.has(t.id)||!Number.isSafeInteger(t.priority)||t.priority<=0||priorities.has(t.priority)||
+      !Array.isArray(t.paths)||t.paths.length<2||t.paths.length>4||new Set(t.paths).size!==t.paths.length||!t.paths.every(p=>PATH.test(p))||
+      !t.paths.some(p=>p.startsWith('components/production/'))||!t.paths.some(p=>p.startsWith('tests/'))||
+      ![t.area,t.evidence,t.benefit].every(s=>typeof s==='string'&&s.trim())||!Array.isArray(t.acceptance)||t.acceptance.length<3||!t.acceptance.every(s=>typeof s==='string'&&s.trim()))throw Error('invalid or duplicate value task');
+    ids.add(t.id);priorities.add(t.priority);
+  }
+  return [...m.tasks].sort((a,b)=>a.priority-b.priority);
+}
+export function greenNight(report,run,now){
+  if(report?.schemaVersion!==1||report.repository!==REPO||report.workflow!=='motil-nightly-quality.yml'||report.project!=='motil'||
+    report.trigger!=='schedule'||report.runAttempt!==1||report.outcome!=='passed'||run?.event!=='schedule'||run.attempt!==1||
+    !SHA.test(run.sha)||report.commit!==run.sha||report.runId!==run.id||!/^\d+$/.test(run.id)||
+    report.counts?.passed!==CHECKS.length||report.counts.failed!==0||report.counts.incomplete!==0||report.firstFailure!==null||
+    !Array.isArray(report.steps)||report.steps.length!==CHECKS.length||
+    CHECKS.some(([id])=>report.steps.filter(s=>s.id===id&&s.outcome==='success').length!==1))return false;
+  const time=Date.parse(report.generatedAt);
+  if(!Number.isFinite(time)||time>now.getTime()||now.getTime()-time>90*60000)return false;
+  const night=chile(time), current=chile(now);
+  return night.date===current.date&&night.minute>=22*60+17&&current.minute<24*60;
+}
+export async function chooseValue({manifest,report,run,now,read}){
+  const tasks=validateManifest(manifest);
+  if(!greenNight(report,run,now))return no('invalid_or_incomplete_night');
+  if(await read.main()!==run.sha)return no('main_changed');
+  const open=await read.open();
+  if(!Array.isArray(open)||open.length>=100)return no('open_pr_inventory_incomplete');
+  const blocking=open.filter(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main'));
+  if(blocking.length)return no('review_pending');
+  const retired=new Set();
+  const known=new Set(tasks.map(t=>t.id));
+  for(const task of tasks){
+    const history=await read.history(branchFor(task.id));
+    if(!Array.isArray(history)||history.length>=100)return no('history_incomplete');
+    if(history.some(p=>!Number.isFinite(Date.parse(p.created_at))))return no('history_incomplete');
+    if(history.some(p=>chile(p.created_at).date===chile(now).date))return no('already_proposed_tonight');
+    if(history.length)retired.add(task.id);
+    // Additional blocks are reserved in the same draft PR before their commits.
+    for(const pr of history){
+      for(const marker of String(pr.body??'').matchAll(/^MOTIL_VALUE_TASK=([a-z0-9-]+)$/gm)){
+        if(!known.has(marker[1]))return no('history_unknown_task');
+        retired.add(marker[1]);
+      }
+    }
+  }
+  const planned=[],paths=new Set();
+  for(const task of tasks){
+    if(retired.has(task.id))continue;
+    if(await read.branch(branchFor(task.id)))return no('orphan_branch');
+    if(task.paths.some(p=>paths.has(p)))continue;
+    planned.push(task);
+    for(const p of task.paths)paths.add(p);
+    if(planned.length===manifest.maxBlocksPerNight)break;
+  }
+  if(planned.length){
+    const branch=branchFor(planned[0].id);
+    if(await read.main()!==run.sha)return no('main_changed');
+    const latest=await read.open();
+    if(!Array.isArray(latest)||latest.length>=100||latest.some(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main')))return no('review_pending');
+    for(const task of planned){
+      const finalHistory=await read.history(branchFor(task.id));
+      if(!Array.isArray(finalHistory)||finalHistory.length)return no('history_changed');
+      if(await read.branch(branchFor(task.id)))return no('orphan_branch');
+    }
+    return {status:'candidate',branch,tasks:planned,night:chile(now).date,maxBlocks:manifest.maxBlocksPerNight};
+  }
+  return no('backlog_exhausted');
+}
+export function githubReader(token){
+  if(!token)throw Error('missing read token');
+  const root='https://api.github.com/repos/'+REPO;
+  async function get(path,missing=false){
+    const result=await fetch(root+path,{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(missing&&result.status===404)return null;
+    if(!result.ok)throw Error('GitHub read failed '+result.status);
+    return result.json();
+  }
+  return {
+    main:async()=> (await get('/git/ref/heads/main')).object.sha,
+    open:()=>get('/pulls?state=open&per_page=100'),
+    history:branch=>get('/pulls?state=all&per_page=100&head='+encodeURIComponent('juanvialcomber:'+branch)),
+    branch:async branch=>!!(await get('/branches/'+encodeURIComponent(branch),true)),
+  };
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  const env=process.env;
+  if(env.GITHUB_REPOSITORY!==REPO||env.GITHUB_REF!=='refs/heads/main')throw Error('wrong repository or ref');
+  const raw=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
+  const report=JSON.parse(readFileSync(env.REPORT_PATH,'utf8'));
+  const run={sha:env.GITHUB_SHA,id:env.GITHUB_RUN_ID,attempt:Number(env.GITHUB_RUN_ATTEMPT),event:env.GITHUB_EVENT_NAME};
+  const now=new Date();
+  const result=await chooseValue({manifest:JSON.parse(raw),report,run,now,read:githubReader(env.GH_READ_TOKEN)});
+  const plan={schemaVersion:1,repository:REPO,commit:run.sha,runId:run.id,runAttempt:run.attempt,generatedAt:now.toISOString(),manifestDigest:createHash('sha256').update(raw).digest('hex'),...result};
+  writeFileSync(env.PLAN_PATH,JSON.stringify(plan,null,2)+'\n');
+  // Safe explicit marker for consumers without archive access; no secrets or data records.
+  console.log('MOTIL_VALUE_PLAN '+JSON.stringify(plan));
+  appendFileSync(env.GITHUB_STEP_SUMMARY,'\n## Próxima funcionalidad MOTIL\n\n'+(result.status==='candidate'?result.tasks.map(t=>t.area+' · '+t.id).join(' / '):'Sin propuesta: '+result.reason)+'\n');
+}

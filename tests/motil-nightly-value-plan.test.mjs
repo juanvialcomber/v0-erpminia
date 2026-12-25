@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createReport,CHECKS} from '../scripts/motil-nightly-report.mjs';
+import {chooseValue,greenNight,validateManifest} from '../scripts/motil-nightly-value-plan.mjs';
+
+const manifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
+const sha='a'.repeat(40);
+const now=new Date('2026-12-26T02:04:00Z'); // 23:04 Chile
+const run={sha,id:'123',attempt:1,event:'schedule'};
+const report=createReport({GITHUB_REPOSITORY:manifest.repository,GITHUB_SHA:sha,GITHUB_RUN_ID:run.id,GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'schedule',...Object.fromEntries(CHECKS.map(([,k])=>[k,'success']))},new Date('2026-12-26T01:30:00Z'));
+const protectedPR={number:311,draft:true,base:{ref:'main'},head:{sha:manifest.protectedDraft.head}};
+const reader=overrides=>({main:async()=>sha,open:async()=>[protectedPR],history:async()=>[],branch:async()=>false,...overrides});
+const choose=(overrides={})=>chooseValue({manifest,report,run,now,read:reader({}),...overrides});
+test('selects highest priority real feature, not the protected maintenance draft',async()=>{
+  const p=await choose();
+  assert.equal(p.status,'candidate');assert.equal(p.tasks[0].id,manifest.tasks[0].id);
+  assert.equal(p.night,'2026-12-25');assert.equal(p.branch,'codex/motil-value-'+p.tasks[0].id);
+  assert.deepEqual(p.tasks.map(t=>t.id),manifest.tasks.map(t=>t.id));assert.equal(p.maxBlocks,3);
+});
+test('never dispatches on manually triggered, retried, incomplete, failed or mismatched receipts',async()=>{
+  for(const [r,s] of [[{...report,trigger:'workflow_dispatch'},run],[report,{...run,attempt:2}],[{...report,outcome:'failed'},run],[{...report,steps:report.steps.slice(1)},run],[{...report,commit:'b'.repeat(40)},run],[{...report,runId:'999'},run],[{...report,counts:{passed:10,failed:0,incomplete:1}},run],[{...report,firstFailure:{id:'build'}},run]]){
+    assert.equal((await choose({report:r,run:s})).reason,'invalid_or_incomplete_night');
+  }
+});
+test('Chile midnight and daylight saving cutoff are handled by the local timezone',()=>{
+  assert.equal(greenNight(report,run,now),true);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:00Z')),false);
+  const winter={...report,generatedAt:'2026-07-26T02:30:00Z'};
+  assert.equal(greenNight(winter,run,new Date('2026-07-26T03:00:00Z')),true);
+  assert.equal(greenNight({...report,generatedAt:'2026-12-26T01:00:00Z'},run,now),false);
+});
+test('blocks stale base, any additional open PR, changed or ready #311 and truncated inventory',async()=>{
+  for(const read of [
+    reader({main:async()=> 'b'.repeat(40)}),reader({open:async()=>[protectedPR,{number:900,draft:true}]}),
+    reader({open:async()=>[{...protectedPR,draft:false}]}),reader({open:async()=>[{...protectedPR,head:{sha:'b'.repeat(40)}}]}),
+    reader({open:async()=>Array(100).fill(protectedPR)}),
+  ])assert.equal((await choose({read})).status,'no_action');
+});
+test('all-state history retires a task even if it was closed without merge',async()=>{
+  for(const merged of [true,false]){
+    const p=await choose({read:reader({history:async branch=>branch.endsWith(manifest.tasks[0].id)?[{state:'closed',merged,created_at:'2026-12-23T12:00:00Z'}]:[]})});
+    assert.equal(p.tasks[0].id,manifest.tasks[1].id);
+  }
+});
+
+test('a second scheduled event cannot propose another task after a same-night PR',async()=>{
+  const r=await choose({read:reader({history:async branch=>branch.endsWith(manifest.tasks[1].id)?[{state:'closed',created_at:'2026-12-26T01:40:00Z'}]:[]})});
+  assert.equal(r.reason,'already_proposed_tonight');
+});
+test('a prior bundle retires all explicitly reserved tasks, even from one branch',async()=>{
+  const older={state:'closed',created_at:'2026-12-23T12:00:00Z',body:'MOTIL_VALUE_TASK='+manifest.tasks[1].id};
+  const p=await choose({read:reader({history:async branch=>branch.endsWith(manifest.tasks[0].id)?[older]:[]})});
+  assert.equal(p.reason,'backlog_exhausted');
+});
+test('overlapping scopes cannot be packed in the same nightly bundle',async()=>{
+  const altered={...manifest,tasks:[manifest.tasks[0],{...manifest.tasks[1],paths:manifest.tasks[0].paths}]};
+  const p=await choose({manifest:altered});
+  assert.equal(p.tasks.length,1);
+});
+test('no remaining approved tasks and orphan branches do not create work',async()=>{
+  assert.equal((await choose({read:reader({history:async()=>[{state:'closed',created_at:'2026-12-23T12:00:00Z'}]})})).reason,'backlog_exhausted');
+  assert.equal((await choose({read:reader({branch:async()=>true})})).reason,'orphan_branch');
+  assert.equal((await choose({read:reader({history:async()=>Array(100).fill({state:'closed'})})})).reason,'history_incomplete');
+});
+test('last-minute main, PR or branch changes block publication of a candidate',async()=>{
+  let calls=0;
+  assert.equal((await choose({read:reader({main:async()=>++calls===1?sha:'b'.repeat(40)})})).reason,'main_changed');
+  calls=0;
+  assert.equal((await choose({read:reader({open:async()=>++calls===1?[]:[{number:999}]})})).reason,'review_pending');
+  calls=0;
+  assert.equal((await choose({read:reader({history:async()=>++calls<=manifest.tasks.length?[]:[{state:'closed'}]})})).reason,'history_changed');
+  calls=0;
+  assert.equal((await choose({read:reader({branch:async()=>++calls>manifest.tasks.length})})).reason,'orphan_branch');
+});
+test('manifest rejects duplicate tasks, path traversal, migrations and workflow edits',()=>{
+  for(const path of ['app/api/secret/route.ts','supabase/migrations/unsafe.sql','.github/workflows/ci.yml','components/production/../other.tsx']){
+    const broken={...manifest,tasks:[{...manifest.tasks[0],paths:[path,'tests/foo.test.mjs']}]};
+    assert.throws(()=>validateManifest(broken));
+  }
+  assert.throws(()=>validateManifest({...manifest,tasks:[manifest.tasks[0],manifest.tasks[0]]}));
+});
+test('keeps a single existing job/build and read-only planning; only on successful scheduled first attempt',()=>{
+  const w=readFileSync(new URL('../.github/workflows/motil-nightly-quality.yml',import.meta.url),'utf8');
+  assert.equal((w.match(/runs-on:/g)||[]).length,1);
+  assert.equal((w.match(/run: pnpm build\b/g)||[]).length,1);
+  assert.match(w,/pull-requests: read/);
+  assert.match(w,/id: value_plan\s+if: \$\{\{ success\(\) && github\.event_name == 'schedule' && github\.run_attempt == 1 \}\}/);
+  assert.match(w,/motil-nightly-value-plan-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
+  assert.doesNotMatch(w,/contents: write|pull-requests: write|issues: write|MOONSHOT|OPENROUTER|OPENAI_API_KEY/);
+});

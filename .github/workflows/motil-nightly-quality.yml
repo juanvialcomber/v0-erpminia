@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: motil-nightly-main
@@ -89,6 +90,23 @@ jobs:
         with:
           name: motil-nightly-report
           path: ${{ runner.temp }}/motil-nightly-report.json
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+      - name: Select next approved MOTIL value task
+        id: value_plan
+        if: ${{ success() && github.event_name == 'schedule' && github.run_attempt == 1 }}
+        env:
+          REPORT_PATH: ${{ runner.temp }}/motil-nightly-report.json
+          PLAN_PATH: ${{ runner.temp }}/motil-nightly-value-plan.json
+          GH_READ_TOKEN: ${{ github.token }}
+        run: node scripts/motil-nightly-value-plan.mjs
+      - name: Save MOTIL value plan
+        if: ${{ success() && steps.value_plan.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: motil-nightly-value-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/motil-nightly-value-plan.json
           retention-days: 7
           if-no-files-found: error
           compression-level: 0
