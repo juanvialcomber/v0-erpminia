@@ -74,7 +74,7 @@ test('location API is tenant-scoped, read-only and fails closed on incomplete ev
  const api=readFileSync('app/api/bodega/location-evidence/route.ts','utf8');
  assert.match(api,/requireModuleAccess\(request,MODULE_KEYS\.BODEGA_INVENTARIO\)/);
  assert.match(api,/access\.organizationId !== context\.organizationId/);
- assert.match(api,/\.schema\('integration'\)\.from\('laudus_product_stock'\)/);
+ assert.match(api,/\.from\('motil_bodega_stock_positions_service_v1'\)/); assert.doesNotMatch(api,/\.schema\('integration'\)/);
  assert.match(api,/\.lt\('stock',0\)/);
  assert.match(api,/count!==result\.data\.length/);
  assert.doesNotMatch(api,/\.(insert|update|upsert|delete|rpc)\(/);

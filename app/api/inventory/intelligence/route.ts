@@ -145,6 +145,7 @@ export async function GET(request: NextRequest) {
 
     const reconciliationError = reconciliationResult.error || operationalResult.error || dieselLaudusResult.error || dieselOperationalResult.error || reconciliationSummaryResult.error || authorityResult.error || blockingOperationalResult.error || legacyContrastResult.error;
     if (reconciliationError) throw reconciliationError;
+    if (blockingOperationalResult.count === null || legacyContrastResult.count === null) throw new Error('Incomplete operational count');
 
     const authority = authorityResult.data || null;
     const laudusIsPrimary = authority?.authority_state === 'laudus_primary';
@@ -293,8 +294,8 @@ export async function GET(request: NextRequest) {
       } : null,
       reconciliationSummary: summary,
       operationalDifferenceSummary: {
-        blockingReviews: Number(blockingOperationalResult.count || 0),
-        legacyMotilStale: Number(legacyContrastResult.count || 0),
+        blockingReviews: blockingOperationalResult.count,
+        legacyMotilStale: legacyContrastResult.count,
         authorityState: authority?.authority_state || 'review_laudus_unavailable',
       },
       sourceAuthority: authority ? {
