@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { historicalBackfillBudget } from '@/lib/integrations/laudus/historical-budget.mjs';
 import { syncLaudusStockDaily } from '@/lib/integrations/laudus/stock-sync';
 import { withLaudusApiUsageTracking } from '@/lib/integrations/laudus/api-usage';
 import { runLaudusAccountingBackfill } from '@/lib/integrations/laudus/accounting-backfill';
@@ -99,10 +100,11 @@ export async function GET(request: NextRequest) {
             .maybeSingle();
 
           const remaining = Number(budget?.tracked_remaining || 0);
+          const admission=historicalBackfillBudget(budget,BACKFILL_FALLBACK_CALLS);
           if (
             budgetError ||
             budget?.monthly_remaining_exact !== true ||
-            remaining - BACKFILL_FALLBACK_CALLS < BACKFILL_MONTHLY_RESERVE
+            remaining - BACKFILL_FALLBACK_CALLS < BACKFILL_MONTHLY_RESERVE || !admission.allowed
           ) {
             console.info('[laudus-stock-daily] accounting backfill fallback skipped', {
               organizationId,
@@ -110,8 +112,9 @@ export async function GET(request: NextRequest) {
                 ? 'budget_unavailable'
                 : budget?.monthly_remaining_exact !== true
                   ? 'budget_not_exact'
-                  : 'monthly_reserve',
+                  : admission.reason || 'monthly_reserve',
               remaining,
+              reserve: admission.reserve ?? BACKFILL_MONTHLY_RESERVE,
             });
             return;
           }
