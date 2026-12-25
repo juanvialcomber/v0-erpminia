@@ -31,6 +31,7 @@ const PUBLIC_API_ROUTES = new Set([
   // The cron handler validates CRON_SECRET before doing any work.
   '/api/cron/weather-capture',
   '/api/cron/bodega-transfer-document-review',
+  '/api/cron/bodega-transfer-document-review-selective',
   '/api/cron/patagua-reconcile',
   '/api/cron/whatsapp-daily',
   '/api/cron/whatsapp-history',
