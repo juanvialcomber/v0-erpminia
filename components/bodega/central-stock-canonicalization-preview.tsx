@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import useSWR from 'swr';
+import Link from 'next/link';
+import {isPositiveOpeningCandidate} from '@/lib/bodega/central-opening-plan.mjs';
 import { ArrowLeft, ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,6 +44,7 @@ type PreviewRow = {
 
 type Payload = {
   summary: Summary | null;
+  plan:{positiveCandidates:number;zeroCandidates:number}|null;
   rows: PreviewRow[];
   count: number;
   limit: number;
@@ -74,19 +77,20 @@ const fetcher = async (url: string): Promise<Payload> => {
   return payload as Payload;
 };
 
-const fmt = (value: number | null | undefined) => Number(value || 0).toLocaleString('es-CL', { maximumFractionDigits: 2 });
+const fmt = (value: number | null | undefined) => value==null||!Number.isFinite(Number(value))?'—':Number(value).toLocaleString('es-CL', { maximumFractionDigits: 6 });
 const timeLabel = (value: string | null | undefined) => value
   ? new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santiago' }).format(new Date(value))
   : 'Sin evidencia';
 
 export function CentralStockCanonicalizationPreview() {
-  const [state, setState] = useState('all');
+  const [state, setState] = useState('opening_positive');
+  const [query,setQuery]=useState('');const [search,setSearch]=useState('');
   const [offset, setOffset] = useState(0);
-  const url = `/api/bodega/central-canonicalization?state=${encodeURIComponent(state)}&limit=25&offset=${offset}`;
+  const url = `/api/bodega/central-canonicalization?state=${encodeURIComponent(state)}&limit=25&offset=${offset}&q=${encodeURIComponent(search)}`;
   const { data, error, isLoading, mutate } = useSWR(url, fetcher, { revalidateOnFocus: false });
   const summary = data?.summary;
   const pageCount = data?.rows?.length || 0;
-  const candidateCount = Number(summary?.existing_zero_rows_to_assign || 0) + Number(summary?.opening_rows_to_create || 0);
+  const plan=data?.plan;
 
   function changeState(next: string) {
     setState(next);
@@ -99,21 +103,21 @@ export function CentralStockCanonicalizationPreview() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-            <h2 className="text-sm font-semibold">Canonización · Laudus Bodega Central (002)</h2>
+            <h2 className="text-sm font-semibold">Plan de apertura · Bodega Central (002)</h2>
             <Badge variant="outline">Vista previa</Badge>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">Valida qué saldos podrían convertirse en saldo de apertura de MOTIL, conservando las excepciones para revisión.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Prioriza el conteo físico de materiales con evidencia local. La referencia Laudus no constituye apertura ni disponibilidad.</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void mutate()} disabled={isLoading}><RefreshCw className="mr-2 h-4 w-4" />Actualizar</Button>
       </div>
 
       <div className="grid gap-px bg-border sm:grid-cols-2 xl:grid-cols-6">
-        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading ? '—' : fmt(summary?.products_reviewed)}</p><p className="text-xs text-muted-foreground">Productos revisados</p></div>
-        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading ? '—' : fmt(candidateCount)}</p><p className="text-xs text-muted-foreground">Candidatos de apertura</p></div>
-        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading ? '—' : fmt(summary?.already_canonical)}</p><p className="text-xs text-muted-foreground">Ya canónicos en Central</p></div>
-        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading ? '—' : fmt(summary?.requires_review)}</p><p className="text-xs text-muted-foreground">Requieren revisión</p></div>
-        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading ? '—' : fmt(summary?.missing_motil_products)}</p><p className="text-xs text-muted-foreground">Sin ficha en catálogo MOTIL</p></div>
-        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading ? '—' : fmt(summary?.zero_without_opening_balance)}</p><p className="text-xs text-muted-foreground">Saldo cero · sin fila</p></div>
+        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading||error ? '—' : fmt(summary?.products_reviewed)}</p><p className="text-xs text-muted-foreground">Productos revisados</p></div>
+        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading||error ? '—' : fmt(plan?.positiveCandidates)}</p><p className="text-xs text-muted-foreground">Positivos · priorizar conteo</p></div>
+        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading||error ? '—' : fmt(summary?.already_canonical)}</p><p className="text-xs text-muted-foreground">Ya canónicos en Central</p></div>
+        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading||error ? '—' : fmt(summary?.requires_review)}</p><p className="text-xs text-muted-foreground">Requieren revisión</p></div>
+        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading||error ? '—' : fmt(plan?.zeroCandidates)}</p><p className="text-xs text-muted-foreground">Candidatos con referencia cero</p></div>
+        <div className="bg-card p-4"><p className="text-2xl font-semibold">{isLoading||error ? '—' : fmt(summary?.zero_without_opening_balance)}</p><p className="text-xs text-muted-foreground">Saldo cero · sin fila</p></div>
       </div>
 
       <div className="flex flex-col gap-2 border-b bg-muted/20 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
@@ -128,6 +132,9 @@ export function CentralStockCanonicalizationPreview() {
           <Select value={state} onValueChange={changeState}>
             <SelectTrigger className="w-full sm:w-72"><SelectValue placeholder="Filtrar estado" /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="opening_positive">Prioridad · positivos respaldados</SelectItem>
+              <SelectItem value="opening_zero">Candidatos con referencia cero</SelectItem>
+              <SelectItem value="review_all">Todas las excepciones</SelectItem>
               <SelectItem value="all">Todos los estados</SelectItem>
               <SelectItem value="candidate_assign_zero_row">Asignar fila MOTIL vacía</SelectItem>
               <SelectItem value="candidate_create_opening_row">Crear saldo de apertura</SelectItem>
@@ -142,6 +149,9 @@ export function CentralStockCanonicalizationPreview() {
           </Select>
         </div>
 
+        <form className="flex gap-2" onSubmit={e=>{e.preventDefault();setSearch(query.trim());setOffset(0);}}>
+          <input aria-label="Buscar para conteo Central" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Código o descripción" className="min-w-0 flex-1 rounded border bg-background px-3 py-2 text-sm"/><Button type="submit" variant="outline">Buscar</Button>
+        </form>
         {isLoading ? <p className="py-5 text-center text-sm text-muted-foreground">Calculando elegibilidad desde Central…</p> : null}
         {!isLoading && !error && pageCount === 0 ? <p className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">No hay productos para este filtro.</p> : null}
         {!isLoading && pageCount > 0 ? <div className="overflow-x-auto rounded-md border">
@@ -151,8 +161,9 @@ export function CentralStockCanonicalizationPreview() {
           {data?.rows.map((row) => <div key={row.canonical_product_id} className="grid min-w-[720px] grid-cols-[130px_1fr_150px_200px] gap-3 border-b px-3 py-3 text-sm last:border-0">
             <span className="font-mono text-xs">{row.sku}</span>
             <div className="min-w-0"><p className="truncate font-medium">{row.description || 'Sin descripción'}</p><p className="text-xs text-muted-foreground">{row.source_position_count} posición(es){row.has_negative_position ? ' · contiene negativo' : ''}{row.has_fractional_position ? ' · decimal' : ''}</p></div>
-            <span className="tabular-nums">{fmt(row.source_quantity)} {row.unit_of_measure || ''}</span>
-            <Badge variant={row.canonicalization_state.startsWith('review_') ? 'outline' : row.canonicalization_state.startsWith('candidate_') ? 'secondary' : 'outline'} className="w-fit">{labels[row.canonicalization_state] || row.canonicalization_state}</Badge>
+            <span className="tabular-nums">{row.source_position_count>0?fmt(row.source_quantity):'Sin posición'} {row.unit_of_measure || ''}</span>
+            <div className="space-y-1"><Badge variant={row.canonicalization_state.startsWith('review_') ? 'outline' : row.canonicalization_state.startsWith('candidate_') ? 'secondary' : 'outline'} className="w-fit">{labels[row.canonicalization_state] || row.canonicalization_state}</Badge>
+            {isPositiveOpeningCandidate(row)?<Link href={'/dashboard/bodega/conteo-motil?productId='+encodeURIComponent(row.canonical_product_id)} className="block text-xs text-primary underline" prefetch={false}>Abrir conteo del material</Link>:null}</div>
           </div>)}
         </div> : null}
 
