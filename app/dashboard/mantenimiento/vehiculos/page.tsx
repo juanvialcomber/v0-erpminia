@@ -24,10 +24,12 @@ type Vehicle = {
 };
 type ReviewItem={key:string;kind:'identity'|'source'|'meter'|'plan'|'history';linked:boolean;name:string;mine:string;code:string|null;date:string|null;rowCount:number;reason:string;required:string;sources:{date:string;sheet:string|null;row:number;manifestId:string|null;fileSha256:string}[];whatsappMessageId:string|null;allReportsOverdue:boolean};
 type ReviewQueue={state:'complete'|'partial'|'scope_limited';unlinkedRowCount:number|null;items:ReviewItem[]};
+type CorrectionLineage={state:'complete'|'partial'|'scope_limited';cases:{key:string;name:string;mine:string;date:string;state:'documented_correction'|'candidate_correction'|'identity_conflict'|'reading_conflict'|'report_conflict';identityReviewRequired:boolean;versions:{manifestId:string;fileSha256:string;sourceSheet:string;sourceRow:number;sentAt:string|null;status:string|null;unit:'h'|'km'|null;meter:number|null;target:number|null;linked:boolean}[]}[]};
 type Fleet = {
   vehicles: Vehicle[];
   reportedEquipment: Vehicle[];
   reviewQueue: ReviewQueue;
+  correctionLineage?: CorrectionLineage;
   summary: {total: number; availabilityObserved: number | null; preventiveAlerts: number | null; documentAlerts: number | null; vehiclesWithOrders: number | null; meterRecorded: number | null};
   sourceStates: Record<string, string>;
 };
@@ -89,6 +91,41 @@ function ReportedEmailPanel({vehicle}:{vehicle:Pick<Vehicle,'reportedEmail'|'mai
 }
 const reviewKinds=[['identity','Identificación pendiente'],['source','Fuentes contradictorias o fechas'],['meter','Lecturas por validar'],['plan','Planes sin respaldo o vencidos reportados'],['history','Historial para estimar']] as const;
 const reviewReasonLabels:Record<string,string>={...estimateReason,plate_cc_conflict:'Patente y CC discrepantes',different_equipment:'Equipo o lectura no comparable',grouped_equipment:'Reporte agrupa varios equipos',identity_unconfirmed:'Identidad no inequívoca',annual_without_date:'Mantención anual sin fecha aprobada'};
+const correctionLabels:Record<CorrectionLineage['cases'][number]['state'],string>={
+  documented_correction:'Corrección documentada en correo · no oficial',
+  candidate_correction:'Posible corrección de estado · falta evidencia explícita del correo',
+  identity_conflict:'Identidades candidatas incompatibles',
+  reading_conflict:'Lecturas contradictorias · no asumir una corrección',
+  report_conflict:'Diferencias de reporte · requieren revisión',
+};
+function WorkshopCorrectionReview({lineage,query}:{lineage?:CorrectionLineage;query:string}){
+  if(!lineage||lineage.state==='scope_limited')return null;
+  const q=query.trim().toLowerCase();
+  const visible=lineage.cases.filter(item=>!q||[item.name,item.mine].join(' ').toLowerCase().includes(q));
+  return <details className="rounded-md border border-amber-500/40 p-3">
+    <summary className="cursor-pointer text-sm font-semibold">Trazabilidad de versiones de taller · {visible.length} coincidencias</summary>
+    <div className="mt-3 space-y-3" aria-label="Versiones de reportes de taller">
+      <p className="text-xs text-muted-foreground">Comparación de respaldo original por etiqueta, faena, fecha del reporte, hoja y fila. Una coincidencia no confirma que sea el mismo activo. No son nuevos casos de inventario, no se transfiere identidad y ningún reporte reemplaza un dato oficial.</p>
+      {lineage.state==='partial'?<p role="status" className="text-sm text-destructive">Evidencia de origen incompleta: no se certifica una corrección.</p>:null}
+      {visible.map(item=><article key={item.key} className="rounded-md border bg-muted/30 p-3 space-y-2">
+        <h3 className="font-semibold break-words">{item.name} · {item.mine} · {day.format(new Date(item.date))}</h3>
+        <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{correctionLabels[item.state]}</p>
+        {item.identityReviewRequired?<p className="text-xs">Identidad pendiente. No copiar el vínculo de otra versión.</p>:null}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {item.versions.map((v,i)=><div key={v.manifestId+'-'+v.sourceRow+'-'+v.fileSha256} className="min-w-0 rounded border bg-card p-3 space-y-1 text-xs">
+            <h4 className="font-semibold text-sm">{item.state==='documented_correction'?(i===0?'Versión anterior':'Corrección reportada'):'Respaldo '+(i+1)}</h4>
+            <p>Fecha del correo: {v.sentAt?new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'}).format(new Date(v.sentAt)):'N/D'}</p>
+            <p className="break-words">Estado reportado: {v.status||'N/D'}</p>
+            <p>Lectura: {v.meter!==null&&v.unit?number.format(v.meter)+' '+v.unit:'N/D'} · Objetivo: {v.target!==null&&v.unit?number.format(v.target)+' '+v.unit:'N/D'}</p>
+            <p>{v.linked?'Identidad candidata':'Sin vínculo canónico'}</p>
+            <p className="break-all text-muted-foreground">Hoja {v.sourceSheet}, fila {v.sourceRow} · Manifiesto {v.manifestId} · SHA <span title={v.fileSha256}>{v.fileSha256.slice(0,12)}</span></p>
+          </div>)}
+        </div>
+      </article>)}
+      {!visible.length?<p className="text-xs text-muted-foreground">{lineage.state==='partial'?'Sin versiones visibles en las fuentes disponibles.':'No hay versiones contradictorias coincidentes en las fuentes consultadas.'}</p>:null}
+    </div>
+  </details>;
+}
 function ReviewWorklist({queue,query}:{queue:ReviewQueue;query:string}){
   if(queue.state==='scope_limited')return null;
   const q=query.trim().toLowerCase();
@@ -235,6 +272,7 @@ export default function VehiclesPage() {
         </div>
       </div>
       <ReviewWorklist queue={data.reviewQueue} query={query}/>
+      <WorkshopCorrectionReview lineage={data.correctionLineage} query={query}/>
       <p className="text-sm text-muted-foreground">{filtered.length} de {data.summary.total} vehículos</p>
       {filtered.length===0?<StatePanel tone="neutral" title={data.summary.total?'Sin coincidencias':'No hay vehículos identificados'} description={data.summary.total?'Prueba otro filtro o búsqueda.':'El maestro canónico no contiene vehículos activos identificados.'}/>:null}
       <div className="space-y-3">{filtered.map(vehicle=><VehicleRow key={vehicle.id} vehicle={vehicle}/>)}</div>
