@@ -83,3 +83,21 @@ test('existing server entry point fetches exact bounded manifests only at organi
  assert.deepEqual(read.eq,[['organization_id','synthetic-org']]);
  assert.deepEqual(new Set(read.in[0][1]),new Set(['manifest-a','manifest-b']));
 });
+
+test('candidate shows exact actionable evidence without reading raw messages or changing state',()=>{
+ const emptyProfiles=[oldManifest,currentManifest].map(m=>({...m,source_profile:{}}));
+ const c=buildWorkshopLineage([prior],[newer],emptyProfiles,now).cases[0];
+ assert.deepEqual(c.missingEvidence,['sender','attachment','thread_order','message_evidence','review_receipt']);
+ assert.equal(c.state,'candidate_correction');
+ const prepared=buildWorkshopLineage([prior],[newer],[oldManifest,{...currentManifest,source_profile:{...profile,message_evidence_sha256:receipt.correction_message_evidence_sha256}}],now).cases[0];
+ assert.deepEqual(prepared.missingEvidence,['review_receipt']);
+ const certified=buildWorkshopLineage([prior],[newer],[oldManifest,attested],now).cases[0];
+ assert.deepEqual(certified.missingEvidence,[]);
+ const incomplete=buildWorkshopLineage([prior],[newer],[attested],now).cases[0];
+ assert.deepEqual(incomplete.missingEvidence,['original_manifest','source_completeness']);
+ const duplicateReceipt={...attested,source_profile:{...attested.source_profile,workshop_correction_evidence_v1:[receipt,receipt]}};
+ assert.deepEqual(buildWorkshopLineage([prior],[newer],[oldManifest,duplicateReceipt],now).cases[0].missingEvidence,['review_receipt']);
+ assert.deepEqual(buildWorkshopLineage([prior],[{...newer,meter_value:520}],[oldManifest,attested],now).cases[0].missingEvidence,[]);
+ const page=readFileSync(new URL('../app/dashboard/mantenimiento/vehiculos/page.tsx',import.meta.url),'utf8');
+ assert.match(page,/Evidencia pendiente/);assert.match(page,/item.missingEvidence.map/);
+});
