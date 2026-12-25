@@ -35,7 +35,7 @@ async function processDocument(db:DB,stage:Stage){
  if(warehouse.error||warehouse.count===null||!Array.isArray(warehouse.data)||warehouse.data.length!==warehouse.count)throw new Error('warehouse_incomplete');
  const result=classifyTransferRows(parsed,catalog,warehouse.data);
  if(Buffer.byteLength(JSON.stringify(result.rows),'utf8')>500000)throw new Error('review_payload_limit');
- return {status:result.status,rows:result.rows,warnings:result.warnings,sheet_count:result.sheetCount,candidate_count:result.candidateCount,review_count:result.reviewCount,error_code:null};
+ return {status:result.status,rows:result.rows,warnings:result.warnings,sheet_count:result.sheetCount,candidate_count:result.candidateCount,review_count:result.reviewCount,format_profile:result.status==='review_required'?parsed.formatProfile:null,error_code:null};
 }
 
 export async function GET(request:NextRequest){
