@@ -26,7 +26,11 @@ test('stock summary includes operational source-only rows without promoting them
   assert.match(stock, /bodega_inventory_operational_service_v1/);
   assert.match(stock, /source_only_count/);
   assert.match(stock, /source_only: sourceOnly/);
-  assert.match(stock, /read_only: sourceOnly/);
+  // Every Laudus balance is an external consolidated reference, even when
+  // the product has a canonical identity. Never enable its adjustment here.
+  assert.match(stock, /source_only: sourceOnly,\s*read_only: true,\s*source: 'laudus'/);
+  assert.match(stock, /quantity_available: quantityOnHand<0\?null:quantityOnHand/);
+  assert.match(stock, /stock_reference_scope: 'consolidated'/);
   assert.match(stock, /stockSource: 'laudus_operational'/);
   assert.match(stock, /neq\('reconciliation_state', 'laudus_only_zero'\)/);
 });
