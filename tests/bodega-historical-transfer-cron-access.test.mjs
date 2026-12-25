@@ -57,6 +57,7 @@ function handler(env) {
     '@/lib/supabase-server': { getSupabaseServerClient() { dbCalls++; return { from(table) { assert.equal(table, 'bodega_transfer_document_review_stage'); return chain; } }; } },
     '@/lib/bodega/historical-transfer-review.mjs': { PARSER_VERSION: 'transfer-review-v1' },
     '@/lib/bodega/historical-transfer-xlsx.mjs': {},
+    '@/lib/bodega/historical-transfer-sample-v2.mjs': {runTransferV2Sample: async()=>({processed:0,failed:0,error:null})},
   }, env);
   return { GET, dbCalls: () => dbCalls };
 }
