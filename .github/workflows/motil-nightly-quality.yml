@@ -16,7 +16,7 @@ concurrency:
 jobs:
   verify:
     if: github.repository == 'juanvialcomber/v0-erpminia' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 18
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321

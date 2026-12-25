@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   browser-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -38,7 +38,7 @@ jobs:
         run: node qa/playwright/smoke.cjs
   authenticated-read-only:
     if: inputs.run_authenticated == true && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 10
     environment: motil-qa
     steps:
