@@ -1,0 +1,17 @@
+# MB-13: generic OT lifecycle writer (review only)
+
+## Scope and exact changes
+- Generic detail PATCH on an explicitly isolated, qualified preview invokes one scoped service RPC. It checks the parent lock, trusted actor, assigned execution vs module ED, workshop scope, observed status/version/identity/meter/timer/support fields, planning restrictions, start admission, and records the business audit event in the same transaction. Returned row confirms commit; optional enrichment failure no longer misreports write rollback.
+- Completion/reopen never occurs through generic PATCH. Existing valid pre-execution planning and assigned execution evidence remain available. No backward transition from in-progress/paused to planning, no unverified timer or negative measured duration, no invalid meter direction/unit change. A genuine transition to in_progress sets missing start_date using database clock; edits and repeats preserve original value.
+- Cancellation requires idle timer, closed labor entries, no outstanding stock/reservations or open purchase order, and no accepted physical receipt evidence (operational projection OR canonical header/line request links). Accepted historical goods receipts require separate reconciliation approval; rejected-only receipts do not imply physical acceptance. Cancellation preserves all records, does not reverse warehouse/financial data or delete history.
+- Preview hard DELETE returns explicit 409; use cancellation. Production legacy direct PATCH/DELETE routes remain unchanged pending formal cutover. Review capability false by default, override true only in disposable tests and separately qualified isolated QA.
+- Live support_people NOT NULL default []::jsonb; array remains valid, malformed roster is not silently interpreted as empty.
+
+## Verification
+Native single-user PG 17.12, fresh local datadir with exact-head MB09/10/11 review dependencies: no ERROR/FATAL/PANIC; 5 audit lifecycle events, 1 cancelled OT, 1 genuine stamped start, readiness false. Fixture includes stale write, actor/tenant scope, legitimate planning/evidence, meter direction, measured-duration floor, direct completion/backward denial, actual accepted receipt cancellation guard, safe cancellation, rollback on failed audit insert, start timestamp preservation. Static source test passed. CI two-session runner authored; not exercised in this local runtime. Direct SQL fixtures are synthetic and intentionally local, not production or QA branch writes.
+
+## Remaining independent cutover blockers (not included)
+- Live assign_work_order_person(uuid,uuid,uuid) is service-only but lacks actor/tenant/historical/terminal/timer check and can change closed assignment after lock. Existing detail PATCH candidate closes its own path, not every caller.
+- Live resolve_missing_work_order_asset_identity_v1 scopes and locks OT and rejects terminal, but does not validate historical created_by/actor in SQL.
+- Live create_work_order_from_schedule locks preventive schedule first, then attaches active plan to existing generated OT without parent lock. Close path acquires parent then schedule; must revalidate schedule linkage parent-first and not add steps after technical close. New schedule/plan generation and plan application/status writers are separate.
+- Direct authenticated grants/RLS and other service writers still require audit/revocation after every supported path has verified parity. This candidate does not deploy cutover gates, replace the legacy RPC, alter production data, or claim an authenticated live-preview test.

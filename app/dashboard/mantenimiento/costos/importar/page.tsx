@@ -11,13 +11,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 type ImportPreviewItem = {
   work_order_number: string;
   asset_code: string | null;
-  action: 'update_order' | 'insert_history' | 'update_history' | 'skip';
+  action: 'historical_review' | 'skip';
+  reason?: string;
 };
 
 type ImportResult = {
   success: boolean;
   message: string;
   dry_run?: boolean;
+  historical_review?: number;
   updated_orders?: number;
   inserted_history?: number;
   updated_history?: number;
@@ -42,7 +44,7 @@ function buildTemplateCsv() {
 export default function MaintenanceCostsImportPage() {
   const [dragActive, setDragActive] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [processingMode, setProcessingMode] = useState<'validate' | 'import' | null>(null);
+  const [processingMode, setProcessingMode] = useState<'validate' | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -71,18 +73,18 @@ export default function MaintenanceCostsImportPage() {
     setResult(null);
   };
 
-  const sendFile = async (file: File, dryRun = false) => {
+  const sendFile = async (file: File) => {
     if (!file) return;
 
     setIsProcessing(true);
-    setProcessingMode(dryRun ? 'validate' : 'import');
+    setProcessingMode('validate');
     setResult(null);
 
     try {
       const formData = new FormData();
       formData.append('file', file);
 
-      const response = await fetch(`/api/maintenance/costs/import${dryRun ? '?dryRun=1' : ''}`, {
+      const response = await fetch('/api/maintenance/costs/import?dryRun=1', {
         method: 'POST',
         credentials: 'include',
         body: formData,
@@ -93,8 +95,9 @@ export default function MaintenanceCostsImportPage() {
 
       setResult({
         success: true,
-        message: payload?.message || (dryRun ? 'Validación completada' : 'Importación completada'),
+        message: payload?.message || 'Validación completada',
         dry_run: Boolean(payload?.dry_run),
+        historical_review: payload?.historical_review || 0,
         updated_orders: payload?.updated_orders || 0,
         inserted_history: payload?.inserted_history || 0,
         updated_history: payload?.updated_history || 0,
@@ -127,7 +130,7 @@ export default function MaintenanceCostsImportPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Importar costos</h1>
           <p className="mt-2 text-muted-foreground">
-            Actualiza costos reales de ordenes de trabajo y su bitacora historica desde CSV, XLS o XLSX.
+            Valida archivos históricos de costos de OT sin modificar las órdenes ni sus cierres.
           </p>
         </div>
         <Button asChild variant="outline" className="gap-2">
@@ -143,7 +146,7 @@ export default function MaintenanceCostsImportPage() {
           <CardHeader>
             <CardTitle>Cargar archivo</CardTitle>
             <CardDescription>
-              La importación actualiza la OT por número y crea o corrige el historial de costos asociado.
+              La importación aún no está habilitada. Se verifica el número de OT y se protege el costo registrado en el cierre.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -194,26 +197,16 @@ export default function MaintenanceCostsImportPage() {
                 className="gap-2"
                 disabled={!selectedFile || isProcessing}
                 onClick={() => {
-                  if (selectedFile) void sendFile(selectedFile, true);
+                  if (selectedFile) void sendFile(selectedFile);
                 }}
               >
                 {isProcessing && processingMode === 'validate' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Validar archivo
               </Button>
-              <Button
-                className="gap-2"
-                disabled={!selectedFile || isProcessing}
-                onClick={() => {
-                  if (selectedFile) void sendFile(selectedFile, false);
-                }}
-              >
-                {isProcessing && processingMode === 'import' ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Importar archivo
-              </Button>
               {isProcessing ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  {processingMode === 'validate' ? 'Validando...' : 'Importando...'}
+                  Validando...
                 </div>
               ) : null}
             </div>
@@ -225,10 +218,10 @@ export default function MaintenanceCostsImportPage() {
             <CardTitle>Formato esperado</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-muted-foreground">
-            <p>Campos obligatorios: OT.</p>
+            <p>Campos obligatorios: OT y al menos un monto válido.</p>
             <p>Campos recomendados: ACTIVO, FECHA_CIERRE, COSTO_TOTAL, PARTES, MANO_OBRA, OBSERVACIONES.</p>
-            <p>Si el OT existe, se actualiza y el historial queda alineado con la fecha importada.</p>
-            <p>Primero valida el archivo para ver una vista previa antes de escribir datos en la base.</p>
+            <p>Si la OT pertenece al histórico, queda clasificada para una futura revisión autorizada. Las OT operativas quedan protegidas.</p>
+            <p>Ninguna validación modifica costos ni fechas. La fuente histórica de importación requiere aprobación separada.</p>
           </CardContent>
         </Card>
       </div>
@@ -242,7 +235,8 @@ export default function MaintenanceCostsImportPage() {
               {result.success ? (
                 <div className="text-sm">
                   <p>Modo: {result.dry_run ? 'validación' : 'importación'}</p>
-                  <p>OT actualizadas: {result.updated_orders || 0}</p>
+                  <p>Históricas para revisión: {result.historical_review || 0}</p>
+                  <p>OT actualizadas: 0 (solo validación)</p>
                   <p>Historial insertado: {result.inserted_history || 0}</p>
                   <p>Historial actualizado: {result.updated_history || 0}</p>
                   <p>Saltadas: {result.skipped || 0}</p>
@@ -257,7 +251,7 @@ export default function MaintenanceCostsImportPage() {
                       <div key={`${item.work_order_number}-${index}`} className="flex flex-wrap gap-2 text-muted-foreground">
                         <span className="font-medium text-foreground">{item.work_order_number}</span>
                         <span>{item.asset_code || 'Sin activo'}</span>
-                        <span>{item.action}</span>
+                        <span>{({historical_review:'Histórica para revisión',operational_protected:'OT operativa protegida',duplicate_in_file:'Duplicada en archivo',ambiguous_order:'Identidad ambigua',not_found:'OT no encontrada',invalid_values:'Datos inválidos'} as Record<string,string>)[item.reason || ''] || item.action}</span>
                       </div>
                     ))}
                   </div>
@@ -270,3 +264,4 @@ export default function MaintenanceCostsImportPage() {
     </div>
   );
 }
+

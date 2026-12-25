@@ -11,7 +11,7 @@ test('the coarse maintenance role guard delegates offline note POSTs to scoped e
   assert.match(route, /requireAssignedMaintenanceExecution/);
   assert.match(route, /requireOperationalMaintenanceWorkOrder/);
   assert.match(route, /getModuleAccessLevel/);
-  assert.match(route, /\.eq\('organization_id', organizationId\)/);
+  assert.match(route, /p_org:context\.organizationId/);
 });
 
 test('shared device offline drafts and photos are isolated by organization plus signed-in profile', () => {
@@ -30,13 +30,14 @@ test('shared device offline drafts and photos are isolated by organization plus 
 
 test('idempotent offline notes reject cross-user and cross-OT reuse or changed payloads', () => {
   const route = read('app/api/maintenance/work-orders/[id]/offline-notes/route.ts');
-  assert.match(route, /existing.work_order_id !== id/);
-  assert.match(route, /existing.actor_id !== userId/);
-  assert.match(route, /stored.notes !== notes/);
-  assert.match(route, /stored.captured_at !== capturedAt/);
-  assert.match(route, /error\?\.code === '23505'/);
-  assert.match(route, /findExistingNote\(\)/);
-  assert.match(route, /status: 409/);
+  const sql=read('docs/production/sql/maintenance-offline-note-writer-v1.review.sql');
+  assert.match(sql,/existing\.work_order_id IS DISTINCT FROM p_ot/);
+  assert.match(sql,/existing\.actor_id IS DISTINCT FROM a/);
+  assert.match(sql,/existing\.payload->>'notes' IS DISTINCT FROM p_notes/);
+  assert.match(sql,/existing\.payload->>'captured_at' IS DISTINCT FROM p_captured_at/);
+  assert.match(sql,/ON CONFLICT\(organization_id,source_record_id\)/);
+  assert.match(sql,/OFFLINE_NOTE_CONFLICT/);
+  assert.match(route,/code==='55000'\|\|code==='23505'\?409/);
   assert.match(route, /\^\[0-9a-f\]\{8\}/);
 });
 
@@ -64,3 +65,4 @@ test('pending offline photos are surfaced after reconnect without automatic uplo
   assert.match(photos, /\[online, photos\.length\]/);
   assert.match(photos, /onClick=\{\(\) => void syncPhotos\(\)\}/);
 });
+

@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } from '@/lib/maintenance/atomic-close-api.mjs';
 import { applyStandardJobPlanToWorkOrder } from '@/lib/maintenance/apply-standard-job-plan';
 
 const text = (value: unknown) => String(value ?? '').trim();
@@ -75,11 +76,27 @@ export async function POST(request: NextRequest) {
 
   try {
     if (action === 'apply_work_order') {
+      if (!atomicClosePreviewAllowed(process.env)) { const result=atomicCloseUnavailable(); return NextResponse.json(result.body,{status:result.status}); }
       const planId = text(body?.planId);
       const workOrderId = text(body?.workOrderId);
       if (!planId || !workOrderId) return NextResponse.json({ error: 'Selecciona plan y orden de trabajo.' }, { status: 400 });
-      const result = await applyStandardJobPlanToWorkOrder({ supabase: context.supabase, organizationId: context.organizationId, userId: context.userId, planId, workOrderId });
-      return NextResponse.json({ ok: true, ...result });
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if(!uuid.test(planId)||!uuid.test(workOrderId)) return NextResponse.json({error:'Plan u OT inválidos.'},{status:400});
+      try {
+        const result = await applyStandardJobPlanToWorkOrder({ supabase: context.supabase, organizationId: context.organizationId, userId: context.userId, planId, workOrderId });
+        return NextResponse.json({ ok: true, ...result });
+      } catch (error) {
+        const code=String((error as {message?:string})?.message||'');
+        const messages:Record<string,string>={
+          STANDARD_PLAN_NOT_APPROVED:'El plan estándar debe estar aprobado antes de aplicarlo.',
+          STANDARD_PLAN_ASSET_MISMATCH:'El plan estándar está aprobado para otro equipo.',
+          STANDARD_PLAN_ALREADY_ACTIVE:'La orden ya tiene otro plan estándar activo.',
+          STANDARD_PLAN_MATERIAL_INVALID:'No se pudo verificar un material del plan y su inventario canónico.',
+        };
+        if(Object.hasOwn(messages,code)) return NextResponse.json({error:messages[code],code},{status:409});
+        const result=atomicWriterError(error);
+        return NextResponse.json(result.body,{status:result.status});
+      }
     }
 
     if (action === 'apply_preventive') {
@@ -195,3 +212,4 @@ export async function PATCH(request: NextRequest) {
   if (error) return NextResponse.json({ error: 'No se pudo actualizar el plan estándar.' }, { status: 500 });
   return NextResponse.json({ ok: true, status });
 }
+

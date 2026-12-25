@@ -21,6 +21,8 @@ type WorkOrder = {
   assigned_person_id: string | null;
   assigned_to_name: string | null;
   canonical_asset_id: string | null;
+  updated_at: string | null;
+  timer_status: string | null;
 };
 type Person = { id: string; full_name: string | null; role_title: string | null; employment_status: string | null };
 type Asset = { id: string; asset_code: string | null; asset_name: string | null; criticality: string | null };
@@ -28,6 +30,9 @@ type Conflict = { type: string; workOrderId: string; detail: string };
 
 type PlanningData = {
   period?: { from: string; until: string };
+  canReplan?: boolean;
+  canManageWindows?: boolean;
+  planningMutationReady?: boolean;
   workOrders: WorkOrder[];
   preventive: Array<{ id: string; task_name: string | null; priority: string | null; next_scheduled_date: string | null; estimated_duration_hours: number | null; canonical_asset_id: string | null; generated_work_order_id: string | null }>;
   people: Person[];
@@ -47,6 +52,7 @@ const fetcher = async (url: string) => {
 export default function PlanificacionRecursosPage() {
   const { data, error, isLoading, mutate } = useSWR('/api/planning/maintenance', fetcher, { revalidateOnFocus: false });
   const [workOrderId, setWorkOrderId] = useState('');
+  const [expected, setExpected] = useState<Record<string, string | null> | null>(null);
   const [scheduledDate, setScheduledDate] = useState('');
   const [assignedPersonId, setAssignedPersonId] = useState('none');
   const [resourceType, setResourceType] = useState<'person' | 'asset'>('person');
@@ -65,13 +71,20 @@ export default function PlanificacionRecursosPage() {
     return map;
   }, [data?.conflicts]);
 
+  function selectOrder(id:string){
+    const order=(data?.workOrders||[]).find(row=>row.id===id);
+    if(!order)return;
+    setWorkOrderId(id);setScheduledDate(order.scheduled_date||'');setAssignedPersonId(order.assigned_person_id||'none');
+    setExpected({scheduled_date:order.scheduled_date,assigned_person_id:order.assigned_person_id,status:order.status,timer_status:order.timer_status,updated_at:order.updated_at,canonical_asset_id:order.canonical_asset_id});
+  }
+
   async function scheduleWorkOrder(event: FormEvent) {
     event.preventDefault();
-    if (!workOrderId || !scheduledDate) return;
+    if (!data?.canReplan || !workOrderId || !scheduledDate || !expected) return;
     setSaving(true); setMessage(null);
     const response = await fetch('/api/planning/maintenance', {
       method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ workOrderId, scheduledDate, assignedPersonId: assignedPersonId === 'none' ? null : assignedPersonId }),
+      body: JSON.stringify({ workOrderId, scheduledDate, assignedPersonId: assignedPersonId === 'none' ? null : assignedPersonId, expected }),
     });
     const payload = await response.json().catch(() => null);
     setSaving(false);
@@ -79,13 +92,14 @@ export default function PlanificacionRecursosPage() {
       setMessage(Array.isArray(payload?.conflicts) ? payload.conflicts.join(' ') : payload?.error || 'No se pudo programar la OT.');
       return;
     }
-    setMessage('Programación guardada sobre la OT original.');
+    setWorkOrderId('');setExpected(null);
+    setMessage(payload?.unchanged ? 'La OT ya tiene esa programación.' : 'Programación guardada sobre la OT original.');
     await mutate();
   }
 
   async function createWindow(event: FormEvent) {
     event.preventDefault();
-    if (!resourceId || !windowStart || !windowEnd) return;
+    if (!data?.canManageWindows || !resourceId || !windowStart || !windowEnd) return;
     setSaving(true); setMessage(null);
     const response = await fetch('/api/planning/maintenance', {
       method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
@@ -95,7 +109,7 @@ export default function PlanificacionRecursosPage() {
     setSaving(false);
     if (!response.ok) { setMessage(payload?.error || 'No se pudo guardar la indisponibilidad.'); return; }
     setReason('');
-    setMessage('Indisponibilidad registrada.');
+    setMessage(payload?.conflictCount>0 ? 'Indisponibilidad registrada. Revisa '+payload.conflictCount+' OT en conflicto; no se reprogramaron.' : 'Indisponibilidad registrada.');
     await mutate();
   }
 
@@ -113,6 +127,7 @@ export default function PlanificacionRecursosPage() {
     </section>
 
     {message && <Card className="shadow-none"><CardContent className="p-4 text-sm">{message}</CardContent></Card>}
+    {data && !data.planningMutationReady && <p className="text-sm text-muted-foreground">Planificación en solo lectura: aún no está habilitada la escritura segura en este entorno.</p>}
 
     <div className="grid gap-4 md:grid-cols-4">
       <Card className="shadow-none"><CardContent className="p-5"><CalendarDays className="h-5 w-5 text-muted-foreground" /><p className="mt-3 text-2xl font-semibold">{workOrders.length}</p><p className="text-sm text-muted-foreground">OT programadas</p></CardContent></Card>
@@ -124,10 +139,10 @@ export default function PlanificacionRecursosPage() {
     <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
       <div className="space-y-6">
         <Card className="shadow-none"><CardHeader><CardTitle className="text-lg">Programar OT</CardTitle></CardHeader><CardContent><form className="space-y-4" onSubmit={scheduleWorkOrder}>
-          <div className="space-y-2"><Label>Orden</Label><Select value={workOrderId} onValueChange={setWorkOrderId}><SelectTrigger><SelectValue placeholder="Seleccionar OT" /></SelectTrigger><SelectContent>{workOrders.map((row) => <SelectItem key={row.id} value={row.id}>{row.work_order_number || 'OT'} · {row.title || 'Sin título'}</SelectItem>)}</SelectContent></Select></div>
+          <div className="space-y-2"><Label>Orden</Label><Select value={workOrderId} onValueChange={selectOrder} disabled={!data?.canReplan}><SelectTrigger><SelectValue placeholder="Seleccionar OT" /></SelectTrigger><SelectContent>{workOrders.filter(row=>['open','assigned','pending','planned'].includes(row.status||'')&&row.timer_status==='idle').map((row) => <SelectItem key={row.id} value={row.id}>{row.work_order_number || 'OT'} · {row.title || 'Sin título'}</SelectItem>)}</SelectContent></Select></div>
           <div className="space-y-2"><Label>Fecha</Label><Input type="date" value={scheduledDate} onChange={(event) => setScheduledDate(event.target.value)} /></div>
-          <div className="space-y-2"><Label>Responsable</Label><Select value={assignedPersonId} onValueChange={setAssignedPersonId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Sin asignar</SelectItem>{(data?.people || []).map((person) => <SelectItem key={person.id} value={person.id}>{person.full_name || 'Persona'}</SelectItem>)}</SelectContent></Select></div>
-          <Button className="w-full" disabled={saving || !workOrderId || !scheduledDate}>Guardar programación</Button>
+          <div className="space-y-2"><Label>Responsable</Label><Select value={assignedPersonId} onValueChange={setAssignedPersonId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Sin asignar</SelectItem>{(data?.people || []).filter(person=>person.employment_status==='active').map((person) => <SelectItem key={person.id} value={person.id}>{person.full_name || 'Persona'}</SelectItem>)}</SelectContent></Select></div>
+          <Button className="w-full" disabled={!data?.canReplan || saving || !workOrderId || !scheduledDate || !expected}>Guardar programación</Button>
         </form></CardContent></Card>
 
         <Card className="shadow-none"><CardHeader><CardTitle className="text-lg">Registrar indisponibilidad</CardTitle></CardHeader><CardContent><form className="space-y-4" onSubmit={createWindow}>
@@ -135,7 +150,7 @@ export default function PlanificacionRecursosPage() {
           <div className="space-y-2"><Label>Recurso</Label><Select value={resourceId} onValueChange={setResourceId}><SelectTrigger><SelectValue placeholder="Seleccionar" /></SelectTrigger><SelectContent>{resourceType === 'person' ? (data?.people || []).map((person) => <SelectItem key={person.id} value={person.id}>{person.full_name || 'Persona'}</SelectItem>) : (data?.assets || []).map((asset) => <SelectItem key={asset.id} value={asset.id}>{asset.asset_code ? `${asset.asset_code} · ` : ''}{asset.asset_name || 'Equipo'}</SelectItem>)}</SelectContent></Select></div>
           <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>Desde</Label><Input type="date" value={windowStart} onChange={(event) => setWindowStart(event.target.value)} /></div><div className="space-y-2"><Label>Hasta</Label><Input type="date" value={windowEnd} onChange={(event) => setWindowEnd(event.target.value)} /></div></div>
           <div className="space-y-2"><Label>Motivo</Label><Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Vacaciones, equipo fuera de servicio…" /></div>
-          <Button className="w-full" variant="outline" disabled={saving || !resourceId || !windowStart || !windowEnd}>Registrar</Button>
+          <Button className="w-full" variant="outline" disabled={!data?.canManageWindows || saving || !resourceId || !windowStart || !windowEnd}>Registrar</Button>
         </form></CardContent></Card>
       </div>
 

@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable } from '@/lib/maintenance/atomic-close-api.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { canBypassAssignedMaintenanceExecution, requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!atomicClosePreviewAllowed(process.env)) { const unavailable=atomicCloseUnavailable(); return NextResponse.json(unavailable.body,{status:unavailable.status}); }
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const { id } = await params;
@@ -26,46 +28,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Fecha de captura fuera de rango; requiere revisión.' }, { status: 409 });
   }
 
-  // Capture the narrowed organization context in immutable local bindings.
-  // TypeScript does not preserve discriminated-union narrowing inside callbacks.
-  const { supabase, organizationId, userId } = context;
-  async function findExistingNote() {
-    return supabase.from('work_order_events')
-      .select('id,work_order_id,actor_id,payload')
-      .eq('organization_id', organizationId)
-      .eq('source_table', 'motil_offline_note')
-      .eq('source_record_id', operationId)
-      .maybeSingle();
+  const capability=await context.supabase.rpc('motil_offline_note_preview_ready_v1');
+  if(capability.error||capability.data!==true){const unavailable=atomicCloseUnavailable();return NextResponse.json(unavailable.body,{status:unavailable.status});}
+  const {data,error}=await context.supabase.rpc('motil_append_offline_note_preview_v1',{p_org:context.organizationId,p_ot:id,p_operation_id:operationId,p_notes:notes,p_captured_at:capturedAt});
+  if(error){
+    const code=error.code;
+    const message=error.message==='OFFLINE_NOTE_ORDER_CLOSED'?'La OT ya fue cerrada. Conserva la nota para revisión; no se añadió al cierre.':error.message==='OFFLINE_NOTE_CONFLICT'?'Operación offline en conflicto; requiere revisión.':'No se pudo sincronizar la nota offline.';
+    return NextResponse.json({error:message},{status:code==='42501'?403:code==='55000'||code==='23505'?409:code==='22023'?400:code==='PGRST202'?503:500});
   }
-  function duplicateResponse(existing: { id: number; work_order_id: string; actor_id: string | null; payload: unknown }) {
-    const stored = existing.payload && typeof existing.payload === 'object' ? existing.payload as Record<string, unknown> : {};
-    if (existing.work_order_id !== id || existing.actor_id !== userId
-        || stored.notes !== notes || stored.captured_at !== capturedAt) {
-      return NextResponse.json({ error: 'Operación offline en conflicto; requiere revisión.' }, { status: 409 });
-    }
-    return NextResponse.json({ ok: true, duplicate: true, eventId: existing.id });
-  }
-  const { data: existing, error: lookupError } = await findExistingNote();
-  if (lookupError) return NextResponse.json({ error: 'No se pudo verificar la sincronización.' }, { status: 500 });
-  if (existing) return duplicateResponse(existing);
-
-  const { data, error } = await context.supabase.from('work_order_events').insert({
-    organization_id: context.organizationId,
-    work_order_id: id,
-    event_type: 'offline_field_note',
-    event_at: capturedAt,
-    actor_id: context.userId,
-    actor_name: context.userName || context.userEmail || null,
-    source_table: 'motil_offline_note',
-    source_record_id: operationId,
-    summary: 'Nota de faena registrada sin conexión',
-    payload: { notes, captured_at: capturedAt, synchronized_at: new Date().toISOString() },
-  }).select('id').single();
-  if (error?.code === '23505') {
-    const { data: concurrent, error: retryError } = await findExistingNote();
-    if (retryError || !concurrent) return NextResponse.json({ error: 'No se pudo conciliar la operación duplicada.' }, { status: 409 });
-    return duplicateResponse(concurrent);
-  }
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, eventId: data.id });
+  if(!data||data.ok!==true||!Number.isSafeInteger(Number(data.eventId)))return NextResponse.json({error:'No se recibió comprobante de sincronización. Conserva la nota para reintentar.'},{status:503});
+  return NextResponse.json(data);
 }
+

@@ -345,6 +345,61 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       updateData.cost_center_id = nextCostCenterId;
     }
 
+    if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview') {
+      // The isolated context gate has already checked the target database.
+      // All closure-affecting fields and the audit event commit together.
+      const capability = await context.supabase.rpc('motil_lifecycle_preview_ready_v2');
+      if (capability.error || capability.data !== true) {
+        return NextResponse.json({ error: 'La edición transaccional no está habilitada en este preview aislado.' }, { status: 503 });
+      }
+      const expected = Object.fromEntries([
+        'status','updated_at','start_date','assigned_person_id','canonical_asset_id','meter_reading','meter_exit_reading','meter_unit',
+        'timer_status','timer_start_time','actual_duration_hours','support_people',
+      ].map(key => [key, currentOrderState[key] ?? null]));
+      const values = Object.fromEntries(Object.entries(updateData).filter(([key]) => key !== 'updated_at'));
+      const result = await context.supabase.rpc('motil_patch_work_order_preview_v2', {
+        p_org: context.organizationId, p_ot: id, p_expected: expected, p_values: values,
+      });
+      if (result.error) {
+        const messages: Record<string,string> = {
+          LIFECYCLE_INPUT_INVALID:'Revisa los datos de la orden.',
+          LIFECYCLE_ORDER_CHANGED:'La OT cambió. Vuelve a abrirla antes de guardar.',
+          LIFECYCLE_STATUS_INVALID:'El estado de la OT no es válido.',
+          LIFECYCLE_BACKWARD_TRANSITION:'Una OT en curso no puede volver a planificación. Usa el cierre o solicita revisión.',
+          LIFECYCLE_TIMER_ACTIVE:'Finaliza primero el cronómetro o los registros de trabajo abiertos.',
+          LIFECYCLE_SUPPLY_OPEN:'Concilia los materiales y órdenes de compra pendientes antes de anular o cambiar la imputación.',
+          LIFECYCLE_PLANNING_FROZEN:'No se puede cambiar la planificación de una OT en ejecución.',
+          LIFECYCLE_EMERGENCY_FIXED:'Una OTe conserva su tipo y prioridad crítica.',
+          LIFECYCLE_ASSIGNEE_INVALID:'El responsable no es válido o ya está registrado como apoyo.',
+          LIFECYCLE_COST_CENTER_INVALID:'Selecciona un centro de costo activo de esta organización.',
+          LIFECYCLE_DURATION_INVALID:'Indica horas reales válidas sin reducir el tiempo registrado por el cronómetro.',
+          LIFECYCLE_METER_INVALID:'Revisa las lecturas y la unidad del horómetro.',
+          CLOSE_ACTOR_DENIED:'No tienes autorización para modificar esta OT.',
+          CLOSE_WORKSHOP_DENIED:'La OT o el responsable está fuera de tu faena.',
+          CLOSE_ORDER_SCOPE_DENIED:'La OT no pertenece al registro operativo de esta organización.',
+          CLOSE_ORDER_NOT_IN_PROGRESS:'La OT ya no está disponible para modificaciones.',
+          CLOSE_ATOMIC_RPC_REQUIRED:'Completa la OT desde Cierre de órdenes de trabajo.',
+          START_OTHER_TIMER_RUNNING:'Primero pausa la otra OT e indica el motivo antes de iniciar.',
+          START_ASSET_REQUIRED:'Vincula un equipo antes de iniciar.',
+          START_ASSIGNEE_REQUIRED:'Asigna un responsable antes de iniciar.',
+          START_SCHEDULE_REQUIRED:'Programa la ejecución antes de iniciar.',
+        };
+        const code=String(result.error.message||'');
+        if(Object.hasOwn(messages,code))return NextResponse.json({error:messages[code],code},{status:result.error.code==='42501'?403:result.error.code==='22023'?400:409});
+        return NextResponse.json({error:'No se pudo confirmar si la OT fue actualizada. Recarga antes de reintentar.'},{status:503});
+      }
+      const saved=result.data;
+      if(!saved || saved.id!==id)return NextResponse.json({error:'No se pudo confirmar si la OT fue actualizada. Recarga antes de reintentar.'},{status:503});
+      // The RPC result is proof of the committed mutation. A subsequent
+      // optional read must not misreport a successful write as failed.
+      try {
+        const [asset,costSummary]=await Promise.all([loadCanonicalAsset(context,saved.canonical_asset_id||null),loadCostSummary(context,id)]);
+        return NextResponse.json({data:mapWorkOrder(saved,asset,costSummary)});
+      } catch {
+        return NextResponse.json({data:mapWorkOrder(saved,null),warning:'OT actualizada; recarga para ver los indicadores.'});
+      }
+    }
+
     const { data, error } = await constrainMeterWrite(
       scopedUpdate(updateData),
     ).select('*').maybeSingle();
@@ -388,6 +443,10 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   try {
     const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, id);
     if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
+
+    if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview') {
+      return NextResponse.json({ error: 'La eliminación física no está habilitada: anula la OT para conservar su historial y vínculos.', code: 'LIFECYCLE_DELETE_DISABLED' }, { status: 409 });
+    }
 
     const { count, error: countError } = await context.supabase.from('work_order_events').select('*', { head: true, count: 'exact' }).eq('organization_id', context.organizationId).eq('work_order_id', id);
     if (countError) throw countError;

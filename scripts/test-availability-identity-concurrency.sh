@@ -49,3 +49,9 @@ node --test scripts/test-maintenance-field-admission-mb12.mjs
 node --test scripts/test-maintenance-purchase-receipt-writers.mjs
 MOTIL_MB12_TEST_CONCURRENCY=1 node --test scripts/test-maintenance-external-cost-cutover.mjs
 node --test scripts/test-maintenance-direct-client-fence.mjs
+
+# MB-13: isolated remaining service writers; no shared QA or production writes.
+node --test scripts/test-maintenance-lifecycle-writers.mjs
+node --test scripts/test-maintenance-standard-plan-apply.mjs
+node --test scripts/test-maintenance-planning-preview.mjs
+MOTIL_MB13_TEST_CONCURRENCY=1 node --test scripts/test-maintenance-offline-note-preview.mjs

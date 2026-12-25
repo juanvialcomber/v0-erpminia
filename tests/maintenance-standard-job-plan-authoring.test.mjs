@@ -6,6 +6,7 @@ const migration = fs.readFileSync('supabase/migrations/20260827233000_standard_j
 const preventive = fs.readFileSync('app/dashboard/mantenimiento/preventivo-horas/page.tsx','utf8');
 const preventiveApi = fs.readFileSync('app/api/maintenance/preventive-hours/route.ts','utf8');
 const apply = fs.readFileSync('lib/maintenance/apply-standard-job-plan.ts','utf8');
+const applySql=fs.readFileSync('docs/production/sql/maintenance-standard-plan-apply-v1.review.sql','utf8');
 
 const proposalFn = migration.split('create or replace function public.add_standard_job_plan_step_v1')[0];
 
@@ -38,8 +39,11 @@ test('preventive hours exposes standard plan workspace with live tenant-scoped r
 });
 
 test('approved plan application preserves existing material requirements', () => {
-  assert.match(apply,/existingIds/);
-  assert.match(apply,/filter\(\(row: any\) => !existingIds\.has/);
+  assert.match(apply,/motil_standard_plan_apply_preview_ready_v1/);
+  assert.match(apply,/motil_apply_standard_plan_preview_v1/);
+  assert.match(applySql,/motil_lock_execution_writer_v1\(p_org,p_ot\)/);
+  assert.match(applySql,/NOT EXISTS\(SELECT 1 FROM public\.work_order_material_requirements r WHERE r\.organization_id=p_org AND r\.work_order_id=p_ot AND r\.canonical_product_id=pm\.canonical_product_id\)/);
+  assert.doesNotMatch(applySql,/UPDATE public\.work_order_material_requirements/);
   assert.match(apply,/createdRequirements/);
 });
 
