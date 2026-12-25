@@ -38,6 +38,13 @@ test('MB-09 schema-shaped fixture: isolated PostgreSQL, live function bodies and
       assert.equal((await db.query("SELECT count(*)::int AS n FROM maintenance_work_orders WHERE organization_id='00000000-0000-0000-0000-000000000011'")).rows[0].n,8);
       assert.equal((await db.query("SELECT count(*)::int AS n FROM work_order_closure_cost_snapshots WHERE organization_id='00000000-0000-0000-0000-000000000011'")).rows[0].n,2);
     });
+    await t.test('actual scheduled-preventive migration on schema-shaped preimage: six physical evidence and lifecycle cases',async()=>{
+      await db.query(sql('scripts/fixtures/maintenance-close-real-schema-readiness.sql'));
+      await db.query(sql('supabase/migrations/20261222144500_motil_scheduled_preventive_close.sql'));
+      await db.query(sql('scripts/fixtures/maintenance-close-real-schema-physical.sql'));
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM maintenance_work_orders WHERE organization_id='00000000-0000-0000-0000-000000000201'")).rows[0].n,6);
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM work_order_closure_cost_snapshots WHERE organization_id='00000000-0000-0000-0000-000000000201'")).rows[0].n,2);
+    });
     await t.test('two real sessions: same request waits for row lock and returns same receipt',async()=>{
       await db.query('INSERT INTO profiles(id,organization_id,role,status) VALUES($1,$2,\'tecnico\',\'active\')',[actor,o]);
       await db.query('INSERT INTO people(id,organization_id,profile_id,employment_status) VALUES($1,$2,$3,\'active\')',[person,o,actor]);
@@ -67,6 +74,11 @@ test('MB-09 schema-shaped fixture: isolated PostgreSQL, live function bodies and
         assert.equal((await db.query("SELECT count(*)::int AS n FROM work_order_events WHERE work_order_id=$1 AND event_type='work_order_closed'",[order])).rows[0].n,1);
         assert.equal((await db.query("SELECT count(*)::int AS n FROM work_order_closure_cost_snapshots WHERE work_order_id=$1",[order])).rows[0].n,1);
       }finally{await a.query('ROLLBACK').catch(()=>{});await a.end();await b.end();}
+    });
+    await t.test('candidate cutover: direct authenticated/service writes, old RPC and authorized atomic RPC',async()=>{
+      await db.query(sql('docs/production/sql/maintenance-close-cutover-gates.review.sql'));
+      await db.query(sql('scripts/fixtures/maintenance-close-real-schema-gates.sql'));
+      assert.equal((await db.query("SELECT count(*)::int AS n FROM work_order_closure_cost_snapshots WHERE organization_id='00000000-0000-0000-0000-000000000301'")).rows[0].n,1);
     });
   }finally{
     if(db)await db.end();
