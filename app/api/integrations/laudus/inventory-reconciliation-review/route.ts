@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
   try {
     let reviewsQuery = context.supabase
       .from('data_reconciliation_reviews')
-      .select('id,issue_key,entity_id,issue_type,status,evidence_reference,created_at,updated_at', {count:'exact'})
+      .select('id,issue_key,entity_id,entity_type,issue_type,status,evidence_reference,created_at,updated_at', {count:'exact'})
       .eq('organization_id', context.organizationId)
       .eq('status', 'open')
       .or('issue_key.like.laudus:inventory_mismatch:%,issue_key.like.laudus:negative_stock:%')
@@ -114,6 +114,7 @@ export async function GET(request: NextRequest) {
         id: review.id,
         kind,
         issueType: review.issue_type,
+        entityType: review.entity_type,
         productId: review.entity_id,
         sku: mismatch?.sku || firstNegative?.sku || null,
         description: mismatch?.description || firstNegative?.description || null,

@@ -1,0 +1,12 @@
+export const PARSER_VERSION:string;
+export const MAX_SHEET_ROWS:number;
+export const MAX_SHEETS:number;
+export const MAX_COLUMNS:number;
+export const MAX_CANDIDATES:number;
+export function normalizeSku(v:unknown):string;
+export function strictQuantity(cell:unknown):number|null;
+export type Candidate={sheet:string;row:number;sku:string|null;description:string|null;quantity:number|null;rawQuantity:string|null;origin:string|null;destination:string|null;unit:string|null;dateReference:string|null;reference:string|null;originHint:string|null;destinationHint:string|null;reasons:string[]};
+export type Parsed={rows:Candidate[];warnings:string[];sheetCount:number};
+export type ReviewRow=Candidate&{canonicalProductId:string|null;originWarehouseCode:string|null;destinationWarehouseCode:string|null;state:'review_required'|'structured_candidate'};
+export function parseTransferSheets(sheets:{name:string;matrix:unknown[][];hidden?:boolean;hiddenRows?:number[];hiddenColumns?:number[];truncated?:boolean}[],filename:string):Parsed;
+export function classifyTransferRows(parsed:Parsed,catalog:{normalized_sku:string;id:string;unit:string|null}[],warehouses:{id:string;code:string;name:string|null}[]):{rows:ReviewRow[];warnings:string[];sheetCount:number;candidateCount:number;reviewCount:number;status:'review_required'|'classified'};
