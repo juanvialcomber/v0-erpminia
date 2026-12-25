@@ -1,7 +1,7 @@
 -- MB-13 REVIEW ONLY; no new writes or migrations in production.
 BEGIN;
 CREATE OR REPLACE FUNCTION public.motil_offline_note_preview_ready_v1()
-RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $ SELECT false $;
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$ SELECT false $$;
 REVOKE ALL ON FUNCTION public.motil_offline_note_preview_ready_v1() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.motil_offline_note_preview_ready_v1() TO service_role;
 CREATE OR REPLACE FUNCTION public.motil_append_offline_note_preview_v1(p_org uuid,p_ot uuid,p_operation_id text,p_notes text,p_captured_at text)

@@ -24,7 +24,7 @@ test('MB13 offline evidence on disposable native PostgreSQL',async()=>{
   assert.equal((await db.query('SELECT public.motil_offline_note_preview_ready_v1() AS okay')).rows[0].okay,false);
   await assert.rejects(append(db,ot(12),crypto.randomUUID(),new Date().toISOString()),{code:'55000',message:'CLOSE_PREVIEW_UNAVAILABLE'});
   // Fixture only: enable the candidate after confirming the default is disabled.
-  await db.query("CREATE OR REPLACE FUNCTION public.motil_offline_note_preview_ready_v1() RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $ SELECT true $");
+  await db.query("CREATE OR REPLACE FUNCTION public.motil_offline_note_preview_ready_v1() RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$ SELECT true $$");
   const before=(await db.query('SELECT to_jsonb(s) AS j FROM work_order_closure_cost_snapshots s ORDER BY closure_sequence')).rows;
   await db.query(read('scripts/fixtures/maintenance-offline-note-cases.sql'));
   assert.equal((await db.query("SELECT count(*)::int AS n FROM work_order_events WHERE source_table='motil_offline_note'")).rows[0].n,2);
