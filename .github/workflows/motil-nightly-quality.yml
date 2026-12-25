@@ -41,6 +41,13 @@ jobs:
       - name: Check for secrets in the source tree
         id: secrets_check
         run: pnpm security:secrets
+      - name: Restore Next.js compiler cache and refresh after success
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: .next/cache
+          key: next-linux-node22-${{ hashFiles('pnpm-lock.yaml', 'next.config.*', 'package.json') }}-${{ github.sha }}
+          restore-keys: |
+            next-linux-node22-${{ hashFiles('pnpm-lock.yaml', 'next.config.*', 'package.json') }}-
       - name: Build and run MOTIL regression tests
         id: build
         # In MOTIL, prebuild checks migration metadata and lint; postbuild runs tests.
