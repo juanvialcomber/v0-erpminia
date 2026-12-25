@@ -5,7 +5,7 @@ export type InventoryAsset = {
 };
 export type InventoryFinancialRow = {
   id: string | number; canonical_asset_id: string | null; net_book_value: number | string | null;
-  economic_identity_conflict: boolean | null;
+  economic_identity_conflict: unknown;
 };
 export type InventoryQuality = {
   summary: {

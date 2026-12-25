@@ -47,6 +47,7 @@ test('missing finance import is not confused with zero links or zero book values
 test('duplicate financial or canonical identifiers fail closed', () => {
   assert.throws(() => buildAssetInventoryQuality([asset('A'), asset('A')], [], true), /Duplicate canonical/);
   assert.throws(() => buildAssetInventoryQuality([asset('A')], [row(1,'A'), row(1,'A')], true), /Duplicate financial/);
+  assert.throws(() => buildAssetInventoryQuality([asset('A')], [row(1,'A',{economic_identity_conflict:'true'})], true), /Invalid financial conflict flag/);
 });
 
 test('pagination covers every row and does not silently accept truncation', async () => {
