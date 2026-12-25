@@ -6,9 +6,12 @@ import {WarehouseAccessBoundary} from '@/components/bodega/warehouse-workspace';
 import {StatePanel} from '@/components/ui/state-panel';
 import type {LocationRow,WarehouseRegistryRow,NegativeEvidenceRow} from '@/lib/bodega/location-evidence.mjs';
 
+import type {WarehouseMovement,CountEvidence} from '@/lib/bodega/warehouse-kardex.mjs';
+
 type Authority={authority_state:string;latest_laudus_stock_date:string|null;latest_laudus_stock_sync:string|null};
 type Locations={summary:{missingWarehouse:number;legacyPositive:number;legacyZero:number;legacyOther:number};source:Authority|null;rows:LocationRow[];page:number;pageSize:number;total:number;readOnly:true};
 type WarehouseReview={registry:WarehouseRegistryRow[];negatives:NegativeEvidenceRow[];source:Authority|null;readOnly:true};
+type KardexDetail={warehouse:string;filter:string;page:number;pageSize:number;total:number;movements:WarehouseMovement[];physical:CountEvidence|null;queue:CountEvidence|null;countStatus:string;readOnly:true};
 const nf=new Intl.NumberFormat('es-CL',{maximumFractionDigits:6});
 const fmt=(value:number|null)=>value===null?'Sin dato':nf.format(value);
 const label:Record<string,string>={single_warehouse:'Una bodega respaldada por Laudus',multiple_warehouses:'Varias bodegas: no asignar una sola',negative_position:'Saldo negativo: conciliar',quantity_conflict:'Las posiciones no cuadran',stale_cut:'Corte anterior: revisar',unmapped_warehouse:'Bodega sin correspondencia activa',no_positive:'Sin saldo positivo reportado',identity_review:'Identidad por conciliar',incomplete_positions:'Evidencia incompleta',no_positions:'Sin posiciones registradas',source_unavailable:'Fuente no vigente'};
@@ -46,11 +49,33 @@ function WarehouseExceptions(){
       <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><p className="font-medium">{r.sku||'Sin código'} · {r.name||'Sin descripción'}</p><p className="text-xs text-muted-foreground">Bodega {r.warehouseCode} · {r.warehouseName||'Sin nombre'} · corte {r.sourceCutoff?.slice(0,10)||'Sin fecha'}</p></div><span className="rounded border border-destructive/40 px-2 py-1 text-sm font-semibold text-destructive">Bloqueado · {fmt(r.reportedStock)} {r.unit||''}</span></div>
       <p className="text-xs text-muted-foreground">Posiciones Laudus por bodega: {r.warehouseBalances.map(w=>`${w.code}: ${fmt(w.stock)}`).join(' · ')||'No verificadas'} · total reportado {fmt(r.consolidatedStock)}. No es disponibilidad física.</p>
       <p className="text-xs text-muted-foreground">{r.latestMovement?`Último movimiento recuperado del producto: ${r.latestMovement.description||'Sin descripción'} · ${r.latestMovement.date?.slice(0,10)||'Sin fecha'} · cantidad ${fmt(r.latestMovement.quantity)}. No prueba el origen del saldo por bodega.`:'Sin Kardex recuperado; faltan movimientos de respaldo.'}</p>
-      {r.eligibility!=='eligible'||r.identity!=='matched'?<p className="text-xs">Fuera del universo operativo elegible o identidad pendiente.</p>:r.productId?<Link href={'/dashboard/bodega/productos-360?productId='+encodeURIComponent(r.productId)} className="text-sm text-primary underline" prefetch={false}>Ver material y evidencia</Link>:null}
+      {r.eligibility!=='eligible'||r.identity!=='matched'?<p className="text-xs">Fuera del universo operativo elegible o identidad pendiente.</p>:r.productId?<><KardexDetailPanel key={r.productExternalId+':'+r.warehouseCode} product={r.productExternalId} warehouse={r.warehouseCode}/><Link href={'/dashboard/bodega/productos-360?productId='+encodeURIComponent(r.productId)} className="text-sm text-primary underline" prefetch={false}>Ver material y evidencia</Link></>:null}
     </article>)}
     {!visible.length?<p className="p-4 text-sm text-muted-foreground">No hay posiciones negativas reportadas para este código en la consulta. No confirma el inventario físico.</p>:null}
   </div>
  </section>;
+}
+
+function KardexDetailPanel({product,warehouse}:{product:string;warehouse:string}){
+ const [open,setOpen]=useState(false),[filter,setFilter]=useState(warehouse),[page,setPage]=useState(1);
+ const url=open?'/api/bodega/location-evidence?'+new URLSearchParams({mode:'kardex',product,warehouse,filter,page:String(page)}):null;
+ const {data,error,isLoading}=useSWR<KardexDetail>(url,fetcher,{revalidateOnFocus:false,shouldRetryOnError:false});
+ return <div className="rounded-md border p-2">
+  <button type="button" onClick={()=>setOpen(v=>!v)} aria-expanded={open} className="text-sm font-medium text-primary underline">{open?'Ocultar':'Ver'} Kardex y conteo de bodega {warehouse}</button>
+  {open?<div className="mt-3 space-y-3">
+   <label className="flex flex-wrap items-center gap-2 text-xs">Movimiento de <select value={filter} onChange={e=>{setFilter(e.target.value);setPage(1);}} className="rounded border bg-background p-1"><option value={warehouse}>Bodega exacta {warehouse}</option><option value="all">Todas las bodegas del producto</option></select></label>
+   {error?<StatePanel tone="error" title="Evidencia no verificada" description="No se interpreta un fallo de lectura como ausencia de conteo o Kardex."/>:isLoading||!data?<StatePanel tone="loading" title="Cargando historial y conteo"/>:<>
+    <div className="rounded-md bg-muted/40 p-2 text-xs space-y-1">
+     <p className="font-semibold">Conteo físico · bodega {warehouse}</p>
+     {data.countStatus==='pending'?<p>Pendiente: no hay conteo físico registrado en esta bodega.</p>:data.countStatus==='warehouse_unmapped'?<p>Sin correspondencia activa de bodega. No se puede acreditar un conteo.</p>:data.countStatus==='review'?<p>Evidencia de conteo ambigua; requiere revisión.</p>:null}
+     {data.physical?<p>Verificación física: {fmt(data.physical.quantity)} · {data.physical.date.slice(0,10)}. No certifica el saldo vigente ni modifica existencias.</p>:null}
+     {data.queue?<p>Cola de conteo: {fmt(data.queue.quantity)} · {data.queue.date.slice(0,10)} · {data.queue.decision==='approved_for_opening'?'aprobado':data.queue.decision==='recount_required'?'reconteo':'pendiente'}.</p>:null}
+    </div>
+    {data.movements.length?<div className="divide-y rounded-md border">{data.movements.map((m,i)=><div key={m.movementId+':'+i} className="grid gap-1 p-2 text-xs sm:grid-cols-[90px_1fr_auto]"><div><span className="font-mono">{m.code||'Sin bodega'}</span><p>{m.date?.slice(0,10)||'Sin fecha'}</p><p className="text-muted-foreground">Kardex: {m.syncedAt?.slice(0,10)||'sin corte'}</p></div><div><p className="font-medium">{m.description||m.type||'Sin descripción'}</p><p className="text-muted-foreground">Saldo general reportado: {fmt(m.reportedProductBalance)} (no saldo de esta bodega)</p></div><p className="font-semibold">{fmt(m.quantity)}</p></div>)}</div>:<p className="text-xs text-muted-foreground">Sin movimientos recuperados para este filtro. No demuestra que no existan.</p>}
+    <div className="flex items-center justify-between text-xs text-muted-foreground"><span>{fmt(data.total)} movimientos recuperados · página {data.page}</span><div className="flex gap-2"><button type="button" disabled={page<=1} onClick={()=>setPage(p=>p-1)} className="rounded border px-2 py-1 disabled:opacity-40">Anterior</button><button type="button" disabled={page*data.pageSize>=data.total} onClick={()=>setPage(p=>p+1)} className="rounded border px-2 py-1 disabled:opacity-40">Siguiente</button></div></div>
+   </>}
+  </div>:null}
+ </div>;
 }
 
 function LocationWorklist(){
