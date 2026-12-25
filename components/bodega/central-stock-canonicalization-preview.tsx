@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
-import {CentralOpeningPriority} from '@/components/bodega/central-opening-priority';
 import {isPositiveOpeningCandidate} from '@/lib/bodega/central-opening-plan.mjs';
 import { ArrowLeft, ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -126,7 +125,6 @@ export function CentralStockCanonicalizationPreview() {
         <p className="font-medium text-muted-foreground">Solo lectura · no escribe ni reemplaza stock</p>
       </div>
 
-      <CentralOpeningPriority/>
       <div className="space-y-3 p-4">
         {error ? <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error.message}</p> : null}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

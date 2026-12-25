@@ -18,6 +18,7 @@ import { DataSourceStatusStrip } from '@/components/data/data-source-status-stri
 import { DataReceptionReadiness } from '@/components/data/data-reception-readiness';
 import { useDataSourceStatus } from '@/hooks/use-data-source-status';
 import { LaudusInventoryReadinessCard } from '@/components/integrations/laudus-inventory-readiness-card';
+import { CentralOpeningPriority } from '@/components/bodega/central-opening-priority';
 import { CentralStockCanonicalizationPreview } from '@/components/bodega/central-stock-canonicalization-preview';
 import { LaudusInventoryReconciliationQueue } from '@/components/integrations/laudus-inventory-reconciliation-queue';
 import { ProcurementReceiptInbox } from '@/components/procurement/procurement-receipt-inbox';
@@ -94,6 +95,8 @@ function DetailedBodegaPage() {
         {ready && canEdit('bodega_inventario') && canEdit('fin_compras') ? <Button asChild variant="outline"><Link href="/dashboard/compras/importar-existencias"><Upload className="h-4 w-4" />Importar existencias</Link></Button> : null}
       </PageHeaderActions>
     </PageHeader>
+
+    {!negativeStockMode ? <CentralOpeningPriority /> : null}
 
     {!negativeStockMode ? <section aria-label="Resumen para reunión" className="grid gap-3 lg:grid-cols-3">
       <div className="rounded-lg border bg-card p-4">
@@ -178,7 +181,7 @@ function DetailedBodegaPage() {
     </section> : null}
 
     <section className="space-y-4">
-      <div className="flex flex-col gap-1"><h2 className="text-lg font-semibold">Existencias</h2><p className="text-sm text-muted-foreground">Busca por producto o código y abre la posición para revisar su evidencia. El total Laudus es consolidado, no el saldo de una bodega..</p></div>
+      <div className="flex flex-col gap-1"><h2 className="text-lg font-semibold">Existencias</h2><p className="text-sm text-muted-foreground">Busca por producto o código y abre la posición para revisar su evidencia. El total Laudus es consolidado, no el saldo de una bodega.</p></div>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center"><div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar código o producto" /></div><Select value={status} onValueChange={setStatus}><SelectTrigger className="w-full lg:w-52"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos los estados</SelectItem><SelectItem value="healthy">Saldo positivo (referencia)</SelectItem><SelectItem value="reorder">Bajo mínimo (referencia)</SelectItem><SelectItem value="out_of_stock">Saldo en cero (referencia)</SelectItem><SelectItem value="negative">Saldo negativo (revisar)</SelectItem><SelectItem value="expired">Vencido</SelectItem><SelectItem value="expiring">Próximo a vencer</SelectItem></SelectContent></Select></div>
 
       {isLoading ? <StatePanel tone="loading" title="Cargando inventario" description="Consultando las existencias registradas." /> : !error && positions.length === 0 ? <StatePanel tone="neutral" title={negativeStockMode ? 'No quedan saldos negativos' : 'No hay productos para mostrar'} description={negativeStockMode ? 'La cola Data Health está vacía para este filtro.' : 'Prueba con otros filtros o revisa si las existencias ya fueron importadas.'} /> : null}
