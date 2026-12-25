@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRight, Plus, Search } from 'lucide-react';
+import { PROJECT_EVIDENCE_HREF } from '@/lib/project-control/progress-evidence.mjs';
 import { sharedProjectHref } from '@/lib/project-control/project-review-links.mjs';
 import { CanonicalWorkbookReview } from '@/components/project-control/canonical-workbook-review';
 import { SharedProjectPortfolio } from '@/components/project-control/shared-project-portfolio';
@@ -197,7 +198,11 @@ export default function IngenieriaProyectosPage() {
             <PageHeaderDescription>Revisa el último avance físico registrado y encuentra los antecedentes que faltan en cada ficha.</PageHeaderDescription>
           </PageHeaderContent>
         </PageHeader>
+      <Link href="/dashboard/traspasos/conformidad" className="text-sm font-medium text-primary underline underline-offset-4">Registrar conformidad de servicios</Link>
         <div className="flex flex-wrap gap-2">
+          {data&&<Button asChild size="lg" variant="ghost" className="h-11 bg-muted/70">
+            <Link href={PROJECT_EVIDENCE_HREF} prefetch={false}>Evidencia de avance <ArrowRight aria-hidden="true"/></Link>
+          </Button>}
           <Button asChild size="lg" variant="ghost" className="h-11 bg-muted/70">
             <Link href="/dashboard/ingenieria/proyectos/cierre-mensual">Revisión mensual <ArrowRight aria-hidden="true"/></Link>
           </Button>

@@ -15,5 +15,5 @@ test('Legal home loads current-month supplier coverage',()=>{
 });
 
 test('daily work precedes support tools',()=>{
- assert.ok(source.indexOf('Prioridad') < source.indexOf('Herramientas y áreas de soporte'));
+ assert.ok(source.indexOf('Prioridad') < source.indexOf('Proyectos y antecedentes'));
 });

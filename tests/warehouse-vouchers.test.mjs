@@ -125,3 +125,92 @@ test('delivery requires explicit activation; completing a voucher prevents anoth
 }finally{await db.close();}});
 
 test('stock movement uses linked auth identity while voucher audit keeps profile actor',async()=>{const db=await fixture();try{const v=await approved(db);await cmd(db,approver,'deliver',await deliverBody(db,v));assert.equal((await db.query("select performed_by from stock_movements")).rows[0].performed_by,id(30));assert.equal((await db.query("select actor_id from warehouse_consumption_voucher_events where action='deliver'")).rows[0].actor_id,approver);}finally{await db.close();}});
+
+const nativeMigration = readFileSync(new URL('../supabase/migrations/20261218195500_motil_central_verified_voucher_pilot.sql',import.meta.url),'utf8');
+const ledgerMigration = readFileSync(new URL('../supabase/migrations/20261130113000_motil_central_inventory_movement_book_v1.sql',import.meta.url),'utf8');
+async function installNativePilot(db) {
+  await db.exec(`
+    alter table bodega_motil_stock_counts_v1 add unit_of_measure text not null default 'Unidad',
+      add counted_quantity numeric(20,6) not null default 2,add counted_at timestamptz not null default now()-interval '1 hour';
+    alter table bodega_motil_stock_count_reviews_v1 add organization_id uuid not null default '${org}';
+    alter table stock_movements add created_at timestamptz not null default now();
+    alter table auth_profile_identity_links add created_at timestamptz not null default now();
+    create function motil_bodega_can_confirm_own_opening_v1(uuid,uuid,uuid) returns boolean language sql
+      as 'select $1=''${org}''::uuid and $2=''${warehouse}''::uuid and $3=''${approver}''::uuid';
+  `);
+  const ddl = ledgerMigration.split('alter table public.stock_movements')[1].split('create or replace function public.capture_bodega_motil_pending_delivery_v1')[0];
+  await db.exec('alter table public.stock_movements' + ddl);
+  await db.exec(`
+    insert into stock_movements(organization_id,stock_id,movement_type,quantity,reference_doc,reference_id,performed_by,canonical_product_id)
+      values('${org}','${stock}','opening',2,'motil_opening_count','${count}','${id(30)}','${product}');
+    update bodega_inventory_operational_service_v1 set reconciliation_state='negative_stock';
+  `);
+  await db.exec(nativeMigration);
+}
+const selectNative = (db, actor=approver, sku=product, opening=count, tenant=org) =>
+  db.query('select motil_select_central_voucher_pilot_v1($1,$2,$3,$4)',[tenant,actor,sku,opening]);
+const stateNative = async db => (await db.query('select verified from motil_central_voucher_pilot_status_v1')).rows[0]?.verified;
+const ledgerBalance = async db => Number((await db.query("select sum(quantity_delta) total from bodega_motil_movement_book_v1 where posting_state='posted'")).rows[0].total);
+
+test('one Central material posts a partial QR issue from MOTIL despite negative Laudus, exactly once',async()=>{
+  const db=await fixture();
+  try {
+    await installNativePilot(db);
+    assert.equal(await stateNative(db),undefined);
+    assert.equal(await balance(db),2);
+    await assert.rejects(()=>selectNative(db,requester),/not_authorized/);
+    await assert.rejects(()=>selectNative(db,approver,product,id(800)),/central_voucher_opening_unverified/);
+    await db.exec(`insert into bodega_motil_stock_counts_v1(id,organization_id,warehouse_id,canonical_product_id,counted_at) values('${id(801)}','${org}','${warehouse}','${product}',now());`);
+    await assert.rejects(()=>selectNative(db),/central_voucher_opening_unverified/);
+    await db.exec(`delete from bodega_motil_stock_counts_v1 where id='${id(801)}';`);
+    await selectNative(db);
+    await selectNative(db);
+    assert.equal(await stateNative(db),true);
+    assert.equal(await balance(db),2);
+    await assert.rejects(()=>selectNative(db,approver,id(801),id(802)),/central_voucher_pilot_already_selected/);
+    const v=await approved(db), p=await deliverBody(db,v,200,'0.75');
+    await assert.rejects(()=>cmd(db,approver,'deliver',{...p,qrReference:id(990)}),/invalid_qr_or_state/);
+    await cmd(db,approver,'deliver',p);
+    await cmd(db,approver,'deliver',p);
+    assert.equal(await balance(db),1.25);
+    assert.equal(await ledgerBalance(db),1.25);
+    assert.equal(await stateNative(db),true);
+    assert.equal((await db.query("select count(*)::int n from stock_movements where movement_type='issue'")).rows[0].n,1);
+    assert.equal((await db.query('select count(*)::int n from warehouse_voucher_stock_reconciliation_queue')).rows[0].n,0);
+    assert.equal((await db.query('select reconciliation_state from bodega_inventory_operational_service_v1')).rows[0].reconciliation_state,'negative_stock');
+    await db.exec(`insert into warehouses values('${id(803)}','${org}','003');
+      insert into warehouse_stock values('${id(804)}','${org}','${id(803)}','${product}',50,0,now());
+      update warehouse_stock set quantity_reserved=1 where id='${stock}';`);
+    await assert.rejects(()=>cmd(db,approver,'deliver',{...p,requestId:id(201)}),/insufficient_available/);
+    assert.equal(Number((await db.query('select quantity_on_hand from warehouse_stock where id=$1',[id(804)])).rows[0].quantity_on_hand),50);
+    await db.query('delete from warehouse_stock where id=$1',[id(804)]);
+    assert.equal(await balance(db),1.25);
+    await db.exec('update warehouse_stock set quantity_on_hand=3');
+    assert.equal(await stateNative(db),false);
+    await assert.rejects(()=>cmd(db,approver,'deliver',{...p,requestId:id(202),unreconciledStockConfirmed:true}),/central_voucher_opening_unverified/);
+    assert.equal(await balance(db),3);
+    await db.exec('set role authenticated');
+    await assert.rejects(()=>selectNative(db),/permission denied/);
+    await assert.rejects(()=>stateNative(db),/permission denied/);
+    await db.exec('reset role; set role service_role');
+    assert.equal(await stateNative(db),false);
+    await assert.rejects(()=>db.query('select * from motil_central_voucher_pilot_v1'),/permission denied/);
+  } finally { await db.close(); }
+});
+
+test('do not activate over a post-count unresolved delivery; pre-count history is never rewritten',async()=>{
+  const db=await fixture();
+  try {
+    await installNativePilot(db);
+    const v=await approved(db);
+    const p=await deliverBody(db,v);
+    await cmd(db,approver,'deliver',{...p,unreconciledStockConfirmed:true});
+    assert.equal(await balance(db),2);
+    await assert.rejects(()=>selectNative(db),/central_voucher_opening_unverified/);
+    await db.exec("update warehouse_voucher_stock_reconciliation_queue set created_at=now()-interval '2 hours'");
+    await selectNative(db);
+    assert.equal(await stateNative(db),true);
+    assert.equal(await balance(db),2);
+    assert.equal((await db.query("select status from warehouse_voucher_stock_reconciliation_queue")).rows[0].status,'pending');
+  } finally { await db.close(); }
+});

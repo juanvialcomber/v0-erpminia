@@ -7,7 +7,7 @@ import { requireDocumentModuleAccess } from '@/lib/api/document-module-access';
 export const dynamic = 'force-dynamic';
 
 const updateDocumentTagsSchema = z.object({
-  documentId: z.string().uuid(),
+  documentId: z.guid(),
   tags: z.array(z.string()),
   searchKeywords: z.string().optional(),
   module: z.string().default('prevención'),
@@ -55,7 +55,7 @@ export async function PUT(req: NextRequest) {
   } catch (error) {
     console.error('[v0] Update document tags error:', error);
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: 'Parámetros inválidos', details: error.errors }, { status: 400 });
+      return NextResponse.json({ error: 'Parámetros inválidos', details: error.issues }, { status: 400 });
     }
     return NextResponse.json({ error: 'La actualización falló' }, { status: 500 });
   }

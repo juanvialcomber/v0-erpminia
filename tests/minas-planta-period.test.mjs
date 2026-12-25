@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {buildMinasPlantaPeriod,EXTRACTION_METRICS,minasPlantaBounds} from '../lib/production/minas-planta-period.mjs';
+
+const start='2026-12-01',through='2026-12-02',month='2026-12';
+const sheet='Fixture extracción';
+const metric=(index,value,reported_unit='TMS')=>({record_type:EXTRACTION_METRICS[index],source_sheet:sheet,source_row:10+index,
+  normalized_values:{role:'actual',value,unit:'t',cutoff:through,reported_unit}});
+const shift=(date,code,dry,id=date+code)=>({plant_shift_id:id,operation_date:date,shift_code:code,mineral_dry_metric_tons:dry,source_file:null});
+const rows=[shift(start,'A',0),shift(start,'B','120.4'),shift(through,'A',100),shift(through,'B',90)];
+const records=[metric(0,100),metric(1,200)];
+const report=(overrides={})=>buildMinasPlantaPeriod({month,start,through,extractionState:'available',
+  extractionDoc:{source_file:'fixture.xlsx',period_start:start,period_end:through},records,plantRows:rows,plantAvailable:true,generatedAt:through,...overrides});
+
+test('bounds include the last day of leap-year February and never future days',()=>{
+  assert.deepEqual(minasPlantaBounds('2024-02','2024-03-01'),{start:'2024-02-01',end:'2024-02-29'});
+  assert.deepEqual(minasPlantaBounds(month,through),{start,end:through});
+  assert.equal(minasPlantaBounds('2026-13',through),null);
+  assert.equal(minasPlantaBounds('2027-01',through),null);
+});
+
+test('only matched dry sources give the signed difference; reported zero is a valid shift',()=>{
+  const r=report();
+  assert.deepEqual(r.extraction.mines.map(x=>[x.mine,x.value]),[['Peumo',100],['Don Jaime',200]]);
+  assert.equal(r.extraction.value,300);
+  assert.equal(r.plant.value,310.4);
+  assert.equal(r.difference,10.4);
+  assert.equal(report({records:[metric(0,200),metric(1,200)]}).difference,-89.6);
+});
+
+test('legacy tonnes are reported without comparison, and unlike units are never added',()=>{
+  const legacy=report({records:[metric(0,100,'t'),metric(1,200,'t')]});
+  assert.equal(legacy.extraction.value,300);
+  assert.equal(legacy.extraction.unit,'t');
+  assert.equal(legacy.difference,null);
+  assert.equal(legacy.reason,'unit_unverified');
+  assert.equal(report({records:[metric(0,100),metric(1,200,'t')]}).extraction.value,null);
+});
+
+test('missing, ambiguous, or incompatible extraction evidence never shows a delta',()=>{
+  for(const overrides of [
+    {extractionState:'conflict'}, {records:[...records,metric(0,10)]},
+    {extractionDoc:{period_start:start,period_end:'2026-12-03'}},
+    {records:[metric(0,-1),metric(1,100)]},
+    {records:[metric(0,'', 'TMS'),metric(1,0)]}
+  ]){
+    const r=report(overrides);
+    assert.equal(r.extraction.value,null);
+    assert.equal(r.difference,null);
+  }
+});
+
+test('missing or duplicate shifts are gaps, not zero; inaccessible or duplicate identifiers are unverifiable',()=>{
+  const partial=report({plantRows:rows.slice(0,3)});
+  assert.equal(partial.difference,null);
+  assert.deepEqual(partial.plant.gaps,[through]);
+  assert.equal(partial.plant.observedSubtotal,120.4);
+  assert.equal(report({plantRows:[...rows,shift(through,'B',3,'new')]}).plant.coveredDays,1);
+  assert.equal(report({plantRows:[...rows.slice(0,3),shift(through,'B',90,rows[0].plant_shift_id)]}).plant.state,'unavailable');
+  assert.equal(report({plantAvailable:false}).plant.observedSubtotal,null);
+  assert.equal(report({plantRows:[shift(start,'A',0)]}).plant.value,null);
+});
+
+test('explicitly tagged trial shifts do not inflate treatment',()=>{
+  const r=report({plantRows:[...rows,{...shift(through,'B',123,'UAT'),source_file:'UAT test fixture.xlsx'}]});
+  assert.equal(r.plant.excludedTrials,1);
+  assert.equal(r.plant.value,310.4);
+});
+
+test('read-only route scopes all three sources to the authorized organization and never uses Gantt',()=>{
+  const route=readFileSync(new URL('../app/api/produccion/minas-planta/route.ts',import.meta.url),'utf8');
+  assert.match(route,/requireModuleAccess\(request,MODULE_KEYS\.PROD_OPERACIONES\)/);
+  assert.match(route,/access\.user\.id!==context\.userId/);
+  assert.equal((route.match(/\.eq\('organization_id',org\)/g)||[]).length,3);
+  assert.match(route,/\.eq\('canonical_role','canonical'\)/);
+  assert.doesNotMatch(route,/\bGantt\b|\.(insert|update|upsert|delete|rpc)\(/i);
+});
+
+
+test('Plant coverage identifies each actionable gap without converting missing tonnes to zero',()=>{
+  const r=report({plantRows:[shift(start,'A',0),shift(start,'C',20),shift(through,'A',null),shift(through,'B',90),shift(through,'B',92,'extra')]});
+  assert.deepEqual(r.plant.gapDetails,[
+    {day:start,a:'verified',b:'missing',unexpected:1},
+    {day:through,a:'invalid_dry_tons',b:'duplicate',unexpected:0}
+  ]);
+  assert.equal(r.plant.value,null);
+  assert.equal(r.difference,null);
+});
+test('unverified source does not turn an inaccessible or ambiguous feed into specific missing shifts',()=>{
+  assert.deepEqual(report({plantAvailable:false,plantRows:[]}).plant.gapDetails,[]);
+  assert.deepEqual(report({plantRows:[...rows.slice(0,3),shift(through,'B',90,rows[0].plant_shift_id)]}).plant.gapDetails,[]);
+  assert.deepEqual(report().plant.gapDetails,[]);
+});
+
+test('TMS delta compares unrounded totals and rounds exact decimal halves away from zero',()=>{
+  const exactly=(extracted,a,b=0)=>report({
+    records:[metric(0,extracted),metric(1,0)],
+    plantRows:[shift(start,'A',a),shift(start,'B',b),shift(through,'A',0),shift(through,'B',0)],
+  });
+  assert.equal(exactly(.9996,1.0004).difference,.001);
+  assert.equal(exactly(1.0004,.9996).difference,-.001);
+  assert.equal(exactly(1,1.0005).difference,.001);
+  assert.equal(exactly('1.0005','1').difference,-.001);
+  assert.equal(exactly('1.0005','1.0005').difference,0);
+  assert.equal(exactly('1','1.000499999999999999').difference,0);
+  assert.equal(exactly('1','1.000500000000000001').difference,.001);
+  assert.equal(exactly('999999999.1234567','999999998.1239567','1').difference,.001);
+  assert.equal(exactly(0,5e-7).difference,0);
+});

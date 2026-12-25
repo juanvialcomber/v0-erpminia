@@ -61,7 +61,7 @@ export function WarehouseAccessBoundary({children}: {children: ReactNode}) {
   return <>{children}</>;
 }
 
-type Position = {stock_id:string;product_id:string;product_code:string;product_name:string;unit?:string|null;quantity_available:number|null;effective_quantity?:number|null;effective_source?:string;stock_status:string;operational_resolution?:string|null;laudus_reconciliation_state?:string|null};
+type Position = {stock_id:string;product_id:string;product_code:string;product_name:string;unit?:string|null;quantity_available:number|null;effective_quantity?:number|null;effective_source?:string;stock_blocked?:boolean;stock_reference_scope?:string;warehouse_code?:string|null;stock_status:string;operational_resolution?:string|null;laudus_reconciliation_state?:string|null};
 type Inventory = {positions:Position[];diesel?:{hasConflict?:boolean}|null;sourceAuthority?:{state?:string}|null};
 const inventoryFetcher = async (url:string):Promise<Inventory> => {
   const response=await fetch(url,{credentials:'include'});
@@ -100,15 +100,16 @@ export function WarehouseInventory() {
       <div className="divide-y overflow-hidden rounded-lg border bg-card">{rows.map(row=>{
         const conflict=row.product_code.toLowerCase()==='combustible001'&&data?.diesel?.hasConflict;
         const reference=row.effective_source==='laudus'||data?.sourceAuthority?.state!=='motil_primary';
-        const review=conflict||row.operational_resolution==='review'||row.laudus_reconciliation_state==='quantity_mismatch';
+        const review=row.stock_blocked||conflict||row.operational_resolution==='review'||row.laudus_reconciliation_state==='quantity_mismatch';
         const value=row.effective_quantity??row.quantity_available;
         return <Link key={row.stock_id} prefetch={false} href={'/dashboard/bodega/productos/'+row.product_id} className="grid gap-2 px-4 py-3 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
           <div className="min-w-0"><p className="font-medium break-words">{row.product_name}</p><p className="text-xs text-muted-foreground">{row.product_code}</p></div>
-          <div className="text-sm sm:text-right"><p className="font-medium tabular-nums">{conflict?'En conciliación':quantity(value)+(value!=null&&row.unit?' '+row.unit:'')}</p><p className="text-xs text-muted-foreground">{reference?'Referencia, no stock físico':'Saldo registrado'}</p></div>
+          <div className="text-sm sm:text-right"><p className="font-medium tabular-nums">{conflict?'En conciliación':row.stock_blocked?'Bloqueado · saldo negativo':quantity(value)+(value!=null&&row.unit?' '+row.unit:'')}</p><p className="text-xs text-muted-foreground">{row.stock_reference_scope==='consolidated'?'Laudus consolidado, no stock físico':row.warehouse_code?('Bodega '+row.warehouse_code+(row.effective_source==='laudus'?' · Laudus, referencia':' · saldo MOTIL registrado')):reference?'Referencia, no stock físico':'Saldo registrado'}</p></div>
           <Badge variant={review?'destructive':'outline'}>{review?'Revisar diferencias':stockLabels[row.stock_status]||'Revisar'}</Badge>
         </Link>;
       })}</div>
     </>}
     <Link className="inline-flex text-sm underline underline-offset-4" href="/dashboard/bodega?detalle=fuentes" prefetch={false}>Ver respaldo completo de inventario</Link>
+    <Link className="block text-sm underline underline-offset-4" href="/dashboard/bodega/conciliar/ubicaciones" prefetch={false}>Consultar bodegas y saldos negativos</Link>
   </section>;
 }

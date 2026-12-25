@@ -1,8 +1,10 @@
 import Link from 'next/link';
+import { PROJECT_EVIDENCE_HREF } from '@/lib/project-control/progress-evidence.mjs';
 import { ArrowUpRight } from 'lucide-react';
 import { DanielReconciliationPanel } from '@/components/project-control/daniel-reconciliation-panel';
 
 const related = [
+  [PROJECT_EVIDENCE_HREF,'Evidencia de avance físico'],
   ['/dashboard/finanzas/presupuestos','Presupuestos'],
   ['/dashboard/finanzas/conciliacion-proyectos','Conciliación de costos y compras'],
   ['/dashboard/finanzas/cierre-mensual','Cierre mensual preliminar'],

@@ -16,6 +16,7 @@ import {
   PageHeaderTitle,
 } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
+import { dispatchOperationalDate, dispatchTraceEvidence } from '@/lib/production/dispatch-trace-evidence.mjs';
 
 type Task = {
   task_key: string;
@@ -46,11 +47,7 @@ const fetcher = async (url: string) => {
 
 const show = (value: unknown) => value === null || value === undefined || value === '' ? '—' : String(value);
 
-const formatDate = (value: unknown) => {
-  if (!value) return '—';
-  const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium' }).format(date);
-};
+const formatDate = (value: unknown) => dispatchOperationalDate(value)?.split('-').reverse().join('-') ?? '—';
 
 export default function ShipmentReviewPage() {
   const params = useParams<{ id: string }>();
@@ -66,6 +63,7 @@ export default function ShipmentReviewPage() {
   if (!data) return <StatePanel title="Revisión no disponible" actions={<Button asChild variant="outline"><Link href="/dashboard/acciones">Volver a Mis acciones</Link></Button>} className="min-h-64" />;
 
   const shipment = data.shipment;
+  const trace = dispatchTraceEvidence(shipment);
   const payload = (shipment.source_payload && typeof shipment.source_payload === 'object' ? shipment.source_payload : {}) as Record<string, unknown>;
   const fields: Array<[string, unknown]> = [
     ['Despacho', shipment.shipment_number],
@@ -82,6 +80,15 @@ export default function ShipmentReviewPage() {
     ['Archivo fuente', shipment.source_file],
     ['Hoja', shipment.source_sheet],
     ['Fila', shipment.source_row],
+  ];
+
+  const traceFields = [
+    { label: 'Fecha de operación', value: formatDate(trace.date) },
+    { label: 'Lote', value: trace.lot },
+    { label: 'Patente del camión', value: trace.plate },
+    { label: 'Destino', value: trace.destination },
+    { label: 'Peso reportado', value: trace.reportedTons === null ? null : trace.reportedTons.toLocaleString('es-CL')+' t' },
+    { label: 'Referencia de origen del dato', value: trace.sourceReference },
   ];
 
   return <div className="mx-auto max-w-6xl space-y-6">
@@ -103,6 +110,22 @@ export default function ShipmentReviewPage() {
     <Card className="shadow-none border-primary/30">
       <CardHeader><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 h-5 w-5 text-primary" /><div><CardTitle className="text-base">Qué corresponde hacer</CardTitle><CardDescription>Acción definida para tu cargo sobre este despacho.</CardDescription></div></div></CardHeader>
       <CardContent><p className="text-sm font-medium leading-6">{data.task.role_action || 'Validar el despacho y resolver la observación antes de cierre operacional.'}</p></CardContent>
+    </Card>
+
+    <Card className="shadow-none">
+      <CardHeader>
+        <CardTitle className="text-base">Trazabilidad del despacho</CardTitle>
+        <CardDescription>Datos disponibles en este registro. El peso reportado no acredita un pesaje ni una entrega.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          {traceFields.map(({label,value})=><div key={label} className="rounded-md border p-3">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="mt-1 break-words font-medium">{value&&value!=='—'?value:'Sin respaldo en esta ficha'}</dd>
+          </div>)}
+        </dl>
+        {!trace.hasVerifiedGuide&&!trace.hasVerifiedWeighTicket?<p className="text-sm text-muted-foreground"><strong>Guía y comprobante de pesaje no acreditados.</strong> El número de despacho y la fila de origen no reemplazan esos documentos.</p>:null}
+      </CardContent>
     </Card>
 
     <Card className="shadow-none">

@@ -2,7 +2,11 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import {invoiceDossierHref} from '@/lib/finance/native-invoice-decision.mjs';
+import { isInvoiceCurrency } from '@/lib/procurement/invoice-currency.mjs';
 import { buildPaymentPlan } from '@/lib/finance/payment-plan';
+import {ServiceConformitySignal} from '@/components/procurement/service-conformity-workspace';
+import type { NativePaymentCase } from '@/lib/finance/motil-payment-handoff.mjs';
 import useSWR from 'swr';
 import { CheckCircle2, Clock3, Landmark, ReceiptText } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -20,7 +24,8 @@ const fetcher = async (url: string) => {
   return payload;
 };
 
-const money = (value: unknown, currency = 'CLP') => {
+const money = (value: unknown, currency?: string | null) => {
+  if (!isInvoiceCurrency(currency)) return 'Moneda sin verificar';
   try {
     return new Intl.NumberFormat('es-CL', { style: 'currency', currency, maximumFractionDigits: currency === 'CLP' ? 0 : 2 }).format(Number(value || 0));
   } catch {
@@ -34,7 +39,8 @@ const localDate = () => {
   return `${part('year')}-${part('month')}-${part('day')}`;
 };
 
-type Payable = { id:string; invoice_number:string; supplier_name:string; approved_amount:number; paid_amount:number; outstanding_amount:number; due_date?:string|null; days_to_due?:number|null; status:string; currency:string };
+type Payable = {
+  invoice_id?:string; id:string; invoice_number:string; supplier_name:string; approved_amount:number; paid_amount:number; outstanding_amount:number; due_date?:string|null; days_to_due?:number|null; status:string; currency:string };
 type Payment = { id:string; payable_id:string; amount:number; currency:string; payment_date:string; payment_reference?:string|null; notes?:string|null; reconciled_at?:string|null; reconciliation_reference?:string|null; reconciliation_notes?:string|null };
 type ObservedPayable = { purchase_invoice_external_id:string; doc_number?:string|null; supplier_name?:string|null; issued_date?:string|null; due_date?:string|null; total_amount:number; currency:string; paid_amount:number; outstanding_amount:number; payment_count:number; last_payment_at?:string|null; payment_status:string };
 type ObservedPayables = { source:string; readOnly:boolean; openItems:number; openAmountClp:number; partiallyPaidItems:number; unpaidItems:number; items:ObservedPayable[]; semantics:string };
@@ -49,8 +55,14 @@ type PaymentRequest = {
 type PaymentRequestsPayload={data:PaymentRequest[];policy:{separation:string;execution:string}};
 
 export default function PayablesPage() {
-  const { data, error, isLoading, mutate } = useSWR('/api/finance/payables', fetcher);
+  const [showHistory,setShowHistory]=useState(false);
+  const [showAllCases,setShowAllCases]=useState(false);
+  const { data, error, isLoading, mutate } = useSWR('/api/finance/payables?scope=motil', fetcher);
+  const {data:handoff,error:handoffError,isLoading:handoffLoading,mutate:refreshHandoff}=useSWR<{rows:NativePaymentCase[];total:number}>('/api/finance/payables/next-actions',fetcher);
+  const {data:historicalData,error:historicalError,isLoading:historicalLoading,mutate:refreshHistory}=useSWR(showHistory?'/api/finance/payables?scope=laudus':null,fetcher,{revalidateOnFocus:false});
+  const handoffHref=(row:NativePaymentCase)=>'/dashboard/compras/facturas?facturaMotil='+encodeURIComponent(row.invoiceId);
   const canEdit = data?.canEdit === true;
+  const canOpenProcurement=data?.canOpenProcurement===true;
   const { data: paymentRequestsData, mutate: mutatePaymentRequests } = useSWR<PaymentRequestsPayload>(canEdit ? '/api/finance/payment-requests' : null, fetcher);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -61,6 +73,7 @@ export default function PayablesPage() {
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentDate, setPaymentDate] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
+  const [paymentProofChecked,setPaymentProofChecked]=useState(false);
   const [paymentNotes, setPaymentNotes] = useState('');
   const [reconciliationReference, setReconciliationReference] = useState('');
   const [reconciliationNotes, setReconciliationNotes] = useState('');
@@ -69,22 +82,26 @@ export default function PayablesPage() {
 
   const payables: Payable[] = data?.payables || [];
   const payments: Payment[] = data?.payments || [];
-  const observedPayables: ObservedPayables | null = data?.observedPayables || null;
-  const paymentReview: PaymentReview | null = data?.paymentReview || null;
+  const nativePayableIds=new Set(payables.map(row=>row.id));
+  const nativePaymentRequests=paymentRequestsData?.data.filter(row=>nativePayableIds.has(row.payable_id))??[];
+  const observedPayables: ObservedPayables | null = historicalData?.observedPayables || null;
+  const paymentReview: PaymentReview | null = historicalData?.paymentReview || null;
 
   const outstandingByCurrency = useMemo(() => {
     const totals = new Map<string, number>();
     for (const row of payables) {
-      const currency = row.currency || 'CLP';
+      const currency = row.currency;
+      if(!isInvoiceCurrency(currency))continue;
       totals.set(currency, (totals.get(currency) || 0) + Number(row.outstanding_amount || 0));
     }
     return [...totals.entries()].filter(([, value]) => value > 0);
   }, [payables]);
 
-  const dueMissing = payables.filter((row) => !row.due_date && Number(row.outstanding_amount) > 0);
+  const isOpenPayable=(row:Payable)=>['awaiting_due_date','open','partially_paid'].includes(row.status)&&Number(row.outstanding_amount)>0;
+  const dueMissing = payables.filter((row) => isOpenPayable(row)&&!row.due_date);
   const overdue = payables.filter((row) => row.days_to_due != null && row.days_to_due < 0 && Number(row.outstanding_amount) > 0);
   const unreconciled = payments.filter((row) => !row.reconciled_at);
-  const payableWithBalance = payables.filter((row) => row.due_date && Number(row.outstanding_amount) > 0);
+  const payableWithBalance = payables.filter((row) => isOpenPayable(row)&&row.due_date&&isInvoiceCurrency(row.currency));
 
   const today = localDate();
   const paymentPlan = useMemo(() => buildPaymentPlan(payables, today), [payables, today]);
@@ -139,10 +156,10 @@ export default function PayablesPage() {
   };
 
   const closeDialog = () => {
-    setDialogMode(null); setSelectedPayable(null); setSelectedPayment(null); setDueDate(''); setPaymentAmount(''); setPaymentDate(''); setPaymentReference(''); setPaymentNotes(''); setReconciliationReference(''); setReconciliationNotes('');
+    setDialogMode(null); setSelectedPayable(null); setSelectedPayment(null); setDueDate(''); setPaymentAmount(''); setPaymentDate(''); setPaymentReference(''); setPaymentProofChecked(false); setPaymentNotes(''); setReconciliationReference(''); setReconciliationNotes('');
   };
   const openDue = (row: Payable) => { setSelectedPayable(row); setDueDate(row.due_date || ''); setDialogMode('due'); setMessage(null); };
-  const openPay = (row: Payable) => { setSelectedPayable(row); setPaymentAmount(String(Number(row.outstanding_amount || 0))); setPaymentDate(localDate()); setPaymentReference(''); setPaymentNotes(''); setDialogMode('pay'); setMessage(null); };
+  const openPay = (row: Payable) => { setSelectedPayable(row); setPaymentAmount(''); setPaymentDate(''); setPaymentReference(''); setPaymentProofChecked(false); setPaymentNotes(''); setDialogMode('pay'); setMessage(null); };
   const openReconcile = (row: Payment) => { setSelectedPayment(row); setReconciliationReference(''); setReconciliationNotes(''); setDialogMode('reconcile'); setMessage(null); };
 
   const saveDue = async () => {
@@ -155,7 +172,8 @@ export default function PayablesPage() {
     if (!Number.isFinite(amount) || amount <= 0) return setMessage('Ingresa un monto de pago válido.');
     if (amount > Number(selectedPayable.outstanding_amount) + 0.0001) return setMessage('El pago no puede superar el saldo pendiente.');
     if (!paymentDate) return setMessage('Ingresa la fecha real del pago.');
-    if (await post({ action:'record_payment', payableId:selectedPayable.id, amount, paymentDate, reference:paymentReference.trim() || null, notes:paymentNotes.trim() || null })) closeDialog();
+    if (!paymentReference.trim()||!paymentProofChecked) return setMessage('Indica el comprobante y confirma que la salida de caja ya ocurrió.');
+    if (await post({ action:'record_payment', payableId:selectedPayable.id, amount, paymentDate, reference:paymentReference.trim(), proofChecked:paymentProofChecked, notes:paymentNotes.trim() || null })) closeDialog();
   };
   const saveReconciliation = async () => {
     if (!selectedPayment) return;
@@ -163,25 +181,40 @@ export default function PayablesPage() {
     if (await post({ action:'reconcile_payment', paymentId:selectedPayment.id, reference:reconciliationReference.trim(), notes:reconciliationNotes.trim() || null })) closeDialog();
   };
 
-  let nextTitle = 'Sin obligaciones aprobadas pendientes';
-  let nextDescription = 'No hay cuentas por pagar aprobadas en MOTIL que requieran intervención. La exposición observada en la fuente financiera se revisa en Resumen y Proveedores.';
-  let nextControl: React.ReactNode = null;
-  if (dueMissing.length) {
+  let nextTitle = 'Empieza con una factura nueva en Compras';
+  let nextDescription = 'Sin una obligación nueva aprobada, no hay pago que registrar en MOTIL. Completa el flujo de OC y factura con respaldo; no dupliques facturas históricas de Laudus.';
+  const procurementLink=<Link href={canOpenProcurement?'/dashboard/compras/facturas':'/dashboard/traspasos'} className="text-sm font-semibold text-primary underline underline-offset-4">{canOpenProcurement?'Abrir facturas MOTIL':'Ver traspaso con Compras'}</Link>;
+  let nextControl: React.ReactNode = procurementLink;
+  if (unreconciled.length) {
+    nextTitle = 'Conciliar un pago registrado';
+    nextDescription = 'Hay un pago registrado en MOTIL pendiente de contrastar con evidencia bancaria. No vuelvas a registrar ese pago.';
+    const invoiceId=payables.find(row=>row.id===unreconciled[0].payable_id)?.invoice_id;
+    nextControl=invoiceId?<Link href={invoiceDossierHref(invoiceId)} prefetch={false} className="text-sm font-semibold text-primary underline underline-offset-4">Abrir factura y revisar comprobante</Link>:null;
+  } else if (dueMissing.length) {
     nextTitle = 'Definir vencimiento';
-    nextDescription = `Factura ${dueMissing[0].invoice_number}: la obligación aprobada aún no tiene fecha de vencimiento.`;
+    nextDescription = `Factura ${dueMissing[0].invoice_number}: la obligación ya está aprobada; falta registrar la fecha que indica el respaldo.`;
     nextControl = <Button onClick={() => openDue(dueMissing[0])} disabled={!canEdit}><Clock3 className="mr-2 h-4 w-4"/>Definir vencimiento</Button>;
-  } else if (overdue.length) {
-    nextTitle = 'Revisar obligación vencida';
-    nextDescription = `Factura ${overdue[0].invoice_number}: mantiene saldo vencido pendiente de pago.`;
-    nextControl = <Button onClick={() => openPay(overdue[0])} disabled={!canEdit}><ReceiptText className="mr-2 h-4 w-4"/>Registrar pago</Button>;
-  } else if (unreconciled.length) {
-    nextTitle = 'Conciliar pago';
-    nextDescription = `Pago de ${money(unreconciled[0].amount, unreconciled[0].currency || 'CLP')} registrado y aún no conciliado.`;
-    nextControl = <Button onClick={() => openReconcile(unreconciled[0])} disabled={!canEdit}><Landmark className="mr-2 h-4 w-4"/>Conciliar</Button>;
+  } else if (nativePaymentRequests.some(row=>row.status==='pending_signatures'&&row.can_current_user_sign)) {
+    nextTitle='Revisar solicitudes por firmar';
+    nextDescription='La firma no ejecuta la transferencia. Revisa el expediente y firma solo si te corresponde.';
+    nextControl=<Link href="#firmas-motil" className="text-sm font-semibold text-primary underline underline-offset-4">Ver solicitudes</Link>;
   } else if (payableWithBalance.length) {
-    nextTitle = 'Registrar pago';
-    nextDescription = `Factura ${payableWithBalance[0].invoice_number}: tiene vencimiento definido y saldo pendiente.`;
-    nextControl = <Button onClick={() => openPay(payableWithBalance[0])} disabled={!canEdit}><ReceiptText className="mr-2 h-4 w-4"/>Registrar pago</Button>;
+    const candidate=payableWithBalance.find(row=>row.days_to_due!=null&&row.days_to_due<0)??payableWithBalance[0];
+    nextTitle = 'Revisar obligación aprobada';
+    nextDescription = `Factura ${candidate.invoice_number}: registra el pago únicamente si ya se efectuó y tienes el comprobante. Un vencimiento no autoriza pagar.`;
+    nextControl = <Button onClick={() => openPay(candidate)} disabled={!canEdit}><ReceiptText className="mr-2 h-4 w-4"/>Registrar pago efectuado</Button>;
+  } else if(payables.some(isOpenPayable)) {
+    nextTitle='Verificar la moneda en la factura de MOTIL';
+    nextDescription='La obligación tiene saldo, pero falta una moneda utilizable. No registres el pago ni supongas que el saldo está en pesos.';
+    nextControl=procurementLink;
+  } else if(handoff?.rows.length) {
+    const item=handoff.rows[0];
+    nextTitle=item.label;
+    nextDescription=`Factura ${item.invoiceNumber} · Le toca a: ${item.owner}. ${item.detail}`;
+    nextControl=<Link href={invoiceDossierHref(item.invoiceId)} prefetch={false} className="text-sm font-semibold text-primary underline underline-offset-4">Abrir factura MOTIL</Link>;
+  } else if(handoffError||!handoff) {
+    nextTitle='Verificar facturas de Compras';
+    nextDescription='La bandeja operativa aún no está confirmada. No interpretes esta lectura como ausencia de pendientes.';
   }
 
   return <div className="space-y-6">
@@ -189,16 +222,40 @@ export default function PayablesPage() {
     {message ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{message}</div> : null}
     {error ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error.message}</div> : null}
 
-    {canEdit && paymentRequestsData?.data?.some((row)=>row.status==='pending_signatures' && row.can_current_user_sign) ? (
-      <Card className="shadow-none">
+    <section id="acciones-motil" className="scroll-mt-20 space-y-3 rounded-lg bg-muted/40 p-4" aria-labelledby="acciones-motil-titulo">
+      <div><p className="text-xs font-medium text-primary">Acciones en MOTIL</p><h2 id="acciones-motil-titulo" className="text-lg font-semibold">¿Qué falta para pagar?</h2><p className="text-sm text-muted-foreground">Parte por la factura de MOTIL. El respaldo, la aprobación y el pago efectuado se verifican por separado.</p></div>
+      {isLoading&&<p className="text-sm">Verificando las obligaciones de MOTIL…</p>}
+      {!error&&!isLoading&&data&&<div className="flex flex-col gap-3 rounded-md bg-card p-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-medium text-muted-foreground">Siguiente acción</p><p className="font-semibold">{nextTitle}</p><p className="mt-1 text-sm text-muted-foreground">{nextDescription}</p></div>{nextControl}</div>}
+      <div className="space-y-2 rounded-md bg-card p-3">
+        <h3 className="text-sm font-semibold">Antes de Tesorería</h3>
+        <ServiceConformitySignal/>
+        {handoffError?<p role="alert" className="text-sm">No se pudieron verificar los pendientes de Compras. <button type="button" className="underline" onClick={()=>void refreshHandoff()}>Reintentar</button></p>:
+          handoffLoading||!handoff?<p role="status" className="text-sm text-muted-foreground">Consultando expedientes MOTIL…</p>:
+          !handoff.total?<p className="text-sm text-muted-foreground">No hay otros expedientes de facturas pendientes de revisión en Compras.</p>:
+          <><p className="text-xs text-muted-foreground">{handoff.total} expedientes que requieren intervención</p>
+          <ul className="space-y-2">{handoff.rows.slice(0,showAllCases?handoff.total:6).map(row=><li key={row.invoiceId} className="grid min-w-0 gap-2 rounded-md bg-muted/40 p-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+            <div className="min-w-0 break-words"><p className="font-medium">Factura {row.invoiceNumber}{row.orderNumber?' · OC '+row.orderNumber:''}</p><p>{row.label} · {row.owner}</p><p className="text-xs text-muted-foreground">{row.detail}</p></div>
+            <div className="flex flex-wrap gap-3 text-xs font-medium">
+              <Link href={invoiceDossierHref(row.invoiceId)} prefetch={false} className="underline underline-offset-4">Ver ficha de factura {row.invoiceNumber}</Link>
+              {canOpenProcurement?<Link href={handoffHref(row)} prefetch={false} className="underline underline-offset-4">Revisar en Compras</Link>:null}
+            </div>
+          </li>)}</ul>{handoff.total>6?<Button size="sm" variant="ghost" onClick={()=>setShowAllCases(!showAllCases)}>{showAllCases?'Ver menos':'Ver los '+handoff.total+' expedientes'}</Button>:null}</>}
+      </div>
+      <details className="rounded-md bg-card p-3 text-sm"><summary className="cursor-pointer font-medium">Qué respaldo corresponde</summary>
+        <ul className="mt-2 space-y-1 text-muted-foreground"><li><strong>Material:</strong> recepción real y aceptada por Bodega.</li><li><strong>Servicio:</strong> acta o conformidad del área responsable; no una recepción ficticia de materiales.</li><li><strong>Sin OC:</strong> excepción documentada con motivo y responsable. No se incorpora como obligación desde esta bandeja.</li></ul>
+      </details>
+    </section>
+
+    {canEdit && paymentRequestsData && nativePaymentRequests.some((row)=>row.status==='pending_signatures' && row.can_current_user_sign) ? (
+      <Card id="firmas-motil" className="scroll-mt-20 shadow-none">
         <CardHeader>
           <div className="flex items-start justify-between gap-3">
             <div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Aprobación humana</p><CardTitle className="mt-1">Solicitudes por firmar</CardTitle><CardDescription>Dos firmas distintas son obligatorias. Firmar no ejecuta la transferencia.</CardDescription></div>
-            <Badge variant="outline">{paymentRequestsData.data.filter((row)=>row.status==='pending_signatures' && row.can_current_user_sign).length} pendientes</Badge>
+            <Badge variant="outline">{nativePaymentRequests.filter((row)=>row.status==='pending_signatures' && row.can_current_user_sign).length} pendientes</Badge>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {paymentRequestsData.data.filter((row)=>row.status==='pending_signatures').slice(0,8).map((row)=>(
+          {nativePaymentRequests.filter((row)=>row.status==='pending_signatures').slice(0,8).map((row)=>(
             <div key={row.id} className="rounded-lg border p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div><p className="text-sm font-semibold">{row.payable?.supplier_name||'Proveedor'} · Factura {row.payable?.invoice_number||'s/n'}</p><p className="mt-1 text-xs text-muted-foreground">{money(row.amount,row.currency)} · {row.approved_signatures}/{row.required_signatures} firmas</p>{row.request_note?<p className="mt-2 text-xs text-muted-foreground">{row.request_note}</p>:null}</div>
@@ -212,12 +269,11 @@ export default function PayablesPage() {
       </Card>
     ) : null}
 
-    {!error && !isLoading && canEdit ? <Card className="shadow-none"><CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Siguiente acción</p><p className="mt-1 text-lg font-semibold">{nextTitle}</p><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{nextDescription}</p></div>{nextControl}</CardContent></Card> : null}
+
 
     {!error && !isLoading && data ? (
       <section className="space-y-3" aria-label="Plan de pagos a 90 días">
         <div><h2 className="text-lg font-semibold">Plan de pagos · próximos 90 días</h2>
-          <Link href="/dashboard/finanzas/conciliacion" className="text-sm underline">Comparar facturas con Laudus</Link>
           <p className="text-sm text-muted-foreground">Obligaciones aprobadas en MOTIL, por moneda y fecha de vencimiento. Los tramos no se superponen. No representa caja disponible ni autorización de transferencia.</p>
         </div>
         {missingCurrency > 0 ? <p className="rounded-lg border p-3 text-sm" role="status">{missingCurrency} obligaciones con moneda sin identificar: revisar antes de sumar.</p> : null}
@@ -230,121 +286,16 @@ export default function PayablesPage() {
               ))}
             </CardContent>
           </Card>
-        ))}</div> : <p className="rounded-lg border p-4 text-sm text-muted-foreground">No hay obligaciones aprobadas con monto positivo y moneda identificada para programar. Revisa por separado las facturas informadas por Laudus.</p>}
+        ))}</div> : <p className="rounded-lg border p-4 text-sm text-muted-foreground">No hay obligaciones aprobadas con monto positivo y moneda identificada para programar. El trabajo pendiente de Compras aparece arriba.</p>}
       </section>
     ) : null}
 
     <details className="rounded-lg border bg-card">
       <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
-        Detalle financiero y conciliación
-        <span className="mt-1 block text-xs font-normal text-muted-foreground">Exposición observada, diferencias, obligaciones, proveedores y pagos registrados.</span>
+        Detalle de Tesorería MOTIL
+        <span className="mt-1 block text-xs font-normal text-muted-foreground">Obligaciones, proveedores y pagos registrados en MOTIL.</span>
       </summary>
       <div className="space-y-5 border-t p-4">
-        {!isLoading && !error && data?.sourceAvailability?.observedPayables !== 'available' ? (
-          <Card className="shadow-none"><CardContent className="p-4 text-sm" role="status">
-            <p className="font-medium">Exposición Laudus no verificable</p>
-            <p className="mt-1 text-muted-foreground">{data?.sourceAvailability?.observedPayables === 'incomplete' ? 'La consulta excede su cobertura máxima.' : 'No se pudo consultar la fuente financiera.'} No significa saldo cero.</p>
-            <Button size="sm" variant="outline" className="mt-3" onClick={() => void mutate()}>Actualizar consulta</Button>
-          </CardContent></Card>
-        ) : null}
-        {observedPayables && observedPayables.openItems > 0 ? (
-          <Card className="shadow-none">
-            <CardHeader>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Exposición observada</p>
-                  <CardTitle className="mt-1">Exposición financiera observada</CardTitle>
-                  <CardDescription>{observedPayables.semantics}</CardDescription>
-                </div>
-                <Badge variant="outline">Fuente financiera · sólo lectura</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg bg-muted/40 p-4">
-                  <p className="text-xs text-muted-foreground">Saldo abierto</p>
-                  <p className="mt-1 text-xl font-semibold">{money(observedPayables.openAmountClp, 'CLP')}</p>
-                </div>
-                <div className="rounded-lg bg-muted/40 p-4">
-                  <p className="text-xs text-muted-foreground">Facturas abiertas</p>
-                  <p className="mt-1 text-xl font-semibold">{number(observedPayables.openItems)}</p>
-                </div>
-                <div className="rounded-lg bg-muted/40 p-4">
-                  <p className="text-xs text-muted-foreground">Parciales · impagas</p>
-                  <p className="mt-1 text-xl font-semibold">{number(observedPayables.partiallyPaidItems)} · {number(observedPayables.unpaidItems)}</p>
-                </div>
-              </div>
-              <div className="divide-y rounded-lg border">
-                {observedPayables.items.slice(0, 12).map((row) => (
-                  <div key={row.purchase_invoice_external_id} className="grid gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_140px_120px] sm:items-center">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{row.supplier_name || 'Proveedor por revisar'} · Factura {row.doc_number || 's/n'}</p>
-                      <p className="text-xs text-muted-foreground">{row.payment_status === 'partially_paid' ? 'Pago parcial' : 'Impaga'}{row.due_date ? ` · vence ${String(row.due_date).slice(0,10)}` : ''}</p>
-                    </div>
-                    <p className="text-xs text-muted-foreground sm:text-right">Pagado {money(row.paid_amount, row.currency || 'CLP')}</p>
-                    <p className="text-sm font-semibold tabular-nums sm:text-right">{money(row.outstanding_amount, row.currency || 'CLP')}</p>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">No se puede registrar pago desde estas partidas hasta que la obligación sea promovida y aprobada en MOTIL.</p>
-            </CardContent>
-          </Card>
-        ) : null}
-
-        {!isLoading && !error && data?.sourceAvailability?.paymentReview !== 'available' ? (
-          <Card className="shadow-none"><CardContent className="p-4 text-sm" role="status">
-            <p className="font-medium">Revisión de aplicaciones de pago no disponible</p>
-            <p className="mt-1 text-muted-foreground">{data?.sourceAvailability?.paymentReview === 'incomplete' ? 'Cobertura incompleta.' : 'No se pudo consultar Laudus.'} No se puede concluir que no existan diferencias.</p>
-            <Button size="sm" variant="outline" className="mt-3" onClick={() => void mutate()}>Actualizar consulta</Button>
-          </CardContent></Card>
-        ) : null}
-        {paymentReview && paymentReview.itemCount > 0 ? (
-          <Card className="shadow-none">
-            <CardHeader>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Requiere revisión</p>
-                  <CardTitle className="mt-1">Aplicaciones de pago por revisar</CardTitle>
-                  <CardDescription>{paymentReview.semantics}</CardDescription>
-                </div>
-                <Badge variant="outline">Fuente financiera · sólo lectura</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg bg-muted/40 p-4">
-                  <p className="text-xs text-muted-foreground">Exceso aplicado</p>
-                  <p className="mt-1 text-xl font-semibold">{money(paymentReview.excessAmountClp, 'CLP')}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{number(paymentReview.itemCount)} facturas</p>
-                </div>
-                <div className="rounded-lg bg-muted/40 p-4">
-                  <p className="text-xs text-muted-foreground">Importe equivalente al doble</p>
-                  <p className="mt-1 text-xl font-semibold">{number(paymentReview.exactDoubleCount)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{money(paymentReview.exactDoubleAmountClp, 'CLP')}</p>
-                </div>
-                <div className="rounded-lg bg-muted/40 p-4">
-                  <p className="text-xs text-muted-foreground">Pago adicional parcial</p>
-                  <p className="mt-1 text-xl font-semibold">{number(paymentReview.additionalPartialCount)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{money(paymentReview.additionalPartialAmountClp, 'CLP')}</p>
-                </div>
-              </div>
-              <div className="divide-y rounded-lg border">
-                {paymentReview.rows.slice(0, 12).map((row) => (
-                  <div key={row.purchase_invoice_external_id} className="grid gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_130px_130px] sm:items-center">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{row.supplier_name || 'Proveedor por revisar'} · Factura {row.doc_number || 's/n'}</p>
-                      <p className="text-xs text-muted-foreground">{row.review_reason === 'exact_double_total' ? 'Importe aplicado equivalente al doble de la factura' : 'Pago adicional sobre factura'} · {number(row.payment_count)} aplicaciones</p>
-                    </div>
-                    <p className="text-xs text-muted-foreground sm:text-right">Factura {money(row.total_amount, row.currency || 'CLP')}</p>
-                    <p className="text-sm font-semibold tabular-nums sm:text-right">Exceso {money(row.excess_amount, row.currency || 'CLP')}</p>
-                  </div>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">Revisar comprobantes, anticipos y notas de crédito antes de cualquier ajuste. MOTIL no modifica los registros contables de origen.</p>
-            </CardContent>
-          </Card>
-        ) : null}
-
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Card className="shadow-none"><CardContent className="p-5"><p className="text-sm text-muted-foreground">CxP MOTIL pendientes</p>{isLoading || error || !data ? <p className="mt-1 text-2xl font-semibold">—</p> : outstandingByCurrency.length ? <div className="mt-1 space-y-1">{outstandingByCurrency.map(([currency,value]) => <p key={currency} className="text-xl font-semibold">{money(value,currency)}</p>)}</div> : <p className="mt-1 text-2xl font-semibold">0</p>}</CardContent></Card>
           <Card className="shadow-none"><CardContent className="p-5"><p className="text-sm text-muted-foreground">Sin vencimiento</p><p className="mt-1 text-2xl font-semibold">{isLoading || error || !data ? '—' : dueMissing.length}</p></CardContent></Card>
@@ -389,22 +340,137 @@ export default function PayablesPage() {
 
         <Card className="shadow-none"><CardHeader><CardTitle>Obligaciones</CardTitle><CardDescription>Detalle completo; la acción prioritaria se concentra arriba.</CardDescription></CardHeader><CardContent className="space-y-3">
           {isLoading ? <p className="text-sm text-muted-foreground">Cargando...</p> : null}
-          {!isLoading && !error && data && !payables.length ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No hay cuentas por pagar aprobadas en MOTIL. Esto no significa que la fuente financiera no tenga exposición abierta.</p> : null}
-          {payables.map((row)=><div key={row.id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-medium">Factura {row.invoice_number}</p><Badge variant="outline">{row.status}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{row.supplier_name} · aprobado {money(row.approved_amount,row.currency)} · pagado {money(row.paid_amount,row.currency)}</p><p className="mt-1 text-sm">Saldo {money(row.outstanding_amount,row.currency)}{row.due_date ? ` · vence ${row.due_date}` : ' · vencimiento pendiente'}</p></div><div className="flex flex-wrap gap-2">{!row.due_date && canEdit ? <Button size="sm" variant="outline" onClick={()=>openDue(row)}>Definir vencimiento</Button> : null}{row.due_date && Number(row.outstanding_amount)>0 && canEdit ? <Button size="sm" variant="outline" onClick={()=>openPay(row)}><ReceiptText className="mr-2 h-4 w-4"/>Registrar pago</Button>:null}</div></div></div>)}
+          {!isLoading && !error && data && !payables.length ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No hay cuentas por pagar aprobadas en MOTIL con origen operativo verificado. Esto no significa que la fuente financiera no tenga exposición abierta.</p> : null}
+          {payables.map((row)=><div key={row.id} className="rounded-lg border p-4"><div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-medium">Factura {row.invoice_number}</p><Badge variant="outline">{row.status}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{row.supplier_name} · aprobado {money(row.approved_amount,row.currency)} · pagado {money(row.paid_amount,row.currency)}</p><p className="mt-1 text-sm">Saldo {money(row.outstanding_amount,row.currency)}{row.due_date ? ` · vence ${row.due_date}` : ' · vencimiento pendiente'}</p></div><div className="flex flex-wrap gap-2">{row.invoice_id&&<Button asChild variant="ghost" size="sm"><Link href={invoiceDossierHref(row.invoice_id)} prefetch={false}>Ver ficha</Link></Button>}{!row.due_date && isOpenPayable(row) && canEdit ? <Button size="sm" variant="outline" onClick={()=>openDue(row)}>Definir vencimiento</Button> : null}{row.due_date && isOpenPayable(row) && isInvoiceCurrency(row.currency) && canEdit ? <Button size="sm" variant="outline" onClick={()=>openPay(row)}><ReceiptText className="mr-2 h-4 w-4"/>Registrar pago</Button>:null}</div></div></div>)}
         </CardContent></Card>
 
         <Card className="shadow-none"><CardHeader><CardTitle>Pagos y conciliación</CardTitle><CardDescription>La conciliación no reconoce gasto; confirma la salida de caja con referencia trazable.</CardDescription></CardHeader><CardContent className="space-y-3">
           {!payments.length ? <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No hay pagos registrados.</p> : null}
-          {payments.map((row)=><div key={row.id} className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-medium">{money(row.amount,row.currency || 'CLP')} · {row.payment_date}</p><p className="text-sm text-muted-foreground">{row.payment_reference || 'Sin referencia de pago'}</p></div>{row.reconciled_at ? <Badge><CheckCircle2 className="mr-1 h-3.5 w-3.5"/>Conciliado</Badge> : canEdit ? <Button size="sm" variant="outline" onClick={()=>openReconcile(row)}><Landmark className="mr-2 h-4 w-4"/>Conciliar</Button> : <Badge variant="outline"><Clock3 className="mr-1 h-3.5 w-3.5"/>Pendiente</Badge>}</div>)}
+          {payments.map((row)=><div key={row.id} className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-medium">{money(row.amount,row.currency)} · {row.payment_date}</p><p className="text-sm text-muted-foreground">{row.payment_reference || 'Sin referencia de pago'}</p></div>{row.reconciled_at ? <Badge><CheckCircle2 className="mr-1 h-3.5 w-3.5"/>Conciliado</Badge> : canEdit ? <Button size="sm" variant="outline" onClick={()=>openReconcile(row)}><Landmark className="mr-2 h-4 w-4"/>Conciliar</Button> : <Badge variant="outline"><Clock3 className="mr-1 h-3.5 w-3.5"/>Pendiente</Badge>}</div>)}
         </CardContent></Card>
 
 
       </div>
     </details>
 
+    <details className="rounded-lg bg-muted/40 p-4" onToggle={event=>setShowHistory(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-medium">Consultar historial y excepciones de Laudus</summary>
+      {showHistory&&<div className="mt-3 space-y-4">
+        <Link href="/dashboard/finanzas/conciliacion" className="text-sm text-muted-foreground underline underline-offset-4">Abrir conciliación histórica</Link>
+        {historicalLoading?<p role="status" className="text-sm">Consultando respaldo histórico…</p>:null}
+        {historicalError?<p role="alert" className="text-sm">Respaldo histórico no disponible. <button type="button" className="underline" onClick={()=>void refreshHistory()}>Reintentar</button></p>:null}
+        {!historicalLoading && !historicalError && historicalData?.sourceAvailability?.observedPayables !== 'available' ? (
+          <Card className="shadow-none"><CardContent className="p-4 text-sm" role="status">
+            <p className="font-medium">Exposición Laudus no verificable</p>
+            <p className="mt-1 text-muted-foreground">{historicalData?.sourceAvailability?.observedPayables === 'incomplete' ? 'La consulta excede su cobertura máxima.' : 'No se pudo consultar la fuente financiera.'} No significa saldo cero.</p>
+            <Button size="sm" variant="outline" className="mt-3" onClick={() => void refreshHistory()}>Actualizar consulta</Button>
+          </CardContent></Card>
+        ) : null}
+        {observedPayables && observedPayables.openItems > 0 ? (
+          <Card className="shadow-none">
+            <CardHeader>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Exposición observada</p>
+                  <CardTitle className="mt-1">Exposición financiera observada</CardTitle>
+                  <CardDescription>{observedPayables.semantics}</CardDescription>
+                </div>
+                <Badge variant="outline">Fuente financiera · sólo lectura</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg bg-muted/40 p-4">
+                  <p className="text-xs text-muted-foreground">Saldo abierto</p>
+                  <p className="mt-1 text-xl font-semibold">{money(observedPayables.openAmountClp, 'CLP')}</p>
+                </div>
+                <div className="rounded-lg bg-muted/40 p-4">
+                  <p className="text-xs text-muted-foreground">Facturas abiertas</p>
+                  <p className="mt-1 text-xl font-semibold">{number(observedPayables.openItems)}</p>
+                </div>
+                <div className="rounded-lg bg-muted/40 p-4">
+                  <p className="text-xs text-muted-foreground">Parciales · impagas</p>
+                  <p className="mt-1 text-xl font-semibold">{number(observedPayables.partiallyPaidItems)} · {number(observedPayables.unpaidItems)}</p>
+                </div>
+              </div>
+              <div className="divide-y rounded-lg border">
+                {observedPayables.items.slice(0, 12).map((row) => (
+                  <div key={row.purchase_invoice_external_id} className="grid gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_140px_120px] sm:items-center">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{row.supplier_name || 'Proveedor por revisar'} · Factura {row.doc_number || 's/n'}</p>
+                      <p className="text-xs text-muted-foreground">{row.payment_status === 'partially_paid' ? 'Pago parcial' : 'Impaga'}{row.due_date ? ` · vence ${String(row.due_date).slice(0,10)}` : ''}</p>
+                    </div>
+                    <p className="text-xs text-muted-foreground sm:text-right">Pagado {money(row.paid_amount, row.currency)}</p>
+                    <p className="text-sm font-semibold tabular-nums sm:text-right">{money(row.outstanding_amount, row.currency)}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">No se puede registrar pago desde estas partidas. Cualquier obligación nueva requiere su propio expediente y aprobación en MOTIL.</p>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {!historicalLoading && !historicalError && historicalData?.sourceAvailability?.paymentReview !== 'available' ? (
+          <Card className="shadow-none"><CardContent className="p-4 text-sm" role="status">
+            <p className="font-medium">Revisión de aplicaciones de pago no disponible</p>
+            <p className="mt-1 text-muted-foreground">{historicalData?.sourceAvailability?.paymentReview === 'incomplete' ? 'Cobertura incompleta.' : 'No se pudo consultar Laudus.'} No se puede concluir que no existan diferencias.</p>
+            <Button size="sm" variant="outline" className="mt-3" onClick={() => void refreshHistory()}>Actualizar consulta</Button>
+          </CardContent></Card>
+        ) : null}
+        {paymentReview && paymentReview.itemCount > 0 ? (
+          <Card className="shadow-none">
+            <CardHeader>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Requiere revisión</p>
+                  <CardTitle className="mt-1">Aplicaciones de pago por revisar</CardTitle>
+                  <CardDescription>{paymentReview.semantics}</CardDescription>
+                </div>
+                <Badge variant="outline">Fuente financiera · sólo lectura</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg bg-muted/40 p-4">
+                  <p className="text-xs text-muted-foreground">Exceso aplicado</p>
+                  <p className="mt-1 text-xl font-semibold">{money(paymentReview.excessAmountClp, 'CLP')}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{number(paymentReview.itemCount)} facturas</p>
+                </div>
+                <div className="rounded-lg bg-muted/40 p-4">
+                  <p className="text-xs text-muted-foreground">Importe equivalente al doble</p>
+                  <p className="mt-1 text-xl font-semibold">{number(paymentReview.exactDoubleCount)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{money(paymentReview.exactDoubleAmountClp, 'CLP')}</p>
+                </div>
+                <div className="rounded-lg bg-muted/40 p-4">
+                  <p className="text-xs text-muted-foreground">Pago adicional parcial</p>
+                  <p className="mt-1 text-xl font-semibold">{number(paymentReview.additionalPartialCount)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{money(paymentReview.additionalPartialAmountClp, 'CLP')}</p>
+                </div>
+              </div>
+              <div className="divide-y rounded-lg border">
+                {paymentReview.rows.slice(0, 12).map((row) => (
+                  <div key={row.purchase_invoice_external_id} className="grid gap-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_130px_130px] sm:items-center">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{row.supplier_name || 'Proveedor por revisar'} · Factura {row.doc_number || 's/n'}</p>
+                      <p className="text-xs text-muted-foreground">{row.review_reason === 'exact_double_total' ? 'Importe aplicado equivalente al doble de la factura' : 'Pago adicional sobre factura'} · {number(row.payment_count)} aplicaciones</p>
+                    </div>
+                    <p className="text-xs text-muted-foreground sm:text-right">Factura {money(row.total_amount, row.currency)}</p>
+                    <p className="text-sm font-semibold tabular-nums sm:text-right">Exceso {money(row.excess_amount, row.currency)}</p>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">Revisar comprobantes, anticipos y notas de crédito antes de cualquier ajuste. MOTIL no modifica los registros contables de origen.</p>
+            </CardContent>
+          </Card>
+        ) : null}
+
+
+      </div>}
+    </details>
+
     <Dialog open={dialogMode==='due'} onOpenChange={(open)=>{ if(!open) closeDialog(); }}><DialogContent><DialogHeader><DialogTitle>Definir vencimiento</DialogTitle><DialogDescription>Factura {selectedPayable?.invoice_number}. Usa la fecha contractual o documental real; Motil no la infiere.</DialogDescription></DialogHeader><div className="space-y-2"><Label>Fecha de vencimiento</Label><Input type="date" value={dueDate} onChange={(e)=>setDueDate(e.target.value)}/></div><DialogFooter><Button variant="outline" onClick={closeDialog}>Cancelar</Button><Button onClick={saveDue} disabled={busy || !dueDate}>{busy?'Guardando…':'Guardar vencimiento'}</Button></DialogFooter></DialogContent></Dialog>
 
-    <Dialog open={dialogMode==='pay'} onOpenChange={(open)=>{ if(!open) closeDialog(); }}><DialogContent><DialogHeader><DialogTitle>Registrar pago</DialogTitle><DialogDescription>Factura {selectedPayable?.invoice_number} · saldo {selectedPayable ? money(selectedPayable.outstanding_amount,selectedPayable.currency) : ''}. Registra sólo una salida de caja efectivamente realizada.</DialogDescription></DialogHeader><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Monto</Label><Input type="number" min="0" step="any" max={selectedPayable?.outstanding_amount} value={paymentAmount} onChange={(e)=>setPaymentAmount(e.target.value)}/></div><div className="space-y-2"><Label>Fecha real de pago</Label><Input type="date" value={paymentDate} onChange={(e)=>setPaymentDate(e.target.value)}/></div></div><div className="space-y-2"><Label>Referencia de pago</Label><Input value={paymentReference} onChange={(e)=>setPaymentReference(e.target.value)} placeholder="Transferencia, comprobante u otra referencia (opcional)"/></div><div className="space-y-2"><Label>Notas</Label><Textarea value={paymentNotes} onChange={(e)=>setPaymentNotes(e.target.value)} placeholder="Opcional"/></div><DialogFooter><Button variant="outline" onClick={closeDialog}>Cancelar</Button><Button onClick={savePayment} disabled={busy || Number(paymentAmount)<=0 || !paymentDate}>{busy?'Registrando…':'Confirmar pago'}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={dialogMode==='pay'} onOpenChange={(open)=>{ if(!open) closeDialog(); }}><DialogContent><DialogHeader><DialogTitle>Registrar pago</DialogTitle><DialogDescription>Factura {selectedPayable?.invoice_number} · saldo {selectedPayable ? money(selectedPayable.outstanding_amount,selectedPayable.currency) : ''}. Registra sólo una salida de caja efectivamente realizada.</DialogDescription></DialogHeader><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Monto</Label><Input type="number" min="0" step="any" max={selectedPayable?.outstanding_amount} value={paymentAmount} onChange={(e)=>setPaymentAmount(e.target.value)}/></div><div className="space-y-2"><Label>Fecha real de pago</Label><Input type="date" value={paymentDate} onChange={(e)=>setPaymentDate(e.target.value)}/></div></div><div className="space-y-2"><Label>Referencia de pago</Label><Input value={paymentReference} onChange={(e)=>setPaymentReference(e.target.value)} placeholder="Identificador del comprobante" required/></div><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentProofChecked} onChange={e=>setPaymentProofChecked(e.target.checked)}/>Verifiqué que la salida de caja ya ocurrió.</label><div className="space-y-2"><Label>Notas</Label><Textarea value={paymentNotes} onChange={(e)=>setPaymentNotes(e.target.value)} placeholder="Opcional"/></div><DialogFooter><Button variant="outline" onClick={closeDialog}>Cancelar</Button><Button onClick={savePayment} disabled={busy || Number(paymentAmount)<=0 || !paymentDate || !paymentReference.trim() || !paymentProofChecked}>{busy?'Registrando…':'Registrar pago efectuado'}</Button></DialogFooter></DialogContent></Dialog>
 
     <Dialog open={dialogMode==='reconcile'} onOpenChange={(open)=>{ if(!open) closeDialog(); }}><DialogContent><DialogHeader><DialogTitle>Conciliar pago</DialogTitle><DialogDescription>Confirma el movimiento contra evidencia bancaria o contable. Esta acción no vuelve a reconocer gasto.</DialogDescription></DialogHeader><div className="space-y-2"><Label>Referencia de conciliación</Label><Input value={reconciliationReference} onChange={(e)=>setReconciliationReference(e.target.value)} placeholder="Referencia bancaria o contable"/></div><div className="space-y-2"><Label>Notas de conciliación</Label><Textarea value={reconciliationNotes} onChange={(e)=>setReconciliationNotes(e.target.value)} placeholder="Opcional"/></div><DialogFooter><Button variant="outline" onClick={closeDialog}>Cancelar</Button><Button onClick={saveReconciliation} disabled={busy || !reconciliationReference.trim()}>{busy?'Conciliando…':'Confirmar conciliación'}</Button></DialogFooter></DialogContent></Dialog>
   </div>;

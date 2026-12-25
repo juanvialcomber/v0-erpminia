@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Search, AlertCircle, Edit, Trash2, Download, Package } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Download, Package } from 'lucide-react';
 import useSWR from 'swr';
 import { HSEEPPCard } from '@/components/hse/hse-epp-card';
 import { useModuleAccess } from '@/hooks/use-module-access';
@@ -51,7 +51,7 @@ type HseEppDelivery = {
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) return null;
+  if (!response.ok) throw new Error(payload?.error || 'No se pudo consultar la matriz de EPP.');
   return payload;
 };
 const authFetcher = async (url: string) => {
@@ -92,7 +92,7 @@ export default function EPPPage() {
     });
   };
 
-  const { data: epp, isLoading, mutate } = useSWR('/api/sostenibilidad/epp', fetcher);
+  const { data: epp, error: matrixError, isLoading, mutate } = useSWR('/api/sostenibilidad/epp', fetcher);
   const { data: hseEppPayload } = useSWR(
     `/api/hse/epp${selectedCargo ? `?cargo=${encodeURIComponent(selectedCargo)}` : ''}`,
     authFetcher
@@ -100,6 +100,7 @@ export default function EPPPage() {
 
   const eppData = ((epp?.data || []) as EPP[]);
   const activeEppCount = eppData.filter((item: EPP) => item.activo).length;
+  const matrixAvailable = !isLoading && !matrixError && Array.isArray(epp?.data);
   const inactiveEppCount = eppData.length - activeEppCount;
   const cargos = [...new Set(eppData.map((item: EPP) => item.cargo_puesto))];
   const hseEppData = Array.isArray(hseEppPayload?.entregas)
@@ -109,25 +110,6 @@ export default function EPPPage() {
     ...entrega,
     fecha_devolucion: entrega.fecha_devolucion ?? '',
   }));
-  const miningEppRecommendations = [
-    {
-      role: 'Operador de equipo pesado',
-      items: ['Casco minero con barboquejo', 'Lentes sellados', 'Proteccion auditiva', 'Guantes anticorte', 'Botas dielectricas'],
-    },
-    {
-      role: 'Perforista / sondaje',
-      items: ['Proteccion auditiva', 'Respirador segun polvo', 'Lentes de seguridad', 'Rodilleras resistentes', 'Proteccion facial'],
-    },
-    {
-      role: 'Mantenimiento mecanico',
-      items: ['Guantes de cuero o anticorte', 'Careta facial', 'Overol ignifugo', 'Proteccion auditiva', 'Arnes de seguridad'],
-    },
-    {
-      role: 'Supervision de faena',
-      items: ['Casco con lampara', 'Chaleco reflectante', 'Lentes de seguridad', 'Botas de seguridad', 'Radio y kit de emergencia'],
-    },
-  ];
-
   const filteredEPP = eppData.filter((item: EPP) =>
     ((item.elemento_epp || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
      (item.cargo_puesto || '').toLowerCase().includes(searchTerm.toLowerCase())) &&
@@ -341,7 +323,7 @@ export default function EPPPage() {
       {canEditEpp ? <details className="mb-6 rounded-lg border bg-card">
         <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
           Importar y catálogo inactivo
-          <span className="mt-1 block text-xs font-normal text-muted-foreground">{inactiveEppCount} EPP inactivos · plantilla e importación masiva.</span>
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">{matrixAvailable ? inactiveEppCount+' EPP inactivos' : 'Matriz sin dato'} · plantilla e importación masiva.</span>
         </summary>
         <div className="flex flex-wrap gap-2 border-t p-4">
           <Button asChild variant="outline"><Link href="/dashboard/sostenibilidad/prevencion-riesgos/epp/importar">Plantilla</Link></Button>
@@ -379,16 +361,16 @@ export default function EPPPage() {
             <CardTitle className="text-sm font-medium text-muted-foreground">Total EPP Activo</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{eppData.filter((e: EPP) => e.activo).length}</div>
+            <div className="text-2xl font-bold">{matrixAvailable ? activeEppCount : '—'}</div>
             <p className="text-xs text-muted-foreground">Articulos vigentes</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Cargos Cubiertos</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Cargos en la matriz</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{cargos.length}</div>
+            <div className="text-2xl font-bold">{matrixAvailable ? cargos.length : '—'}</div>
             <p className="text-xs text-muted-foreground">Puestos de trabajo</p>
           </CardContent>
         </Card>
@@ -397,45 +379,11 @@ export default function EPPPage() {
             <CardTitle className="text-sm font-medium text-muted-foreground">Elementos unicos</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{[...new Set(eppData.map((e: EPP) => e.elemento_epp))].length}</div>
+            <div className="text-2xl font-bold">{matrixAvailable ? new Set(eppData.map((e: EPP) => e.elemento_epp)).size : '—'}</div>
             <p className="text-xs text-muted-foreground">Tipos distintos</p>
           </CardContent>
         </Card>
       </div>
-
-      <details className="mb-8 rounded-lg border bg-card">
-        <summary className="cursor-pointer px-4 py-4 text-sm font-medium">
-          Referencia minera
-          <span className="mt-1 block text-xs font-normal text-muted-foreground">EPP recomendado por cargo; no reemplaza la matriz vigente.</span>
-        </summary>
-        <div className="border-t p-4">
-          <Card className="mb-8 border-primary/20 bg-primary/5">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Package className="w-5 h-5 text-primary" />
-                EPP minero recomendado
-              </CardTitle>
-              <CardDescription>
-                Base de referencia para cargos de faena. Vigentes: {activeEppCount} - Inactivos: {inactiveEppCount}.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              {miningEppRecommendations.map((role) => (
-                <div key={role.role} className="rounded-lg border bg-background p-4">
-                  <p className="font-semibold">{role.role}</p>
-                  <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
-                    {role.items.map((item) => (
-                      <li key={item}>- {item}</li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-
-
-        </div>
-      </details>
 
       {/* EPP Matrix */}
       <Card>
@@ -446,8 +394,13 @@ export default function EPPPage() {
         <CardContent>
           {isLoading ? (
             <p className="text-muted-foreground">Cargando...</p>
+          ) : !matrixAvailable ? (
+            <div role="alert" className="space-y-3 py-4 text-sm text-muted-foreground">
+              <p>{matrixError?.message || 'No se pudo comprobar la matriz de EPP.'}</p>
+              <Button type="button" variant="outline" onClick={() => void mutate()}>Reintentar</Button>
+            </div>
           ) : filteredEPP.length === 0 ? (
-            <p className="text-muted-foreground text-center py-8">No hay EPP registrados</p>
+            <p className="text-muted-foreground text-center py-8">{eppData.length ? 'No hay EPP para estos filtros' : 'No hay EPP registrados para tu empresa'}</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -532,19 +485,6 @@ export default function EPPPage() {
               </table>
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      {/* Alerts about expiring EPP */}
-      <Card className="mt-6 rounded-xl border border-primary/20 shadow-none">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-primary" />
-            EPP Proximo a Reemplazarse
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">No hay EPP vencidos en el proximo mes</p>
         </CardContent>
       </Card>
 

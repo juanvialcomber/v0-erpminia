@@ -5,6 +5,7 @@ import { readGanttLiveEvidence } from '@/lib/gerencia/gantt-live-evidence';
 import { ganttUnits, minasGanttItems } from '@/lib/gerencia/gantt-progress';
 import { minasGanttReviewColumns, readMinasGanttReviews } from '@/lib/gerencia/minas-gantt-reviews';
 import type { MinasGanttReview } from '@/lib/gerencia/minas-gantt-types';
+import {collectGanttAcceptanceCoverage} from '@/lib/gerencia/gantt-acceptance-board.mjs';
 import { isCalendarDate } from '@/lib/production/stock-reconciliation.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -37,15 +38,18 @@ export async function GET(request: NextRequest) {
 
   const [milestoneReviews, operationalEvidence, latestResults] = await Promise.all([
     readMinasGanttReviews(context), readGanttLiveEvidence(context, moduleAccess.access),
-    Promise.all(ganttUnits.map(unit=>context.supabase.from('gantt_acceptance_reviews')
+    Promise.allSettled(ganttUnits.map(unit=>context.supabase.from('gantt_acceptance_reviews')
       .select('id,unit_key,decision,reviewer_profile_id,reviewer_name,comment,evidence_reference,created_at')
       .eq('organization_id',context.organizationId).eq('unit_key',unit.key).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1))),
   ]);
-  const latestUnitReviews=latestResults.some(r=>r.error)?null:latestResults.flatMap(r=>r.data??[]);
+  const latestUnitCoverage=collectGanttAcceptanceCoverage(ganttUnits,latestResults);
+  // Preserve the all-or-nothing field for older clients.
+  const latestUnitReviews=latestUnitCoverage.unavailableUnitKeys.length?null:latestUnitCoverage.reviews;
   return NextResponse.json({
     milestoneReviews,
     reviews: data || [],
     latestUnitReviews,
+    latestUnitCoverage,
     operationalEvidence,
     canReview: reviewer,
     reviewableUnitKeys: reviewer ? REVIEWABLE_UNIT_KEYS : [],

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import {ganttCommitmentHref} from '@/lib/gerencia/gantt-commitment-link.mjs';
+import {MANAGEMENT_AGENDA_HREF} from '@/lib/dashboard/management-profile.mjs';
 import useSWR from 'swr';
 import { Bell } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -48,14 +49,14 @@ export function MessageUnreadBadge() {
 }
 
 export function MessageNotifications({
-  locale, showOperationalAlerts = false,
-}: { locale: Locale; showOperationalAlerts?: boolean }) {
+  locale, showOperationalAlerts = false, showGanttCommitments = true, showManagementAgenda = false,
+}: { locale: Locale; showOperationalAlerts?: boolean; showGanttCommitments?:boolean; showManagementAgenda?:boolean }) {
   const { data, error, isLoading, mutate } = useUnreadMessages();
   const es = locale !== 'en';
-  const {data:actions,error:actionError,isLoading:actionLoading}=useSWR<{total:number;overdue:number;items:{id:string;title:string;status:string;dueDate:string|null;overdue:boolean}[]}>('/api/actions/gantt-notifications',async(url:string)=>{const r=await fetch(url,{credentials:'include',cache:'no-store'});if(!r.ok)throw new Error('Unavailable');return r.json();},{refreshInterval:60000,revalidateOnFocus:true});
+  const {data:actions,error:actionError,isLoading:actionLoading}=useSWR<{total:number;overdue:number;items:{id:string;title:string;status:string;dueDate:string|null;overdue:boolean}[] }>(showGanttCommitments?'/api/actions/gantt-notifications':null,async(url:string)=>{const r=await fetch(url,{credentials:'include',cache:'no-store'});if(!r.ok)throw new Error('Unavailable');return r.json();},{refreshInterval:60000,revalidateOnFocus:true});
   const title = es ? 'Notificaciones' : 'Notifications';
   const number = data?.totalUnread || 0;
-  const active=actionError?0:actions?.total??0;
+  const active=!showGanttCommitments||actionError?0:actions?.total??0;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -119,10 +120,15 @@ export function MessageNotifications({
             {es ? 'Abrir todas las conversaciones' : 'Open all conversations'}
           </Link>
         </DropdownMenuItem>
+        {showGanttCommitments ? <>
         <DropdownMenuSeparator/>
         <DropdownMenuLabel className="text-xs text-muted-foreground">{es?'Mis compromisos Gantt':'My Gantt commitments'} {active>0?`· ${active}`:''}</DropdownMenuLabel>
         {actionError?<p className="px-2 py-2 text-xs text-muted-foreground">{es?'No fue posible consultar los compromisos.':'Could not load commitments.'}</p>:actionLoading?<p className="px-2 py-2 text-xs text-muted-foreground">{es?'Consultando…':'Checking…'}</p>:actions?.items.length?actions.items.map(item=><DropdownMenuItem asChild key={item.id}><Link href={ganttCommitmentHref(item.id)} className="min-w-0 flex-col items-start gap-1"><span className="w-full truncate text-sm">{item.title}</span><span className={item.overdue?'text-xs text-destructive':'text-xs text-muted-foreground'}>{item.overdue?(es?'Vencido':'Overdue'):(es?'Fecha límite':'Due date')} · {item.dueDate??'N/D'}</span></Link></DropdownMenuItem>):<p className="px-2 py-2 text-xs text-muted-foreground">{es?'Sin compromisos pendientes.':'No pending commitments.'}</p>}
         <DropdownMenuItem asChild><Link href="/dashboard/acciones">{es?'Abrir mis compromisos':'Open my commitments'}</Link></DropdownMenuItem>
+        </> : null}
+        {showManagementAgenda ? <><DropdownMenuSeparator/><DropdownMenuItem asChild>
+          <Link href={MANAGEMENT_AGENDA_HREF} prefetch={false}>{es?'Ver mi agenda de Gerencia':'Open my management agenda'}</Link>
+        </DropdownMenuItem></> : null}
         {showOperationalAlerts ? (
           <DropdownMenuItem asChild className="cursor-pointer">
             <Link href="/dashboard/alertas">

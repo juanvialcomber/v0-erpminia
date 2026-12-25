@@ -39,11 +39,12 @@ test('timer mutation keeps mechanic execution scoped to the canonical assigned e
   assert.match(getSection, /requireAssignedMaintenanceExecution/);
 });
 
-test('legacy close endpoint reserves close to assigned executor and delegates terminal transition to canonical RPC', async () => {
+test('legacy close endpoint reserves close to assigned executor or verified delegate and delegates terminal transition to canonical RPC', async () => {
   const route = await readFile(closeRouteUrl, 'utf8');
 
   assert.match(route, /requireAssignedMaintenanceExecution/);
-  assert.match(route, /if \(!executionAccess\.ok\) return executionAccess\.response/);
+  assert.match(route, /const delegated = !executionAccess\.ok && await canSignDelegatedClosure\(context, id\)/);
+  assert.match(route, /if \(!executionAccess\.ok && !delegated\) return executionAccess\.response/);
   assert.doesNotMatch(route, /accessLevel !== 'ED'/);
   assert.match(route, /rpc\('close_work_order_safely'/);
   assert.doesNotMatch(route, /status:\s*['"]closed['"]/);

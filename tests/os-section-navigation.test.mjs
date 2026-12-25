@@ -63,7 +63,7 @@ test('non-sequential areas separate operational context from tools instead of fa
   assert.match(sustainability, /Soporte de Sostenibilidad y HSE/);
   assert.doesNotMatch(sustainability, /insideRiskPrevention/);
   assert.match(legal, /Navegación principal de Legal/);
-  assert.match(legal, /Más áreas/);
+  assert.match(legal, /Opciones de \$\{sectionLabel\}/);
   assert.match(hse, /Controles locales de Seguridad y salud/);
   assert.doesNotMatch(hse, /ArrowLeft/);
 });

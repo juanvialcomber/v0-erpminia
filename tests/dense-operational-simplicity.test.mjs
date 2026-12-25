@@ -16,7 +16,8 @@ test('dense operational screens use progressive disclosure without removing prim
   ]);
 
   assert.match(payments, /Siguiente acción/);
-  assert.match(payments, /Detalle financiero y conciliación/);
+  assert.match(payments, /Detalle de Tesorería MOTIL/);
+  assert.match(payments, /Consultar historial y excepciones de Laudus/);
 
   assert.match(preventive, /Pautas horarias/);
   assert.match(preventive, /Historial y validación de pautas/);
@@ -28,7 +29,8 @@ test('dense operational screens use progressive disclosure without removing prim
 
   assert.match(epp, /Nuevo EPP/);
   assert.match(epp, /Importar y catálogo inactivo/);
-  assert.match(epp, /Referencia minera/);
+  assert.match(epp, /Matriz de EPP por Cargo/);
+  assert.doesNotMatch(epp, /Referencia minera|No hay EPP vencidos/);
   assert.match(epp, /Trazabilidad real/);
 
   assert.match(legal, /Estados de pago candidatos/);

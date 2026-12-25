@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { ArrowUpRight, X } from 'lucide-react';
+import {FINANCE_NATIVE_ACTION_PROMPT} from '@/lib/intelligence/finance-native-actions.mjs';
+import {FINANCE_RADAR_PROMPT} from '@/lib/intelligence/finance-review-radar.mjs';
+import {ASSISTANT_PILOT_PROMPTS} from '@/lib/intelligence/assistant-pilot-contract.mjs';
 import { resolveAssistantContext } from '@/lib/intelligence/assistant-context';
 import { SpecialistAssistantBody } from '@/components/intelligence/specialist-assistant-body';
 import { ControlledMemoryPopover } from '@/components/intelligence/controlled-memory-popover';
@@ -25,6 +28,8 @@ const maintenanceToolCopy: Record<string, string> = {
 
 const inventoryToolCopy: Record<string, string> = {
   read_motil_movement_book: 'Libro de movimientos MOTIL',
+  read_exact_voucher: 'Vale exacto de Bodega',
+  read_pilot_handoff: 'Constancia del traspaso',
   read_laudus_motil_reconciliation: 'Referencia Laudus',
   read_inventory_overview: 'Resumen de inventario',
   read_inventory_attention: 'Excepciones de stock',
@@ -35,6 +40,7 @@ const inventoryToolCopy: Record<string, string> = {
 };
 
 const procurementToolCopy: Record<string, string> = {
+  read_pilot_handoff: 'Constancia del traspaso',
   read_procurement_overview: 'Resumen de compras',
   read_recent_purchase_orders: 'Órdenes recientes',
   read_procurement_quality: 'Calidad de compras',
@@ -58,6 +64,9 @@ const productionToolCopy: Record<string, string> = {
 };
 
 const financeToolCopy: Record<string, string> = {
+  read_rpr_origin: 'Vínculo en Laudus',
+  read_finance_review_radar: 'Radar Laudus con fecha y moneda',
+  read_pilot_handoff: 'Constancia del traspaso',
   read_finance_overview: 'Resumen financiero',
   read_finance_cost_centers: 'Centros de costo',
   read_finance_reconciliation: 'Conciliación de activos',
@@ -299,6 +308,12 @@ export function SeniorAssistantWidget() {
       ? engineeringPrompts
       : skillAvailability.promptsFor(effectiveDomain, context.suggestedPrompts);
 
+  const pilotPrompt=!mineAssistant&&!engineeringAssistant
+    &&['inventory','procurement','finance'].includes(effectiveDomain)
+    ?ASSISTANT_PILOT_PROMPTS[effectiveDomain as keyof typeof ASSISTANT_PILOT_PROMPTS]:null;
+  const quickPrompt=pilotPrompt&&effectiveDomain==='finance'?FINANCE_NATIVE_ACTION_PROMPT:pilotPrompt;
+  const starters=Array.from(new Set([quickPrompt,effectiveDomain==='finance'?FINANCE_RADAR_PROMPT:null,pilotPrompt,...contextualStarters].filter((prompt):prompt is string=>Boolean(prompt))));
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -335,7 +350,8 @@ export function SeniorAssistantWidget() {
             <SpecialistAssistantBody
               key={`${specialist.endpoint}:${user?.id || ''}:${normalizedRole}`}
               endpoint={specialist.endpoint}
-              starters={contextualStarters}
+              starters={starters}
+              quickPrompt={quickPrompt??undefined}
               emptyCopy={specialist.emptyCopy}
               loadingCopy={specialist.loadingCopy}
               placeholder={specialist.placeholder}

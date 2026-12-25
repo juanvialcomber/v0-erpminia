@@ -52,6 +52,7 @@ const DASHBOARD_ROUTE_MODULES: Array<{ prefix: string; modules: string[] }> = [
   { prefix: '/dashboard/legal/cierre-mensual', modules: ['legal_contratos'] },
   { prefix: '/dashboard/mantenimiento', modules: ['mant_operaciones', 'mant_gerencial', 'mant_recursos', 'mant_documentos'] },
   { prefix: '/dashboard/produccion', modules: ['prod_operaciones', 'prod_geologia', 'prod_topografia', 'prod_quimica', 'prod_sondaje_exploracion', 'prod_sondaje_produccion', 'prod_telemetria'] },
+  { prefix: '/dashboard/piloto-com02', modules: ['bodega_inventario', 'fin_compras'] },
   { prefix: '/dashboard/bodega', modules: ['bodega_inventario', 'bodega_documentos'] },
   { prefix: '/dashboard/compras', modules: ['fin_compras'] },
   { prefix: '/dashboard/finanzas', modules: ['fin_finanzas'] },
@@ -243,12 +244,16 @@ function financeManagerAllowed(path: string, method: string): boolean {
   if (path.startsWith('/api/auth/') || path === '/api/me' || path.startsWith('/api/me/')) return true;
   if (path === '/api/actions/inbox' || path === '/api/data-sources/status' || path === '/api/weather/summary') return readOnly;
   if (path === '/api/actions/state') return true;
+  // Exact read dependencies for the handoff and finance dossier; their handlers
+  // still enforce their own module access and same-organization scope.
+  if (path === '/api/gerencia/traspasos/conformidad') return readOnly || method === 'POST'; // API verifica el caso y su responsable.
+  if (['/api/gerencia/traspasos','/api/gerencia/traspasos/constancias','/api/finance/laudus-order-trace','/api/finance/laudus-invoice-lines','/api/finance/laudus-invoice-payments'].includes(path)) return readOnly;
   // Route-level finance permissions and organization checks govern review decisions.
   if (path === '/api/integrations/laudus/finance-reconciliation-review') return readOnly || method === 'POST';
-  if (path === '/api/finance/invoice-reconciliation' || path === '/api/finance/purchase-trace' || path === '/api/finance/purchase-order-evidence' || path === '/api/project-control/portfolio') return readOnly;
+  if (path === '/api/finance/invoice-reconciliation' || path === '/api/finance/purchase-trace' || path === '/api/finance/purchase-order-evidence' || path === '/api/project-control/portfolio' || path === '/api/project-control/progress-evidence') return readOnly;
   if (path === '/api/project-control/monthly-close') return readOnly || method === 'POST';
   if (path === '/api/project-control/reconciliation') return readOnly || method === 'POST';
-  if (path === '/api/project-control/budgets') return readOnly || method === 'POST';
+  if (path === '/api/project-control/budgets' || path === '/api/project-control/canonical-workbooks') return readOnly || method === 'POST';
   if (path.startsWith('/api/procurement/')) return readOnly;
   if (path === '/api/pipeline/operational') return readOnly;
 

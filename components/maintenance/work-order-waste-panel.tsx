@@ -70,6 +70,7 @@ export function WorkOrderWastePanel({ workOrderId, readOnly = false }: { workOrd
   );
   const rows = (data?.data || []) as WasteRow[];
   const canEdit = Boolean(data?.canEdit) && !readOnly;
+  const canAdd = !readOnly && (Boolean(data?.canAdd) || canEdit);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -156,11 +157,11 @@ export function WorkOrderWastePanel({ workOrderId, readOnly = false }: { workOrd
         </div>
         <div className="flex items-center gap-2">
           {openCount > 0 ? <Badge variant="outline">{openCount} pendiente{openCount === 1 ? '' : 's'}</Badge> : null}
-          {canEdit ? <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen((value) => !value)}>Registrar</Button> : null}
+          {canAdd ? <Button type="button" variant="outline" size="sm" onClick={() => setFormOpen((value) => !value)}>Registrar</Button> : null}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {formOpen && canEdit ? (
+        {formOpen && canAdd ? (
           <form onSubmit={createWaste} className="grid gap-4 rounded-lg border p-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-2">

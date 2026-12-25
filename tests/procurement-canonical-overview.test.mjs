@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const overviewApi = new URL('../app/api/procurement/overview/route.ts', import.meta.url);
+const scopeApi = new URL('../lib/procurement/scoped-operational-evidence.ts', import.meta.url);
 const comprasPage = new URL('../app/dashboard/compras/page.tsx', import.meta.url);
 const comprasLayout = new URL('../app/dashboard/compras/layout.tsx', import.meta.url);
 
@@ -16,10 +17,15 @@ test('procurement overview reads canonical purchase orders and suppliers by orga
 
 test('procurement overview keeps operational flow distinct from canonical history', async () => {
   const source = await readFile(overviewApi, 'utf8');
-  assert.match(source, /procurement_intake_requests/);
-  assert.match(source, /procurement_operational_orders/);
-  assert.match(source, /procurement_operational_receipts/);
-  assert.match(source, /procurement_supplier_invoices/);
+  const scope = await readFile(scopeApi, 'utf8');
+  assert.match(source, /scopedIntakeCount\(db, org\)/);
+  assert.match(source, /scopedOrderCount\(db, org\)/);
+  assert.match(source, /scopedReceiptCount\(db, org\)/);
+  assert.match(source, /scopedInvoiceCount\(db, org\)/);
+  assert.match(scope, /procurement_intake_requests/);
+  assert.match(scope, /procurement_operational_orders/);
+  assert.match(scope, /procurement_operational_receipts/);
+  assert.match(scope, /procurement_supplier_invoices/);
   assert.match(source, /module_documents/);
 });
 

@@ -5,9 +5,10 @@ import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { purchaseEvidenceRequest, type PurchaseEvidenceKind } from '@/lib/finance/purchase-evidence-request.mjs';
 
-type Props=Omit<Parameters<typeof purchaseEvidenceRequest>[0],'kind'>;
-export function PurchaseEvidenceRequest(props:Props) {
-  const [kind,setKind]=useState<PurchaseEvidenceKind>('unspecified');
+type Props=Omit<Parameters<typeof purchaseEvidenceRequest>[0],'kind'>&{recommendation?:PurchaseEvidenceKind};
+export function PurchaseEvidenceRequest({recommendation,...props}:Props) {
+  const [manualKind,setKind]=useState<PurchaseEvidenceKind|null>(null);
+  const kind=manualKind??recommendation??'unspecified';
   const [status,setStatus]=useState('');
   const textarea=useRef<HTMLTextAreaElement>(null);
   const request=purchaseEvidenceRequest({...props,kind});
@@ -22,9 +23,9 @@ export function PurchaseEvidenceRequest(props:Props) {
     }
   }
   return <details className="rounded-lg bg-card p-3">
-    <summary className="cursor-pointer rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary">Preparar solicitud de respaldo</summary>
+    <summary className="cursor-pointer rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-primary">{recommendation==='service'?'Preparar solicitud de conformidad':'Preparar solicitud de respaldo'}</summary>
     <div className="mt-3 space-y-3">
-      <p className="text-xs text-muted-foreground">Para materiales, pide la recepción de Bodega. Para servicios, pide la conformidad del área solicitante. MOTIL no envía la solicitud.</p>
+      <p className="text-xs text-muted-foreground">{recommendation==='service'?'Para este caso se recomienda pedir la conformidad del área solicitante. Puedes cambiar el tipo de respaldo.':'Para materiales, pide la recepción de Bodega. Para servicios, pide la conformidad del área solicitante.'} MOTIL no envía la solicitud.</p>
       <label className="grid gap-1 text-xs font-medium">Tipo de respaldo
         <select className="min-h-10 rounded-md bg-muted/70 px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" value={kind} onChange={e=>{setKind(e.target.value as PurchaseEvidenceKind);setStatus('')}}>
           <option value="unspecified">Por confirmar</option>

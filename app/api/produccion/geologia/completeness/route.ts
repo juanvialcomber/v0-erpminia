@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
+import { buildGeologySectorCoverage } from '@/lib/geology/sector-coverage.mjs';
+
 type ReadinessRow = {
   drill_hole_id: string;
   hole_code: string;
@@ -36,6 +38,14 @@ type DrillHoleRow = {
   id: string;
   geological_purpose: string | null;
   planned_depth_m: number | null;
+  mine_source_id: string | null;
+  mine_sector_id: string | null;
+  collar_easting: number | null;
+  collar_northing: number | null;
+  coordinate_reference: string | null;
+  start_at: string | null;
+  completed_at: string | null;
+  source_reference: string | null;
 };
 
 function normalizedHoleCode(value: string) {
@@ -49,10 +59,10 @@ export async function GET(request: NextRequest) {
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
-  const [readiness, quality, drillHoles] = await Promise.all([
+  const [readiness, quality, drillHoles, sectors, mines] = await Promise.all([
     context.supabase
       .from('production_geology_drill_hole_readiness_v1')
-      .select('drill_hole_id,hole_code,mine_name,sector_name,drilled_depth_m,planned_depth_m,dip_deg,azimuth_deg,collar_easting,collar_northing,coordinate_reference,geology_evidence_rows,explicit_topography_rows,downhole_survey_rows,canonical_interval_count,collar_state,orientation_state,geology_structuring_state')
+      .select('drill_hole_id,hole_code,mine_name,sector_name,drilled_depth_m,planned_depth_m,dip_deg,azimuth_deg,collar_easting,collar_northing,coordinate_reference,geology_evidence_rows,explicit_topography_rows,downhole_survey_rows,canonical_interval_count,collar_state,orientation_state,geology_structuring_state', { count: 'exact' })
       .eq('organization_id', context.organizationId),
     context.supabase
       .from('production_geology_data_quality_v1')
@@ -60,8 +70,10 @@ export async function GET(request: NextRequest) {
       .eq('organization_id', context.organizationId),
     context.supabase
       .from('production_drill_holes')
-      .select('id,geological_purpose,planned_depth_m')
+      .select('id,geological_purpose,planned_depth_m,mine_source_id,mine_sector_id,collar_easting,collar_northing,coordinate_reference,start_at,completed_at,source_reference', { count: 'exact' })
       .eq('organization_id', context.organizationId),
+    context.supabase.from('production_mine_sectors').select('id,mine_source_id,name', { count: 'exact' }).eq('organization_id', context.organizationId),
+    context.supabase.from('production_mine_sources').select('id,name').eq('organization_id', context.organizationId),
   ]);
 
   const error = readiness.error || quality.error || drillHoles.error;
@@ -150,7 +162,18 @@ export async function GET(request: NextRequest) {
     geologyStructuringState: row.geology_structuring_state,
   }));
 
+  const mineNames = new Map<string, string>((mines.data ?? []).map((mine) => [String(mine.id), String(mine.name)]));
+  const sectorEvidence = sectors.error || mines.error ? null : buildGeologySectorCoverage({
+    holes: holeRows, readinessRows: rows, sectors: sectors.data ?? [],
+    holeCount: drillHoles.count, readinessCount: readiness.count, sectorCount: sectors.count,
+  });
   return NextResponse.json({
+    sectorEvidence: sectorEvidence && {
+      complete: sectorEvidence.complete,
+      rows: sectorEvidence.rows.map(({ mineId, ...row }) => ({
+        ...row, mine: mineNames.get(mineId ?? '') ?? 'Mina no verificada',
+      })).sort((a, b) => a.mine.localeCompare(b.mine, 'es') || a.sector.localeCompare(b.sector, 'es')),
+    },
     canWrite: access.canWrite,
     summary,
     duplicateGroups,

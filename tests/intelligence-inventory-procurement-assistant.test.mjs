@@ -42,7 +42,8 @@ test('local module permission is mandatory and cross-domain expansion is permiss
 
   assert.match(procurementRoute, /MODULE_KEYS\.FIN_COMPRAS/);
   assert.match(procurementRoute, /MODULE_KEYS\.BODEGA_INVENTARIO/);
-  assert.match(procurementRoute, /inventoryAccess\.authorized \? \['procurement', 'inventory'\] : \['procurement'\]/);
+  assert.match(procurementRoute, /const canReadInventory = inventoryAccess\.authorized && inventoryAccess\.user\.id === context\.userId && inventoryAccess\.organizationId === context\.organizationId;/);
+  assert.match(procurementRoute, /canReadInventory \? \['procurement', 'inventory'\] : \['procurement'\]/);
 
   assert.match(productionRoute, /MODULE_KEYS\.PROD_OPERACIONES/);
   assert.match(productionRoute, /MODULE_KEYS\.BODEGA_INVENTARIO/);

@@ -72,7 +72,56 @@ function cutoffLabel(value:string|null) {
 const evidenceNumber=new Intl.NumberFormat('es-CL',{maximumFractionDigits:3});
 const amountLabel=(value:number|null|undefined)=>typeof value==='number'&&Number.isFinite(value)?evidenceNumber.format(value):'Sin respaldo';
 
+type DispatchEvidenceSummary = { sourceFile: string; sourceSheet: string; firstDay: string; lastDay: string; lotRows: number };
+
+async function fetchDispatchEvidence(url:string,signal:AbortSignal):Promise<{summary:DispatchEvidenceSummary|null; restricted?:boolean}>{
+  const response=await fetch(url,{credentials:'include',cache:'no-store',signal});
+  if(response.status===403)return {summary:null,restricted:true};
+  if(!response.ok)throw new Error('No se pudo verificar el cotejo guardado.');
+  return response.json();
+}
+
+function DispatchGanttEvidence(){
+  const [open,setOpen]=useState(false);
+  return <details className="rounded-md border px-3 py-2 text-sm" onToggle={(event)=>setOpen(event.currentTarget.open)}>
+    <summary className="cursor-pointer font-medium">Respaldo de Despacho</summary>
+    {open ? <DispatchGanttBody/> : null}
+  </details>;
+}
+
+function DispatchGanttBody(){
+  const [data,setData]=useState<Awaited<ReturnType<typeof fetchDispatchEvidence>>|null>(null);
+  const [error,setError]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void fetchDispatchEvidence('/api/produccion/despachos/cotejos?summary=1',controller.signal)
+      .then(result=>{if(!controller.signal.aborted)setData(result);})
+      .catch(()=>{if(!controller.signal.aborted)setError(true);});
+    return ()=>controller.abort();
+  },[attempt]);
+  const isLoading=!data&&!error;
+  return <div className="mt-2 space-y-2">
+      {isLoading ? <p role="status">Buscando el último cotejo guardado…</p> : null}
+      {error ? <div role="alert" className="flex flex-wrap items-center gap-2"><p>No se pudo verificar el cotejo guardado.</p><Button type="button" size="sm" variant="outline" onClick={()=>{setError(false);setData(null);setAttempt(value=>value+1);}}>Reintentar</Button></div> : null}
+      {!error&&data?.restricted ? <p>El cotejo requiere acceso de administración y Producción.</p> : null}
+      {!error&&data&&!data.summary&&!data.restricted ? <p>No hay un cotejo documental guardado.</p> : null}
+      {!error&&data?.summary ? <div className="space-y-1">
+        <p><strong>{data.summary.lotRows} registros de lote</strong> · {cutoffLabel(data.summary.firstDay)} a {cutoffLabel(data.summary.lastDay)}</p>
+        <p className="break-words text-xs text-muted-foreground">{data.summary.sourceFile} · hoja {data.summary.sourceSheet}</p>
+        <p>Es un cotejo documental de pesos. No acredita entregas; para cerrar un viaje se necesita su guía y el ticket de pesaje correspondiente.</p>
+        <Link href="/dashboard/produccion/despachos" className="inline-block font-medium underline underline-offset-4">Abrir Despachos</Link>
+      </div> : null}
+  </div>;
+}
+
 function OperationalEvidence({unitKey,evidence}:{unitKey:string;evidence:GanttLiveEvidence|null}) {
+  if(unitKey==='despacho')return <DispatchGanttEvidence/>;
+  if(unitKey==='laboratorio')return <div className="space-y-2 rounded-md border px-3 py-2 text-sm">
+    <h4 className="font-medium">Respaldo analítico de Planta</h4>
+    <p>Revisa el corte de ensayos por turno en Química. Para vincular una muestra a un lote falta el registro original de Laboratorio.</p>
+    <Link href="/dashboard/produccion/quimica#cobertura-ensayes" className="font-medium underline underline-offset-4">Revisar cobertura de ensayes</Link>
+  </div>;
   if(!['minas','compras','planta','finanzas'].includes(unitKey))return null;
   if(!evidence)return <p className="text-xs text-muted-foreground">No se pudo consultar el respaldo operacional de esta revisión.</p>;
   if(unitKey==='minas'){
@@ -127,6 +176,7 @@ export default function GanttProgressPage() {
   const { user, loading, role } = useAuth();
   const [reviews, setReviews] = useState<AcceptanceReview[]>([]);
   const [latestUnitReviews,setLatestUnitReviews]=useState<AcceptanceReview[]|null>(null);
+  const [unavailableUnitKeys,setUnavailableUnitKeys]=useState<string[]>([]);
   const [milestoneReviews, setMilestoneReviews] = useState<MinasGanttReview[] | null>(null);
   const [operationalEvidence, setOperationalEvidence] = useState<GanttLiveEvidence | null>(null);
   const [reviewableUnitKeys, setReviewableUnitKeys] = useState<string[]>([]);
@@ -156,7 +206,10 @@ export default function GanttProgressPage() {
         if (!response.ok) throw new Error(payload.error || 'No fue posible cargar el Gantt.');
         if (!active) return;
         setReviews(Array.isArray(payload.reviews) ? payload.reviews : []);
-        setLatestUnitReviews(Array.isArray(payload.latestUnitReviews)?payload.latestUnitReviews:null);
+        const coverage=payload.latestUnitCoverage;
+        const validCoverage=Array.isArray(coverage?.reviews)&&Array.isArray(coverage?.unavailableUnitKeys);
+        setLatestUnitReviews(validCoverage?coverage.reviews:Array.isArray(payload.latestUnitReviews)?payload.latestUnitReviews:null);
+        setUnavailableUnitKeys(validCoverage?coverage.unavailableUnitKeys:[]);
         setOperationalEvidence(payload.operationalEvidence ?? null);
         setMilestoneReviews(Array.isArray(payload.milestoneReviews) ? payload.milestoneReviews : null);
         setReviewableUnitKeys(Array.isArray(payload.reviewableUnitKeys) ? payload.reviewableUnitKeys : []);
@@ -168,9 +221,9 @@ export default function GanttProgressPage() {
 
   const latestByUnit = useMemo(() => {
     const latest = new Map<string, AcceptanceReview>();
-    for (const review of latestUnitReviews??[]) if (!latest.has(review.unit_key)) latest.set(review.unit_key, review);
+    for (const review of latestUnitReviews??[]) if (!unavailableUnitKeys.includes(review.unit_key)&&!latest.has(review.unit_key)) latest.set(review.unit_key, review);
     return latest;
-  }, [latestUnitReviews]);
+  }, [latestUnitReviews,unavailableUnitKeys]);
   const displayUnits = useMemo(() => ganttUnits.map((unit): GanttUnit => {
     const latest = latestByUnit.get(unit.key);
     if (!latest) return unit;
@@ -201,6 +254,7 @@ export default function GanttProgressPage() {
       } else {
         setReviews(current => [payload.review, ...current]);
         setLatestUnitReviews(current=>current?[payload.review,...current.filter(r=>r.unit_key!==payload.review.unit_key)]:null);
+        setUnavailableUnitKeys(current=>current.filter(key=>key!==payload.review.unit_key));
       }
       form.reset();
       setFormSuccess('Revisión guardada en el historial.');
@@ -218,6 +272,7 @@ export default function GanttProgressPage() {
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Gerencia · Plan de trabajo</p>
         <h1 className="mt-1 text-3xl font-semibold tracking-tight">Tareas y avances</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">El avance sin revisión no se interpreta como 0%; significa que aún falta revisar. Aquí puedes ver qué falta en cada área, quién lo revisa y cuál es el siguiente paso.</p>
+        <Link href="/dashboard/traspasos" prefetch={false} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">Abrir traspasos entre módulos</Link>
         {reviewableUnitKeys.length ? <p className="mt-2 text-sm font-medium">Tu permiso de revisor está limitado a: Minas.</p> : null}
       </header>
 
@@ -231,7 +286,7 @@ export default function GanttProgressPage() {
       <WeeklyTimeline units={displayUnits} reviews={milestoneReviews} reviewAreas={operationalEvidence?.reviewAreas} evidenceAsOf={operationalEvidence?.asOf}/>
       <OperationalExceptions areas={operationalEvidence?.reviewAreas} day={operationalEvidence?.day} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <GanttManagementPerformance/>
-      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} reviewable={reviewableUnitKeys} day={operationalEvidence?.day}/>
+      <GanttAcceptanceMatrix units={displayUnits} latest={latestUnitReviews} unavailableUnitKeys={unavailableUnitKeys} reviewable={reviewableUnitKeys} day={operationalEvidence?.day} sourceAreas={operationalEvidence?.reviewAreas}/>
       <LiveReviewOverview areas={operationalEvidence?.reviewAreas} asOf={operationalEvidence?.asOf} refreshing={loadingReviews||saving!==null} onRefresh={()=>setRefreshVersion(n=>n+1)}/>
       <ManagementReview units={displayUnits} reviewers={Object.fromEntries([...latestByUnit].map(([key,r])=>[key,r.reviewer_name]))}/>
 

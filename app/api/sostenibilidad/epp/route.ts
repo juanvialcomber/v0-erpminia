@@ -110,28 +110,11 @@ export async function GET(request: NextRequest) {
 
     if (error) throw error;
 
-    if ((data || []).length > 0) {
-      return NextResponse.json({ data: data || [] });
-    }
-
-    const { data: legacyData, error: legacyError } = await context.supabase
-      .from('sostenibilidad_epp')
-      .select('*')
-      .is('organization_id', null)
-      .order('cargo_puesto', { ascending: true });
-
-    if (!legacyError && Array.isArray(legacyData) && legacyData.length > 0) {
-      return NextResponse.json({
-        data: legacyData,
-        warning: 'Se cargaron registros historicos de EPP sin organization_id',
-      });
-    }
-
     return NextResponse.json({ data: data || [] });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudieron cargar los EPP';
-    console.error('[sostenibilidad][epp] GET fallback:', message);
-    return NextResponse.json({ data: [] });
+    console.error('[sostenibilidad][epp] GET:', message);
+    return NextResponse.json({ error: 'No se pudo consultar la matriz de EPP.' }, { status: 503 });
   }
 }
 

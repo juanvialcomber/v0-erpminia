@@ -16,14 +16,14 @@ async function handle(request: NextRequest) {
   ]);
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
-  if (financeAccess.organizationId !== context.organizationId) {
+  if (financeAccess.organizationId !== context.organizationId||financeAccess.user.id!==context.userId) {
     return Response.json({ error: 'Organización no autorizada' }, { status: 403 });
   }
 
   const allowedDomains = ['finance'] as Array<'finance' | 'inventory' | 'procurement' | 'production'>;
-  if (inventoryAccess.authorized) allowedDomains.push('inventory');
-  if (procurementAccess.authorized) allowedDomains.push('procurement');
-  if (productionAccess.authorized) allowedDomains.push('production');
+  if (inventoryAccess.authorized && inventoryAccess.user.id===context.userId && inventoryAccess.organizationId===context.organizationId) allowedDomains.push('inventory');
+  if (procurementAccess.authorized && procurementAccess.user.id===context.userId && procurementAccess.organizationId===context.organizationId) allowedDomains.push('procurement');
+  if (productionAccess.authorized && productionAccess.user.id===context.userId && productionAccess.organizationId===context.organizationId) allowedDomains.push('production');
 
   return handlePersistentOperationalDomainAssistant({
     request,

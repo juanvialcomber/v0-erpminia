@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
+import { canSignDelegatedClosure } from '@/lib/maintenance/work-order-close-delegation';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 
 type ClosurePayload = {
@@ -63,12 +64,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const assigned = await requireAssignedMaintenanceExecution(context, id);
   if (!assigned.ok) {
     const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
-    if (accessLevel !== 'ED') return assigned.response;
+    if (accessLevel !== 'ED' && !(await canSignDelegatedClosure(context, id))) return assigned.response;
   }
 
   try {
     const evidence = await readClosureEvidence(context, id);
-    return NextResponse.json({ ...evidence, canDeclare: assigned.ok });
+    const delegated = !assigned.ok && await canSignDelegatedClosure(context, id);
+    return NextResponse.json({ ...evidence, canDeclare: assigned.ok || delegated, delegated });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'No se pudo cargar la declaración de fluidos.' },
@@ -86,7 +88,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
 
   const assigned = await requireAssignedMaintenanceExecution(context, id);
-  if (!assigned.ok) return assigned.response;
+  const delegated = !assigned.ok && await canSignDelegatedClosure(context, id);
+  if (!assigned.ok && !delegated) return assigned.response;
 
   const body = (await request.json().catch(() => null)) as ClosurePayload | null;
   if (!body || typeof body.fluids_used !== 'boolean') {
@@ -142,6 +145,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       .single();
     if (orderError) throw orderError;
 
+    if (delegated && order.status !== 'in_progress') return NextResponse.json({ error: 'La delegación solo permite confirmar una OT en curso.' }, { status: 409 });
     const now = new Date().toISOString();
     const isPostClose = Boolean(order.closed_at) || ['completed', 'closed'].includes(String(order.status || ''));
     const payload = {
@@ -150,7 +154,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       fluid_usage_count: usageCount,
       linked_waste_count: linkedWasteCount,
       note: String(body.note || '').trim() || null,
-      declared_by_assigned_executor: true,
+      declared_by_assigned_executor: !delegated,
+      ...(delegated && context.role === 'tecnico' ? { declared_by_closure_technician: true, declaration_authority: 'technician_per_order' }
+        : delegated ? { declared_by_closure_supervisor: true, declaration_authority: 'supervisor_per_order' } : {}),
       declaration_version: 'v1',
       declaration_post_close: isPostClose,
     };
@@ -167,7 +173,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         actor_name: context.userName || context.userEmail || null,
         source_table: 'maintenance_fluid_usage_records',
         source_record_id: id,
-        summary: isPostClose
+        summary: delegated ? 'Responsable de cierre delegado confirmó fluidos y residuos' : isPostClose
           ? (body.fluids_used
             ? 'Mecánico declaró aceites/fluidos posteriormente al cierre'
             : 'Mecánico declaró que no utilizó aceites/fluidos posteriormente al cierre')

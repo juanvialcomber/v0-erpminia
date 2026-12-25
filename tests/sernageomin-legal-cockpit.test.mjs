@@ -32,7 +32,7 @@ test('legal inbox exposes ownership, action, risk, timing and evidence', () => {
   assert.match(page, /item\.timingRule/);
   assert.match(page, /item\.expectedEvidence/);
   assert.match(page, /item\.evidenceRefs/);
-  assert.match(layout, /label: 'Obligaciones'/);
+  assert.match(layout, /href: '\/dashboard\/legal\/sernageomin', label: 'Cumplimiento'/);
 });
 
 test('catalog encodes mining legal operating roles', () => {
