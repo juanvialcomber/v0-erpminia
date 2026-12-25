@@ -28,3 +28,6 @@ node --test scripts/test-project-budget-workspace.mjs
 node --test scripts/test-project-monthly-close.mjs
 
 node --test scripts/test-project-laudus-reconciliation.mjs
+
+# MB-08: disposable fixture only, same isolated runner cluster.
+node --test scripts/test-maintenance-close-atomicity.mjs

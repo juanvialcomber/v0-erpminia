@@ -40,7 +40,7 @@ function DecisionCard({row}:{row:GeneralManagementCard}) {
         {deadline?(row.overdue?'Vencida desde ':'Plazo: ')+deadline:'Sin plazo registrado'}
       </p>
       <Link href={row.href} prefetch={false} aria-label={'Abrir: '+row.title} className="inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        Abrir antecedente <ArrowRight aria-hidden="true" className="h-4 w-4"/>
+        {row.href==='/dashboard/acciones'?'Ver en bandeja':'Abrir antecedente'} <ArrowRight aria-hidden="true" className="h-4 w-4"/>
       </Link>
     </div>
   </li>;
@@ -72,13 +72,15 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const alerts=[!inbox.isLoading&&agenda.inboxState!=='available'?'bandeja del cargo':null,
     !commitments.isLoading&&agenda.commitmentState!=='available'?'compromisos asignados':null].filter(Boolean);
   const refreshing=inbox.isValidating||commitments.isValidating;
+  const overdueCount=agenda.rows.filter(row=>row.overdue).length;
+  const criticalCount=agenda.rows.filter(row=>row.severity==='critical').length;
 
   return <main className="mx-auto w-full max-w-6xl space-y-6" aria-label="Gerencia General">
     <header className="flex flex-col gap-4 rounded-lg bg-muted/40 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
       <div>
         <p className="text-xs font-medium text-primary">MOTIL · Dirección</p>
         <h1 className="mt-1 font-heading text-2xl font-light tracking-tight sm:text-3xl">Gerencia General</h1>
-        <p className="mt-2 max-w-xl text-sm text-muted-foreground">Consulta el estado de los módulos y abre el flujo donde se resuelve cada tema.</p>
+        <p className="mt-2 max-w-xl text-sm text-muted-foreground">Empieza por las decisiones pendientes y abre el antecedente donde se resuelve cada una.</p>
         {mode==='admin_review'&&<p className="mt-2 text-xs text-muted-foreground">Vista de administración: la agenda corresponde a tu cuenta. No representa los pendientes de otro cargo.</p>}
       </div>
       <nav aria-label="Accesos de Gerencia" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
@@ -89,21 +91,21 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
       </nav>
     </header>
 
-    <ManagementModuleSummary modules={links} session={sessionKey}/>
-    {mode==='general_manager'&&<GerenciaProjectEvidenceCoverage session={sessionKey}/>}
-    {access.canView('prod_operaciones')&&<MinasPlantaBoard/>}
-
     <section aria-labelledby="gerencia-intervencion" className="space-y-3 rounded-lg bg-muted/40 p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div><h2 id="gerencia-intervencion" tabIndex={-1} className="scroll-mt-20 text-lg font-semibold">{mode==='admin_review'?'Agenda de mi cuenta':'Requiere mi intervención'}</h2>
+        <div><h2 id="gerencia-intervencion" tabIndex={-1} className="scroll-mt-20 text-lg font-semibold">{mode==='admin_review'?'Hoy · Agenda de mi cuenta':'Hoy · Requiere mi intervención'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">Asignaciones y escalaciones a tu cargo, primero las críticas.</p></div>
         <div className="flex flex-wrap items-center gap-3">
-          {complete&&!loading?<span className="text-sm font-medium tabular-nums">{agenda.rows.length} {agenda.rows.length===1?'pendiente':'pendientes'}</span>:null}
       <Button size="sm" variant="outline" type="button" onClick={()=>void Promise.all([inbox.mutate(),commitments.mutate()])} disabled={refreshing} className="self-start">
         <RefreshCw aria-hidden="true" className="h-4 w-4"/> {refreshing?'Actualizando…':'Actualizar agenda'}
       </Button>
         </div>
       </div>
+      {complete&&!loading&&agenda.rows.length>0?<dl aria-label="Resumen de la agenda" className="grid grid-cols-3 gap-2">
+        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Pendientes</dt><dd className="text-lg font-semibold tabular-nums">{agenda.rows.length}</dd></div>
+        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Vencidos</dt><dd className={'text-lg font-semibold tabular-nums '+(overdueCount?'text-destructive':'')}>{overdueCount}</dd></div>
+        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Críticos</dt><dd className={'text-lg font-semibold tabular-nums '+(criticalCount?'text-destructive':'')}>{criticalCount}</dd></div>
+      </dl>:null}
       {alerts.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Lectura incompleta: {alerts.join(' y ')}. Solo se muestran antecedentes comprobados; no significa que no haya pendientes.</p>:null}
       {loading&&!agenda.rows.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Consultando la agenda…</p>:null}
       {!loading&&complete&&!agenda.rows.length?<p className="rounded-md bg-card p-3 text-sm">No hay pendientes directos ni escalados en tu agenda actual.</p>:null}
@@ -118,5 +120,8 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
       {agenda.generatedAt?<p className="text-xs text-muted-foreground">Agenda personal consultada: {chileClock.format(new Date(agenda.generatedAt))} (Chile).</p>:null}
     </section>
 
+    <ManagementModuleSummary modules={links} session={sessionKey}/>
+    {mode==='general_manager'&&<GerenciaProjectEvidenceCoverage session={sessionKey}/>}
+    {access.canView('prod_operaciones')&&<MinasPlantaBoard/>}
   </main>;
 }

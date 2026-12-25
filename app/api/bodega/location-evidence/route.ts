@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import { stockOpeningEvidence } from '@/lib/bodega/stock-opening-evidence.mjs';
 import { projectKardexRows,latestCount } from '@/lib/bodega/warehouse-kardex.mjs';
 import { stockSearchPattern } from '@/lib/bodega/stock-search-pattern.mjs';
 import { classifyLocationEvidence,warehouseRegistry,negativeStockEvidence } from '@/lib/bodega/location-evidence.mjs';
@@ -20,6 +21,20 @@ function complete<T>(result:{data:T[]|null;count:number|null;error:unknown}):T[]
 }
 
 type OrgContext=Extract<Awaited<ReturnType<typeof getOrganizationContext>>,{ok:true}>;
+async function stockOpeningReview(context:OrgContext){
+  const org=context.organizationId;
+  const counts=()=>context.supabase.from('warehouse_stock').select('id',{count:'exact',head:true}).eq('organization_id',org);
+  const [total,withoutWarehouse,withoutBin,withoutCountDate,unassignedZero,positives]=await Promise.all([
+    counts(),counts().is('warehouse_id',null),counts().is('bin_id',null),
+    counts().is('last_counted_date',null),counts().is('warehouse_id',null).eq('quantity_on_hand',0),
+    context.supabase.from('warehouse_stock').select('id,part_code,part_name,quantity_on_hand,updated_at',{count:'exact'})
+      .eq('organization_id',org).is('warehouse_id',null).gt('quantity_on_hand',0).order('id').limit(PAGE_SIZE),
+  ]);
+  const results=[total,withoutWarehouse,withoutBin,withoutCountDate,unassignedZero,positives];
+  if(results.some(r=>r.error||r.count===null)||!Array.isArray(positives.data))throw new Error('Incomplete stock opening evidence');
+  return stockOpeningEvidence({total:total.count!,withoutWarehouse:withoutWarehouse.count!,withoutBin:withoutBin.count!,
+    withoutCountDate:withoutCountDate.count!,unassignedZero:unassignedZero.count!,unassignedPositive:positives.count!},positives.data,PAGE_SIZE);
+}
 async function warehouseReview(context:OrgContext) {
   const org=context.organizationId;
   const [authority,laudus,motil,negative]=await Promise.all([
@@ -98,6 +113,9 @@ export async function GET(request:NextRequest) {
   const context=await getOrganizationContext(request);
   if(!context.ok)return context.response;
   if (access.organizationId !== context.organizationId || access.user.id !== context.userId) return NextResponse.json({error:'Organización no verificada.'},{status:403,headers});
+  if(request.nextUrl.searchParams.get('mode')==='opening') {
+    try{return NextResponse.json(await stockOpeningReview(context),{headers});}catch{return NextResponse.json({error:'No se pudo verificar el estado de apertura de stock MOTIL.'},{status:503,headers});}
+  }
   if(request.nextUrl.searchParams.get('mode')==='kardex') {
     try{return await warehouseKardex(context,request);}catch{return NextResponse.json({error:'No se pudo verificar el Kardex y el conteo por bodega.'},{status:503,headers});}
   }
