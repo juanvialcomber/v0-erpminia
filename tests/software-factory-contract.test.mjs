@@ -69,5 +69,7 @@ test('review cannot reuse builder, tested SHA, wrong diff, failed CI or incomple
 });
 test('unknown receipt or failure does not grant authority', () => {
   assert.equal(validateFactoryRun(makeRun({ 1: { state: 'FAIL' } })).state, 'HOLD');
+  assert.equal(validateFactoryRun(makeRun({ 2: { actor: 123 } })).state, 'HOLD');
+  assert.equal(validateFactoryRun(makeRun({ 3: { evidence: { ...evidence[3], ciRunId: 123 } } })).state, 'HOLD');
   assert.equal(validateFactoryRun({ ...makeRun(), receipts: null }).state, 'HOLD');
 });
