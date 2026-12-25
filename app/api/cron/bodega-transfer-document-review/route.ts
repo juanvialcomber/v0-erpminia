@@ -5,6 +5,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {getSupabaseServerClient} from '@/lib/supabase-server';
 import {classifyTransferRows,normalizeSku,PARSER_VERSION} from '@/lib/bodega/historical-transfer-review.mjs';
 import {parseHistoricalTransferXlsx} from '@/lib/bodega/historical-transfer-xlsx.mjs';
+import {runTransferV2Sample} from '@/lib/bodega/historical-transfer-sample-v2.mjs';
 const headers={'Cache-Control':'private, no-store'};
 const TABLE='bodega_transfer_document_review_stage';
 const MAX_FILE_BYTES=8*1024*1024;
@@ -67,5 +68,8 @@ export async function GET(request:NextRequest){
    .eq('organization_id',stage.organization_id).eq('id',stage.id).eq('status','processing').eq('lease_token',token).select('id').maybeSingle();
   if(final.error||!final.data)return NextResponse.json({error:'receipt_not_saved',processed,failed},{status:503,headers});
  }
- return NextResponse.json({processed,failed,readOnlyEvidence:true,stockChanged:false},{headers});
+ // V1 has priority; V2 runs only for explicit separate stage admissions.
+ let v2;
+ try {v2=await runTransferV2Sample(db,start);}catch{v2={processed:0,failed:0,error:'v2_sample_unavailable'};}
+ return NextResponse.json({processed,failed,v2,readOnlyEvidence:true,stockChanged:false},{headers});
 }
