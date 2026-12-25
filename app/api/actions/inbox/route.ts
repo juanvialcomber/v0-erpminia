@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { loadScopedRoleEscalations } from '@/lib/actions/scoped-role-escalations.mjs';
 import { getUserModuleAccess, MODULE_KEYS } from '@/lib/api/module-access';
 import { loadPersonalMaintenanceTasks } from '@/lib/maintenance/personal-work-order-inbox';
 import { loadGeologyReviewedRoleTasks } from '@/lib/geology/reviewed-role-actions';
@@ -265,7 +266,7 @@ function degradedInbox(
       total: null,
       owners: coverage?.owned_tasks ?? null,
       support: coverage?.support_items ?? null,
-      escalations: coverage?.escalations ?? null,
+      escalations: null,
       critical: coverage?.owned_critical ?? null,
       overdue: null,
       backlog: null,
@@ -276,7 +277,7 @@ function degradedInbox(
     degradedReason: 'task_query_timeout',
     rawTaskCount: null,
     deduplicatedTaskCount: null,
-    coverageAvailable: true,
+    coverageAvailable: coverage !== null,
   }, {
     status: 200,
     headers: {
@@ -337,7 +338,6 @@ export async function GET(request: NextRequest) {
     console.error('[role-task-inbox] personal OT lookup failed', error);
     return NextResponse.json({ error: 'No se pudieron consultar tus órdenes de trabajo asignadas' }, { status: 503 });
   }
-  const hasPrivateFinanceInbox = cargoName?.toUpperCase() === 'JEFE ADM.';
 
   const planningRole = profile.status === 'active' ? resolveMiningPlanningRole(cargoName) : null;
   const planningTasks: Array<Omit<RoleTask, 'personal_status' | 'snoozed_until' | 'visible_now' |
@@ -407,15 +407,11 @@ export async function GET(request: NextRequest) {
     console.warn('[role-task-inbox] coverage lookup failed; continuing with scoped task queries', coverageError);
   }
 
-  // A missing cargo coverage row must never hide assigned work orders.
-  const coverageMissing = !coverageError && !coverage && !hasPrivateFinanceInbox && personalWorkOrderTasks.length === 0;
-  const escalationLookup = coverageMissing || (!coverageError && coverage && Number(coverage.escalations || 0) === 0)
-    ? Promise.resolve({ data: [], error: null })
-    : context.supabase
-        .from('role_task_escalations_v1')
-        .select(TASK_COLUMNS)
-        .eq('organization_id', context.organizationId)
-        .eq('cargo_id', profile.cargo_id);
+  // Coverage counts are based on actionable rows, not inbound escalations.
+  // Only an enabled SLA policy for this cargo can establish an empty escalation scope.
+  const escalationLookup = loadScopedRoleEscalations(
+    context.supabase, context.organizationId, profile.cargo_id, cargoName, TASK_COLUMNS
+  );
   // Coverage is an optimization/summary source, never authority for task visibility.
   // Always query actionable tasks so newly-routed work cannot disappear until coverage refreshes.
   const actionableLookup = context.supabase
@@ -427,7 +423,10 @@ export async function GET(request: NextRequest) {
 
   const taskError = actionableResult.error || escalationResult.error;
   if (taskError) {
-    console.error('[role-task-inbox] scoped task lookup failed', taskError);
+    console.error('[role-task-inbox] scoped task lookup failed', {
+      source: actionableResult.error ? 'actionable' : 'escalations',
+      code: taskError.code,
+    });
     if (taskError.code === '57014') {
       return degradedInbox(profile.full_name || null, profile.cargo_id, cargoName, coverage);
     }

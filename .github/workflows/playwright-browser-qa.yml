@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   browser-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -29,16 +29,16 @@ jobs:
         with:
           node-version: '22'
       - name: Install isolated Playwright dependency
-        run: npm install --prefix qa/playwright --no-audit --no-fund --ignore-scripts
+        run: npm ci --prefix qa/playwright --no-audit --no-fund --ignore-scripts
       - name: Install Chromium
         run: ./qa/playwright/node_modules/.bin/playwright install --with-deps chromium
       - name: Browser smoke
         env:
-          MOTIL_QA_URL: ${{ inputs.target_url || 'https://motil.app' }}
+          MOTIL_QA_URL: ${{ inputs.target_url || 'https://www.motil.app' }}
         run: node qa/playwright/smoke.cjs
   authenticated-read-only:
     if: inputs.run_authenticated == true && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 10
     environment: motil-qa
     steps:
@@ -47,10 +47,10 @@ jobs:
         with:
           node-version: '22'
       - name: Install isolated Playwright dependency
-        run: npm install --prefix qa/playwright --no-audit --no-fund --ignore-scripts
+        run: npm ci --prefix qa/playwright --no-audit --no-fund --ignore-scripts
       - name: Install Chromium
         run: ./qa/playwright/node_modules/.bin/playwright install --with-deps chromium
-      - name: Authorized login smoke
+      - name: Authorized read-only Fleet 360 visual and data QA
         env:
           MOTIL_QA_EMAIL: ${{ secrets.MOTIL_QA_EMAIL }}
           MOTIL_QA_PASSWORD: ${{ secrets.MOTIL_QA_PASSWORD }}

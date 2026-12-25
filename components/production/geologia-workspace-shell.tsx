@@ -9,6 +9,7 @@ import { GeologiaDataCompleteness } from '@/components/production/geologia-data-
 import { GeologiaInterpretation } from '@/components/production/geologia-interpretation';
 import { GeologiaInterpretationMatrix } from '@/components/production/geologia-interpretation-matrix';
 import { GeologiaNextBestEvidence } from '@/components/production/geologia-next-best-evidence';
+import { GeologiaTestigoteca } from '@/components/production/geologia-testigoteca';
 import { GeologiaCoreVision } from '@/components/production/geologia-corevision';
 
 const tabs = [
@@ -16,6 +17,7 @@ const tabs = [
   ['pending', 'Tareas'],
   ['holes', 'Ficha'],
   ['corevision', 'CoreVision'],
+  ['testigoteca', 'Testigoteca'],
   ['interpretation', 'Lectura'],
   ['matrix', 'Matriz'],
   ['results', 'Resultados'],
@@ -52,6 +54,7 @@ const navigationGroups: NavigationGroup[] = [
     tabs: [
       ['holes', 'Ficha'],
       ['corevision', 'CoreVision'],
+      ['testigoteca', 'Testigoteca'],
     ],
   },
   {
@@ -87,7 +90,7 @@ const groupByTab = new Map<TabKey, GroupKey>(
   navigationGroups.flatMap((group) => group.tabs.map(([key]) => [key, group.key] as const)),
 );
 
-const dashboardLabels: Record<Exclude<TabKey, 'history' | 'canonical' | 'completeness' | 'interpretation' | 'matrix' | 'priorities' | 'corevision'>, string> = {
+const dashboardLabels: Record<Exclude<TabKey, 'history' | 'canonical' | 'completeness' | 'interpretation' | 'matrix' | 'priorities' | 'corevision' | 'testigoteca'>, string> = {
   today: 'Hoy',
   holes: 'Mapa y sondajes',
   results: 'Resultados',
@@ -104,7 +107,7 @@ export function GeologiaWorkspaceShell() {
   }, []);
 
   useEffect(() => {
-    if (tab === 'history' || tab === 'canonical' || tab === 'completeness' || tab === 'interpretation' || tab === 'matrix' || tab === 'priorities' || tab === 'corevision') return;
+    if (tab === 'history' || tab === 'canonical' || tab === 'completeness' || tab === 'interpretation' || tab === 'matrix' || tab === 'priorities' || tab === 'corevision' || tab === 'testigoteca') return;
     const root = dashboardRef.current;
     if (!root) return;
     const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Vistas de Geología"] button'));
@@ -132,7 +135,7 @@ export function GeologiaWorkspaceShell() {
     selectTab(group.tabs[0][0]);
   };
 
-  const showDashboard = !['history', 'canonical', 'completeness', 'interpretation', 'matrix', 'priorities', 'corevision'].includes(tab);
+  const showDashboard = !['history', 'canonical', 'completeness', 'interpretation', 'matrix', 'priorities', 'corevision', 'testigoteca'].includes(tab);
   const dashboardClassName = `geologia-dashboard-simplified ${showDashboard ? 'block' : 'hidden'} ${tab === 'holes' ? 'geologia-holes-focus' : ''}`;
 
   return (
@@ -203,6 +206,7 @@ export function GeologiaWorkspaceShell() {
       {tab === 'matrix' ? <GeologiaInterpretationMatrix /> : null}
       {tab === 'priorities' ? <GeologiaNextBestEvidence /> : null}
       {tab === 'corevision' ? <GeologiaCoreVision /> : null}
+      {tab === 'testigoteca' ? <GeologiaTestigoteca /> : null}
       {tab === 'completeness' ? <GeologiaDataCompleteness /> : null}
       {tab === 'canonical' ? <GeologiaCanonicalStatus /> : null}
       {tab === 'history' ? <GeologiaHistoricalCanonical /> : null}

@@ -8,12 +8,12 @@ import { availabilityCandidateMatchFields, parseAvailabilityCandidateQuery } fro
 export const dynamic = 'force-dynamic';
 
 const decisionSchema = z.object({
-  requestId: z.string().uuid(),
-  rowId: z.string().uuid(),
-  sourceId: z.string().uuid(),
+  requestId: z.guid(),
+  rowId: z.guid(),
+  sourceId: z.guid(),
   rowHash: z.string().min(1).max(256),
   revision: z.string().datetime({ offset: true }),
-  assetId: z.string().uuid(),
+  assetId: z.guid(),
   searchQuery: z.string().min(2).max(80),
   reason: z.string().trim().min(10).max(500),
 }).strict();
@@ -66,8 +66,8 @@ export async function POST(request: NextRequest) {
       : status === 400 ? 'Solicitud de conciliación inválida.' : 'No fue posible confirmar la identidad.';
     return NextResponse.json({ error: message }, { status });
   }
-  const receipt = z.object({ decisionId: z.string().uuid(), rowId: z.string().uuid(),
-    sourceId: z.string().uuid(), assetId: z.string().uuid(), decidedAt: z.string(), replayed: z.boolean(),
+  const receipt = z.object({ decisionId: z.guid(), rowId: z.guid(),
+    sourceId: z.guid(), assetId: z.guid(), decidedAt: z.string(), replayed: z.boolean(),
     matchedFields: z.array(z.object({
       field: z.enum(['Código', 'Nombre', 'Patente']),
       value: z.string().min(1),

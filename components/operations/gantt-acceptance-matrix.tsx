@@ -5,7 +5,7 @@ import {Button} from '@/components/ui/button';
 import type {GanttUnit} from '@/lib/gerencia/gantt-progress';
 import type {ReviewAreaEvidence} from '@/lib/gerencia/operational-review-evidence';
 import {acceptanceStates,buildAcceptanceFollowup,type AcceptanceState} from '@/lib/gerencia/gantt-acceptance-followup.mjs';
-import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptanceBoardLabels,acceptanceBoardSteps,acceptancePreparation} from '@/lib/gerencia/gantt-acceptance-board.mjs';
+import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptanceBoardLabels,acceptanceBoardSteps,acceptancePreparation,operationalSourceState,summarizeOperationalSourceCoverage,reviewSourceLabels} from '@/lib/gerencia/gantt-acceptance-board.mjs';
 
 export type AcceptanceSummary={unit_key:string;decision:string;reviewer_name:string;created_at:string;comment:string;evidence_reference:string|null};
 type AreaRow={unit:GanttUnit;review:AcceptanceSummary|null;state:AcceptanceState;due:string|null;pastPlanEnd:boolean};
@@ -75,9 +75,9 @@ function AcceptanceDossier({row,reviewable,source,sourceState}:{row:AreaRow;revi
   </section>;
 }
 
-export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUnitKeys=[],sourceAreas=[],sourceStatuses=sourceAreas}:{
+export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUnitKeys=[],sourceAreas=[],sourceStatuses=null}:{
   units:GanttUnit[];latest:AcceptanceSummary[]|null;reviewable:string[];day?:string|null;
-  unavailableUnitKeys?:string[];sourceAreas?:ReviewAreaEvidence[];sourceStatuses?:{key:string;state:string}[];
+  unavailableUnitKeys?:string[];sourceAreas?:ReviewAreaEvidence[];sourceStatuses?:{key:string;state:string}[]|null;
 }){
   const [filter,setFilter]=useState<Filter>('all');
   const [selected,setSelected]=useState<string|null>(null);
@@ -88,6 +88,7 @@ export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUn
   const showing=active==='all'?rows:active==='followup'?rows.filter(row=>row.state!=='accepted'):rows.filter(row=>row.state===active);
   const selectedRow=rows.find(row=>row.unit.key===selected);
   const agenda=acceptanceAgendaCsv(rows,verifiedDay,sourceStatuses);
+  const sourceCoverage=summarizeOperationalSourceCoverage(units,sourceStatuses);
 
   useEffect(()=>{
     const params=new URLSearchParams(window.location.search);
@@ -128,11 +129,13 @@ export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUn
     </header>
     {!available?<p role="alert" className="text-sm text-destructive">No se pudo verificar el historial de las áreas. No se clasifican como pendientes.</p>:
       counts.unavailable>0?<p role="status" className="rounded-lg bg-muted/45 p-3 text-sm">{counts.unavailable} de {rows.length} áreas no verificables. El resto conserva su estado registrado.</p>:null}
-    <dl className="grid gap-2 sm:grid-cols-3">
+    <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
       <div className="rounded-lg bg-muted/35 p-3"><dt className="text-xs text-muted-foreground">Cobertura del historial</dt><dd className="mt-1 text-lg font-semibold">{available} / {rows.length}</dd></div>
+      <div className="rounded-lg bg-muted/35 p-3"><dt className="text-xs text-muted-foreground">Áreas con indicadores</dt><dd className="mt-1 text-lg font-semibold">{sourceCoverage?`${sourceCoverage.available+sourceCoverage.partial} / ${sourceCoverage.total}`:'N/D'}</dd></div>
       <div className="rounded-lg bg-muted/35 p-3"><dt className="text-xs text-muted-foreground">Aceptaciones con referencia</dt><dd className="mt-1 text-lg font-semibold">{available?counts.accepted:'N/D'}</dd></div>
       <div className="rounded-lg bg-muted/35 p-3"><dt className="text-xs text-muted-foreground">Seguimientos con fin planificado superado</dt><dd className="mt-1 text-lg font-semibold">{pastPlanEnd??'N/D'}</dd></div>
     </dl>
+    {sourceCoverage?<p className="text-xs text-muted-foreground">Fuentes: {sourceCoverage.available} disponibles, {sourceCoverage.partial} parciales, {sourceCoverage.missing} sin registros, {sourceCoverage.conflict} con inconsistencias, {sourceCoverage.restricted} restringidas, {sourceCoverage.unavailable} no disponibles y {sourceCoverage.unknown} sin integrar. No equivalen a áreas aceptadas.</p>:<p role="status" className="text-xs text-muted-foreground">No se recibió una lectura de fuentes operacionales. La cobertura no se informa como cero.</p>}
     <p className="text-xs text-muted-foreground">{verifiedDay?<>Jornada Chile: <time dateTime={verifiedDay}>{verifiedDay}</time>.</>:'Sin jornada verificada para comparar fechas planificadas.'}{' '}La agenda incluye las {rows.length} áreas sin nombres, comentarios ni referencias textuales.</p>
     <div role="group" aria-label="Filtrar por estado de aceptación" className="flex flex-wrap gap-2">
       {options.map(value=><button type="button" key={value} className="min-h-10 rounded-md bg-muted px-3 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground" aria-pressed={value===active} onClick={()=>setFilter(value)}>
@@ -145,12 +148,13 @@ export function GanttAcceptanceMatrix({units,latest,reviewable,day,unavailableUn
           <button type="button" className="grid w-full min-w-0 gap-1 rounded-lg bg-muted/30 p-3 text-left hover:bg-muted/65 aria-pressed:bg-primary/10" aria-controls="gantt-ficha-aceptacion" aria-pressed={selected===row.unit.key} onClick={()=>openArea(row.unit.key)}>
             <span className="font-medium">{row.unit.name}</span>
             <span className={'text-xs '+tones[row.state]}>{acceptanceBoardLabels[row.state]}</span>
+            <span className="text-xs text-muted-foreground">{reviewSourceLabels[operationalSourceState(sourceStatuses,row.unit.key)]}</span>
             {row.pastPlanEnd&&<span className="text-xs text-muted-foreground">Fin planificado superado · <time dateTime={row.due??undefined}>{row.due}</time></span>}
           </button>
         </li>)}
         {!showing.length&&<li className="py-3 text-sm text-muted-foreground">No hay áreas en esta selección.</li>}
       </ul>
-      {selectedRow?<AcceptanceDossier row={selectedRow} reviewable={reviewable.includes(selectedRow.unit.key)} source={sourceAreas.find(area=>area.key===selectedRow.unit.key)} sourceState={sourceStatuses.find(area=>area.key===selectedRow.unit.key)?.state}/>:
+      {selectedRow?<AcceptanceDossier row={selectedRow} reviewable={reviewable.includes(selectedRow.unit.key)} source={sourceAreas.find(area=>area.key===selectedRow.unit.key)} sourceState={operationalSourceState(sourceStatuses,selectedRow.unit.key)}/>:
         <p id="gantt-ficha-aceptacion" className="rounded-xl bg-muted/35 p-4 text-sm text-muted-foreground">Selecciona un área para ver su última decisión y el siguiente paso.</p>}
     </div>
   </section>;

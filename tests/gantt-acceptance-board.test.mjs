@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptancePreparation,agendaOperationalSources,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
+import {acceptanceAgendaCsv,acceptanceAreaFromQuery,acceptancePreparation,agendaOperationalSources,operationalSourceState,summarizeOperationalSourceCoverage,collectGanttAcceptanceCoverage} from '../lib/gerencia/gantt-acceptance-board.mjs';
 import {buildAcceptanceFollowup} from '../lib/gerencia/gantt-acceptance-followup.mjs';
 const units=[
   {key:'bodega',name:'Bodega',endsOn:'2026-12-16'},
@@ -92,16 +92,27 @@ test('agenda reuses already-scoped operational readings and labels separate evid
   assert.deepEqual(states,[
     {key:'hse',state:'partial'},{key:'minas',state:'partial'},{key:'compras',state:'available'},
     {key:'planta',state:'missing'},{key:'finanzas',state:'restricted'},
-    {key:'despacho',state:'documentary_link'},{key:'laboratorio',state:'assay_link'},
   ]);
   const roster=Object.fromEntries(states.map(x=>[x.key,x.state]));
-  assert.match(acceptancePreparation(gates,roster.despacho).sourceLabel,/no acredita entregas/);
-  assert.match(acceptancePreparation(gates,roster.laboratorio).sourceLabel,/no acredita vínculo muestra–lote/);
+  assert.equal(operationalSourceState(states,'despacho'),'unknown');
+  assert.equal(operationalSourceState(states,'laboratorio'),'unknown');
   assert.equal(acceptancePreparation(gates,roster.geologia).sourceLabel,'Fuente no integrada en esta agenda');
 });
 test('no response never becomes a permissions verdict and real conflicts survive the join',()=>{
-  assert.equal(agendaOperationalSources(null).find(x=>x.key==='minas'),undefined);
+  assert.equal(agendaOperationalSources(null),null);
+  assert.equal(operationalSourceState(null,'minas'),'unavailable');
   const sources=agendaOperationalSources({minas:{stock:{state:'available'},statistics:{state:'conflict'},program:{state:'approved'}}});
   assert.equal(sources.find(x=>x.key==='minas').state,'conflict');
   assert.equal(sources.find(x=>x.key==='finanzas').state,'unavailable');
+});
+
+
+test('all 14 plan areas keep their own source state; gaps and duplicate sources fail closed',()=>{
+  const roster=['mantenimiento','bodega','minas','compras','planta','finanzas','laboratorio','geologia','despacho','hse','rrhh','legal','ingenieria','gerencia'].map(key=>({key}));
+  const sources=[{key:'minas',state:'available'},{key:'planta',state:'partial'},{key:'bodega',state:'restricted'},{key:'legal',state:'available'},{key:'legal',state:'available'},{key:'compras',state:'missing'},{key:'finanzas',state:'conflict'},{key:'gerencia',state:'invalid'}];
+  const summary=summarizeOperationalSourceCoverage(roster,sources);
+  assert.deepEqual(summary,{total:14,available:1,partial:1,unavailable:2,restricted:1,missing:1,conflict:1,unknown:7});
+  assert.equal(summarizeOperationalSourceCoverage(roster,null),null);
+  assert.equal(operationalSourceState(sources,'legal'),'unavailable');
+  assert.equal(operationalSourceState(sources,'despacho'),'unknown');
 });

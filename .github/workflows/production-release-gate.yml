@@ -10,6 +10,9 @@ on:
       - 'lib/**'
       - 'scripts/**'
       - 'tests/**'
+      - 'qa/playwright/**'
+      - '.github/workflows/motil-nightly-quality.yml'
+      - '.github/workflows/playwright-browser-qa.yml'
       - 'eslint.config.mjs'
       - 'pnpm-workspace.yaml'
       - 'vercel.json'
@@ -30,7 +33,7 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: Playwright 1.58.2 does not support Ubuntu 26.04
     timeout-minutes: 18
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
@@ -50,3 +53,12 @@ jobs:
       # prebuild runs migration validation and ESLint; postbuild runs the full suite.
       # Keep the local build until the exact-commit Vercel Preview is a verified gate.
       - run: pnpm build
+      - name: Install pinned browser QA dependency
+        run: npm ci --prefix qa/playwright --no-audit --no-fund --ignore-scripts
+      - name: Install Chromium for read-only smoke
+        run: ./qa/playwright/node_modules/.bin/playwright install --with-deps chromium
+      - name: Public desktop and mobile production smoke
+        env:
+          MOTIL_QA_URL: https://www.motil.app
+          MOTIL_QA_HSE_OT: '1'
+        run: node qa/playwright/smoke.cjs

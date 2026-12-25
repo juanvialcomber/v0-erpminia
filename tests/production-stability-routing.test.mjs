@@ -24,21 +24,17 @@ test('unscheduled product-media routes remain protected', () => {
   assert.match(mediaGenerationRoute, /Unauthorized/);
 });
 
-test('role inbox short-circuits cargos outside canonical operational coverage before scoped task queries', () => {
+test('role inbox uses coverage for diagnostics, not task visibility', () => {
   assert.match(inboxRoute, /operational_role_inbox_coverage_v1/);
-  assert.match(inboxRoute, /hasPrivateFinanceInbox/);
-  assert.match(inboxRoute, /JEFE ADM\./);
-  assert.match(inboxRoute, /!coverageError && !coverage && !hasPrivateFinanceInbox/);
-
-  const coverageGuard = inboxRoute.indexOf('!coverageError && !coverage && !hasPrivateFinanceInbox');
-  const scopedTaskLookup = inboxRoute.indexOf(".from('role_tasks_actionable_v1')");
-  assert.ok(coverageGuard >= 0 && scopedTaskLookup > coverageGuard);
+  assert.match(inboxRoute, /loadScopedRoleEscalations\(/);
+  assert.doesNotMatch(inboxRoute, /coverageMissing|Number\(coverage\.escalations/);
+  assert.match(inboxRoute, /\.from\('role_tasks_actionable_v1'\)/);
 });
 
 test('role inbox continues with scoped canonical task sources if coverage optimization fails', () => {
   assert.match(inboxRoute, /coverage lookup failed; continuing with scoped task queries/);
   assert.match(inboxRoute, /role_tasks_actionable_v1/);
-  assert.match(inboxRoute, /role_task_escalations_v1/);
+  assert.match(inboxRoute, /loadScopedRoleEscalations\(/);
   assert.doesNotMatch(inboxRoute, /\.from\('role_task_frontend_v1'\)/);
 });
 

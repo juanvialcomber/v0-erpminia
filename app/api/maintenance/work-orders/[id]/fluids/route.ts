@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
+import { canSignTechnicianCloseHandoff } from '@/lib/maintenance/work-order-close-delegation';
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 
 function numberOrNull(value: unknown) {
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const level = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
   const execution = await requireAssignedMaintenanceExecution(context, id);
-  if (level !== 'ED' && level !== 'LEC' && !execution.ok) {
+  if (level !== 'ED' && level !== 'LEC' && !execution.ok && !(await canSignTechnicianCloseHandoff(context, id))) {
     return NextResponse.json({ error: 'Sin acceso al uso de fluidos de esta OT.' }, { status: 403 });
   }
 

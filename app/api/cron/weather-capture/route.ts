@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const siteSchema = z.object({
-  site_id: z.string().uuid(),
+  site_id: z.guid(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
 });
