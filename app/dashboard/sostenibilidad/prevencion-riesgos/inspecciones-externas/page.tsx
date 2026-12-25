@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Search, AlertCircle, CheckCircle, Clock, Eye, Download, Trash2, Upload } from 'lucide-react';
 import useSWR from 'swr';
+import { inspectionFindingCount, summarizeInspectionFindings } from '@/lib/hse/inspection-findings.mjs';
 import { InspeccionExternaModal } from '@/components/sostenibilidad/inspeccion-externa-modal';
 import { ConfirmDeleteDialog } from '@/components/sostenibilidad/confirm-delete-dialog';
 
@@ -28,7 +29,8 @@ interface InspeccionExterna {
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) return null;
+  if (!response.ok) throw new Error(payload?.error || 'No se pudo consultar las inspecciones externas.');
+  if (!Array.isArray(payload) && !Array.isArray(payload?.data)) throw new Error('La fuente no devolvió una lista de inspecciones verificable.');
   return payload;
 };
 
@@ -39,7 +41,7 @@ export default function InspeccionesExternasPage() {
   const [selectedInspeccion, setSelectedInspeccion] = useState<InspeccionExterna | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  const { data: inspecciones = [], mutate } = useSWR(
+  const { data: inspecciones, error, isLoading: listLoading, mutate } = useSWR(
     '/api/sostenibilidad/inspecciones?tipo=externas',
     fetcher
   );
@@ -47,14 +49,17 @@ export default function InspeccionesExternasPage() {
     void mutate();
   };
 
-  const inspeccionesList = (inspecciones.data || inspecciones || []) as InspeccionExterna[];
+  const inspeccionesList = (inspecciones?.data || inspecciones || []) as InspeccionExterna[];
 
   const filteredInspecciones = inspeccionesList.filter(
     (insp) =>
       insp.numero_inspeccion.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      insp.faena.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      insp.empresa_externa.toLowerCase().includes(searchTerm.toLowerCase())
+      (insp.faena||'').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (insp.empresa_externa||'').toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  const findings = summarizeInspectionFindings(filteredInspecciones);
+  const sourceAvailable = !listLoading && !error && !!inspecciones;
 
   const handleDelete = async () => {
     if (!selectedInspeccion?.id) return;
@@ -167,7 +172,7 @@ export default function InspeccionesExternasPage() {
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Inspecciones</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{filteredInspecciones.length}</div>
+            <div className="text-2xl font-bold">{sourceAvailable ? filteredInspecciones.length : '—'}</div>
           </CardContent>
         </Card>
         <Card>
@@ -176,7 +181,7 @@ export default function InspeccionesExternasPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-primary">
-              {filteredInspecciones.filter((i) => i.estado === 'planificada').length}
+              {sourceAvailable ? filteredInspecciones.filter((i) => i.estado === 'planificada').length : '—'}
             </div>
           </CardContent>
         </Card>
@@ -186,7 +191,7 @@ export default function InspeccionesExternasPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-secondary">
-              {filteredInspecciones.filter((i) => i.estado === 'realizada').length}
+              {sourceAvailable ? filteredInspecciones.filter((i) => i.estado === 'realizada').length : '—'}
             </div>
           </CardContent>
         </Card>
@@ -196,23 +201,27 @@ export default function InspeccionesExternasPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-muted-foreground">
-              {filteredInspecciones.filter((i) => i.estado === 'cerrada').length}
+              {sourceAvailable ? filteredInspecciones.filter((i) => i.estado === 'cerrada').length : '—'}
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total Hallazgos</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Hallazgos registrados</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">
-              {filteredInspecciones.reduce((sum, i) => sum + i.hallazgos_count, 0)}
+              {sourceAvailable ? findings.total ?? 'Sin dato' : '—'}
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {filteredInspecciones.some((insp) => insp.hallazgos_count > 0) && (
+      {error ? <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm">
+        <p>{error.message}</p><Button variant="outline" onClick={() => void mutate()}>Reintentar</Button>
+      </div> : null}
+      {sourceAvailable && findings.unknown > 0 ? <p className="mb-4 text-sm text-muted-foreground">{findings.unknown} inspecciones sin número de hallazgos registrado. No se incluyen en el total.</p> : null}
+      {sourceAvailable && filteredInspecciones.some((insp) => (inspectionFindingCount(insp.hallazgos_count) ?? 0) > 0) && (
         <div className="mb-5 flex flex-col gap-2 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="font-medium">Hallazgos que requieren clasificación</p>
@@ -227,7 +236,7 @@ export default function InspeccionesExternasPage() {
       <Card>
         <CardHeader>
           <CardTitle>Listado de Inspecciones</CardTitle>
-          <CardDescription>Total: {filteredInspecciones.length} registros</CardDescription>
+          <CardDescription>{sourceAvailable ? `Total: ${filteredInspecciones.length} registros` : 'Total no disponible'}</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -245,7 +254,7 @@ export default function InspeccionesExternasPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredInspecciones.map((insp) => (
+                {(sourceAvailable ? filteredInspecciones : []).map((insp) => (
                   <tr key={insp.id} className="border-b hover:bg-muted/50">
                     <td className="py-3 px-4 font-medium">{insp.numero_inspeccion}</td>
                     <td className="py-3 px-4">{insp.faena}</td>
@@ -255,7 +264,7 @@ export default function InspeccionesExternasPage() {
                       {new Date(insp.fecha_planificada).toLocaleDateString('es-CL')}
                     </td>
                     <td className="py-3 px-4">
-                      <Badge variant="outline">{insp.hallazgos_count}</Badge>
+                      <Badge variant="outline">{inspectionFindingCount(insp.hallazgos_count) ?? 'Sin dato'}</Badge>
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
@@ -283,9 +292,9 @@ export default function InspeccionesExternasPage() {
                 ))}
               </tbody>
             </table>
-            {filteredInspecciones.length === 0 && (
+            {!error && (listLoading || (sourceAvailable && filteredInspecciones.length === 0)) && (
               <div className="text-center py-8 text-muted-foreground">
-                No hay inspecciones que mostrar
+                {listLoading ? 'Cargando inspecciones…' : 'No hay inspecciones que mostrar'}
               </div>
             )}
           </div>

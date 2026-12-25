@@ -1,6 +1,6 @@
 # LAB-01: cotejo preliminar de reportes de turno
 
-Este control compara evidencia en revisión con turnos de Planta existentes. No valida un ensaye, no aprueba una importación y no reemplaza el libro vigente. El corte de un Excel registrado en el catálogo documental no demuestra que sus turnos estén cargados en la tabla canónica.
+Este control compara evidencia en revisión con turnos de Planta existentes. No valida un ensaye, no aprueba una importación y no reemplaza el registro vigente confirmado. El corte de un Excel registrado en el catálogo documental no demuestra que sus turnos estén cargados en la tabla canónica.
 
 ## Uso interno de solo lectura
 
@@ -16,6 +16,11 @@ La salida sólo trae conteos por cola y motivo. No publica valores de ley, IDs d
 
 - **No hay turno canónico:** pedir el registro de Planta para ese día y turno, no usar un día vecino ni rellenar con cero.
 - **Fecha contradictoria, turno sin verificar o duplicado:** revisar el adjunto original antes de comparar.
-- **Comparación posible:** confirmar el resultado y la versión con el responsable, el libro oficial y la cadena de custodia. Una coincidencia no aprueba una carga.
+- **Comparación posible:** confirmar el resultado y la versión con el responsable, la fuente de origen (Excel consolidado, correo o adjunto de WhatsApp, según corresponda) y la cadena de custodia. Una coincidencia no aprueba una carga.
 
-No ejecuta migraciones ni cambios de permisos. LAB-02 sigue condicionado a identificar y validar el libro actual de Laboratorio.
+Si no hay filas, la consulta no encontró candidatos en las dos colas incluidas para la organización consultada. No equivale a ausencia de ensayes ni a cero incidencias en Laboratorio.
+
+No ejecuta migraciones ni cambios de permisos. LAB-02 sigue condicionado a identificar y validar el registro de Laboratorio de la misma fecha y turno.
+
+
+Verificación de compatibilidad (25 de diciembre de 2026): las tres vistas y sus columnas requeridas están presentes. El plan de consulta se compiló con `EXPLAIN` sin `ANALYZE` y un alcance nulo; no se ejecutó la lectura de ensayes ni se modificaron registros. Esto no acredita un resultado operacional ni una aprobación de datos.

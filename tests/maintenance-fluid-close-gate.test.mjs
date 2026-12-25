@@ -11,22 +11,22 @@ const reviewRoute = fs.readFileSync('app/api/maintenance/work-orders/[id]/review
 const reviewUi = fs.readFileSync('components/maintenance/work-order-evidence-and-approval.tsx','utf8');
 const organizationContext = fs.readFileSync('lib/api/organization-context.ts','utf8');
 
-test('only assigned mechanic can declare and close OT fluid data', () => {
+test('only the assigned mechanic or exact delegate can attest and close', () => {
   assert.match(closureRoute, /requireAssignedMaintenanceExecution/);
-  assert.match(closureRoute, /if \(!assigned\.ok\) return assigned\.response/);
+  assert.match(closureRoute, /if \(!assigned\.ok && !delegated\) return assigned\.response/);
   assert.match(closeRoute, /requireAssignedMaintenanceExecution/);
-  assert.match(closeRoute, /if \(!executionAccess\.ok\) return executionAccess\.response/);
+  assert.match(closeRoute, /if \(!executionAccess\.ok && !delegated\) return executionAccess\.response/);
   assert.doesNotMatch(closeRoute, /accessLevel !== 'ED'/);
 });
 
-test('fluid declaration is mandatory before close and becomes stale if fluid records change', () => {
+test('recorded fluids require a current declaration and programmed omissions stay explicit', () => {
   assert.match(closeRoute, /fluid_closure_declared/);
   assert.match(closeRoute, /mecánico asignado debe confirmar los aceites\/fluidos/);
   assert.match(closeRoute, /isFluidClosureDeclarationCurrent/);
   assert.match(closeQueue, /isFluidClosureDeclarationCurrent/);
   assert.match(closeQueue, /fluid_closure_reconfirmation_required/);
   assert.match(closeQueue, /record_fluid_closure/);
-  assert.match(closeQueue, /ready_to_close: Boolean\(row\.ready_to_close\) && hasFluidClosureDeclaration/);
+  assert.match(closeQueue, /ready_to_close: Boolean\(row\.ready_to_close\) && fluidClosureSatisfied/);
 });
 
 test('mechanic must explicitly declare fluid and residue state', () => {
@@ -64,9 +64,9 @@ test('oil quantity is requested only when mechanic confirms fluid use', () => {
 
 test('assigned mechanic fluid routes bypass only the coarse maintenance role gate', () => {
   assert.match(organizationContext, /timer\|switch\|close\|evidence\|standard-plan\|offline-notes\|fluids/);
-  assert.match(organizationContext, /fluids\\\/closure/);
+  assert.match(organizationContext, /fluids\\\/closure\|waste/);
   assert.match(closureRoute, /requireAssignedMaintenanceExecution/);
-  assert.match(closureRoute, /if \(!assigned\.ok\) return assigned\.response/);
+  assert.match(closureRoute, /if \(!assigned\.ok && !delegated\) return assigned\.response/);
 });
 
 
@@ -98,7 +98,7 @@ test('legacy OT closed before policy READY can be approved by authorized reviewe
   assert.match(reviewRoute, /fluidDeclaration \|\| fluidUsageCount !== 0/);
   assert.match(reviewRoute, /closedAt < FLUID_DECLARATION_REQUIRED_FROM/);
   assert.match(reviewRoute, /hasValidFluidDeclaration \|\| legacyFluidDeclarationExemption/);
-  assert.match(reviewRoute, /!legacyFluidDeclarationExemption && \(!fluidDeclaration/);
+  assert.match(reviewRoute, /!legacyFluidDeclarationExemption && !plannedFluidsUnreported && !validSupervisorEvidence && \(!fluidDeclaration/);
   assert.match(reviewRoute, /Excepción histórica: OT cerrada antes de la obligatoriedad/);
   assert.match(reviewUi, /no equivale a “No”/);
   assert.match(reviewUi, /legacyFluidDeclarationExemption/);

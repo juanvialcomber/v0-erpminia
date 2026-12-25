@@ -33,7 +33,7 @@ test('unverified evidence or identity cannot offer the close button', () => {
   assert.equal(classifyCloseAction({ ...ready, hasError: true }), 'error');
 });
 
-test('close screen routes missing-photo action to picker and hides action from non-assignee', () => {
+test('close screen routes missing-photo action to picker and hides action from unauthorized users', () => {
   const ui = read('components/maintenance/progressive-work-order-close-queue.tsx');
   assert.match(ui, /classifyCloseAction\(/);
   assert.match(ui, /fluidClosureData\?\.canDeclare === true/);
@@ -43,14 +43,15 @@ test('close screen routes missing-photo action to picker and hides action from n
   assert.match(ui, /evidenceInputRef\.current\?\.click\(\)/);
   assert.match(ui, /closeAction !== 'view_only'/);
   assert.match(ui, /closeAction === 'add_photo' \|\| closeAction === 'ready'/);
-  assert.match(ui, /Sólo el mecánico asignado confirma el cierre/);
+  assert.match(ui, /Solo la persona autorizada confirma el cierre/);
   assert.match(ui, /setFluidUsedChoice/);
   assert.match(ui, /fluidWasteChoice/);
 });
 
-test('backend still requires assigned mechanic, photo and valid fluid declaration', () => {
+test('backend requires assigned mechanic or exact delegate, photo and a valid fluid declaration', () => {
   const route = read('app/api/maintenance/work-orders/[id]/close/route.ts');
   assert.match(route, /requireAssignedMaintenanceExecution/);
+  assert.match(route, /!executionAccess\.ok && !delegated/);
   assert.match(route, /isFluidClosureDeclarationCurrent/);
   assert.match(route, /evidence_type', 'photo'/);
   assert.match(route, /evidenceCount \|\| 0\) < 1/);

@@ -20,7 +20,7 @@ function buildTemplateCsv() {
   const headers = [
     'TIPO',
     'NUMERO_INSPECCION',
-    'FECHA_PLANIFICADA',
+    'FECHA_PLANIFICADA', 'FECHA_REALIZADA',
     'FAENA',
     'INSPECTOR',
     'HALLAZGOS_COUNT',
@@ -28,13 +28,7 @@ function buildTemplateCsv() {
     'EMPRESA_EXTERNA',
     'CONTACTO_EXTERNO',
   ];
-  const rows = [
-    ['externas', 'IE-2026-0001', '2026-07-05', 'Patagua', 'Jorge Perez', '2', 'planificada', 'Contratista ABC', 'contacto@abc.cl'],
-    ['externas', 'IE-2026-0002', '2026-07-12', 'Patagua', 'Maria Gomez', '0', 'realizada', 'Servicios XYZ', 'maria@xyz.cl'],
-  ];
-  return [headers, ...rows]
-    .map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(';'))
-    .join('\n');
+  return headers.join(';');
 }
 
 export default function InspeccionesExternasImportPage() {
@@ -131,7 +125,7 @@ export default function InspeccionesExternasImportPage() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={downloadTemplate}>
             <Download className="mr-2 h-4 w-4" />
-            Plantilla Excel
+            Plantilla CSV sin datos
           </Button>
           <Button asChild>
             <Link href="/dashboard/sostenibilidad/prevencion-riesgos/inspecciones-externas">
@@ -180,13 +174,13 @@ export default function InspeccionesExternasImportPage() {
             <AlertDescription>
               <p className="mb-2 font-semibold">Columnas esperadas:</p>
               <div className="rounded bg-muted p-2 font-mono text-sm">
-                TIPO | NUMERO_INSPECCION | FECHA_PLANIFICADA | FAENA | INSPECTOR | HALLAZGOS_COUNT | ESTADO | EMPRESA_EXTERNA | CONTACTO_EXTERNO
+                TIPO | NUMERO_INSPECCION | FECHA_PLANIFICADA | FECHA_REALIZADA | FAENA | INSPECTOR | HALLAZGOS_COUNT | ESTADO | EMPRESA_EXTERNA | CONTACTO_EXTERNO
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
                 Usa <span className="font-medium">externas</span> en la columna TIPO para que el sistema guarde los registros en el módulo externo.
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                FECHA_PLANIFICADA acepta fechas de Excel o texto en formato YYYY-MM-DD, DD/MM/YYYY o DD-MM-YYYY.
+                FECHA_REALIZADA es obligatoria para inspecciones realizadas o cerradas. Déjala vacía si solo está planificada.
               </p>
             </AlertDescription>
           </Alert>

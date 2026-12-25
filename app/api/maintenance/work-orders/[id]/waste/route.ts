@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
+import { canSignTechnicianCloseHandoff } from '@/lib/maintenance/work-order-close-delegation';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { canBypassAssignedMaintenanceExecution, requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const { data: order } = await context.supabase
       .from('maintenance_work_orders')
-      .select('id,created_by')
+      .select('id,created_by,status')
       .eq('organization_id', context.organizationId)
       .eq('id', id)
       .maybeSingle();
@@ -66,7 +67,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const level = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
     const execution = await requireAssignedMaintenanceExecution(context, id);
-    if (level !== 'ED' && level !== 'LEC' && !execution.ok) {
+    const delegated = order.status === 'in_progress' && await canSignTechnicianCloseHandoff(context, id);
+    if (level !== 'ED' && level !== 'LEC' && !execution.ok && !delegated) {
       return NextResponse.json({ error: 'No tienes acceso a los residuos de esta OT.' }, { status: 403 });
     }
 
@@ -81,6 +83,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({
       data: data || [],
       canEdit: Boolean(order.created_by) && (canBypassAssignedMaintenanceExecution(context, level) || execution.ok),
+      canAdd: Boolean(order.created_by) && delegated,
       complianceCertified: false,
     });
   } catch (error) {
@@ -96,7 +99,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, id);
     if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
-    if (!(await canWriteWaste(context, id))) return NextResponse.json({ error: 'No autorizado para registrar residuos en esta OT.' }, { status: 403 });
+    const baseWrite = await canWriteWaste(context, id);
+    const delegated = !baseWrite && await canSignTechnicianCloseHandoff(context, id);
+    if (!baseWrite && !delegated) return NextResponse.json({ error: 'No autorizado para registrar residuos en esta OT.' }, { status: 403 });
 
     const body = (await request.json()) as WastePayload;
     const wasteCode = String(body.waste_code || '').trim();
@@ -113,11 +118,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const { data: order, error: orderError } = await context.supabase
       .from('maintenance_work_orders')
-      .select('canonical_asset_id,asset_id')
+      .select('canonical_asset_id,asset_id,status')
       .eq('organization_id', context.organizationId)
       .eq('id', id)
       .single();
     if (orderError) throw orderError;
+    if (delegated && order.status !== 'in_progress') return NextResponse.json({ error: 'El traspaso de cierre solo permite agregar residuos a una OT en ejecución.' }, { status: 409 });
 
     const { data, error } = await context.supabase
       .from('maintenance_waste_records')

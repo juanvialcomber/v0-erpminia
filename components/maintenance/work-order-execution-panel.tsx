@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { formatWorkOrderNumber } from '@/lib/maintenance/work-order-display';
+import { parseWorkOrderSupportHours, type WorkOrderPersonHours } from '@/lib/maintenance/work-order-person-hours.mjs';
 import { MAX_WORK_ORDER_SUPPORT, readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
 
 const fetcher = async (url: string) => {
@@ -108,6 +109,8 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
   );
   const [technicianId, setTechnicianId] = useState('');
   const [supportPersonId, setSupportPersonId] = useState('');
+  const [newSupportHours, setNewSupportHours] = useState('');
+  const [supportHoursEdits, setSupportHoursEdits] = useState<Record<string, string>>({});
   const [hours, setHours] = useState('');
   const [hourlyCost, setHourlyCost] = useState('');
   const [laborNotes, setLaborNotes] = useState('');
@@ -122,6 +125,8 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
 
   const workOrder = (data?.workOrder || {}) as WorkOrderSummary;
   const support = readWorkOrderSupport(data?.workOrder?.support_people);
+  const personHours = (data?.personHours || null) as WorkOrderPersonHours | null;
+  const formatHH = (value: number) => value.toLocaleString('es-CL', { maximumFractionDigits: 2 }) + ' HH';
   const canEditSupport = !readOnly && data?.canEditSupport === true;
   const supervisorReview = (data?.supervisorReview || null) as {status:string;reviewed_by_name:string|null;reviewed_at:string|null;decision_note:string|null}|null;
   const parts = (Array.isArray(data?.parts) ? data.parts : []) as WorkOrderPart[];
@@ -280,12 +285,12 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
             {support.length ? <ol className="mt-2 space-y-1 text-sm">
               {support.map((row, index) => <li key={row.person_id} className="flex items-center justify-between gap-3">
                 <span>Apoyo N.º {index + 1}: {row.full_name}</span>
-                {canEditSupport ? <Button size="sm" variant="ghost" className="print:hidden" disabled={busyKey !== null}
+                {canEditSupport && row.worked_hours === undefined ? <Button size="sm" variant="ghost" className="print:hidden" disabled={busyKey !== null}
                   aria-label={`Quitar a ${row.full_name} de los apoyos`}
                   onClick={() => void execute({ action: 'remove_support', technicianId: row.person_id }, 'support')}>Quitar</Button> : null}
               </li>)}
             </ol> : <p className="mt-1 text-sm text-muted-foreground">Sin apoyos registrados</p>}
-            {canEditSupport && support.length < MAX_WORK_ORDER_SUPPORT ? <div className="mt-3 grid gap-2 print:hidden sm:grid-cols-[1fr_auto] sm:items-end">
+            {canEditSupport && support.length < MAX_WORK_ORDER_SUPPORT ? <div className="mt-3 grid gap-2 print:hidden sm:grid-cols-[1fr_9rem_auto] sm:items-end">
               <div><Label htmlFor="work-order-support">Agregar apoyo</Label>
                 <select id="work-order-support" className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                   value={supportPersonId} disabled={busyKey !== null} onChange={(event) => setSupportPersonId(event.target.value)}>
@@ -294,12 +299,50 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
                     .map((worker) => <option key={worker.id} value={worker.id}>{worker.full_name}</option>)}
                 </select>
               </div>
-              <Button disabled={!supportPersonId || busyKey !== null} onClick={async () => {
-                if (await execute({ action: 'add_support', technicianId: supportPersonId }, 'support')) setSupportPersonId('');
+              <div><Label htmlFor="new-support-hours">Horas del apoyo</Label>
+                <Input id="new-support-hours" className="mt-1" inputMode="decimal" placeholder="Opcional" value={newSupportHours}
+                  onChange={(event) => setNewSupportHours(event.target.value)} />
+              </div>
+              <Button disabled={!supportPersonId || busyKey !== null || (newSupportHours.trim() !== '' && parseWorkOrderSupportHours(newSupportHours) === null)} onClick={async () => {
+                if (await execute({ action: 'add_support', technicianId: supportPersonId,
+                  ...(newSupportHours.trim() ? { supportHours: newSupportHours.trim() } : {}),
+                }, 'support')) {
+                  setSupportPersonId('');
+                  setNewSupportHours('');
+                }
               }}>Agregar apoyo</Button>
             </div> : null}
             {canEditSupport && message ? <p className="mt-2 text-sm text-destructive print:hidden" role="alert">{message}</p> : null}
           </section>
+          {personHours && personHours.rows.length > 0 ? (
+            <section aria-label="Horas-hombre por persona" className="space-y-3 rounded-lg border p-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div><p className="text-xs text-muted-foreground">Duración de la OT</p><p className="font-semibold">{durationLabel(workOrder.actual_duration_hours)}</p></div>
+                <div><p className="text-xs text-muted-foreground">{personHours.pending > 0 ? 'HH registradas (parcial)' : 'Total horas-hombre'}</p>
+                  <p className="font-semibold">{personHours.hasHours ? formatHH(personHours.total) : 'Sin registrar'}</p></div>
+              </div>
+              <ul className="divide-y text-sm">{personHours.rows.map((row) => {
+                const typed = supportHoursEdits[row.id] ?? (row.hours == null ? '' : String(row.hours));
+                return <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>{row.name}{row.role === 'responsible' ? ' · Responsable' : row.role === 'support' ? ' · Apoyo' : ''}</span>
+                  <span>{row.hours == null ? 'Sin registrar' : formatHH(row.hours)}{row.pending && row.hours != null ? ' · registro abierto' : ''}</span>
+                  {canEditSupport && row.role === 'support' && row.source !== 'labor' ? (
+                    <div className="flex items-center gap-2 print:hidden">
+                      <Input aria-label={`Horas de ${row.name}`} className="w-24" inputMode="decimal" value={typed}
+                        onChange={(event) => setSupportHoursEdits((edits) => ({ ...edits, [row.id]: event.target.value }))} />
+                      <Button size="sm" variant="outline" disabled={busyKey !== null || parseWorkOrderSupportHours(typed) === null}
+                        onClick={async () => {
+                          if (await execute({ action: 'set_support_hours', technicianId: row.id, supportHours: typed }, 'support')) {
+                            setSupportHoursEdits((edits) => { const next = {...edits}; delete next[row.id]; return next; });
+                          }
+                        }}>Guardar HH</Button>
+                    </div>
+                  ) : null}
+                </li>;
+              })}</ul>
+              {personHours.pending > 0 ? <p className="text-xs text-muted-foreground">No se presumen horas de personas sin registro.</p> : null}
+            </section>
+          ) : null}
           <div><p className="text-xs text-muted-foreground">Trabajo solicitado</p><p className="mt-1 text-sm">{workOrder.title || 'Sin título'}{workOrder.description ? ` · ${workOrder.description}` : ''}</p></div>
           <div className="grid gap-4 md:grid-cols-2">
             <div><p className="text-xs text-muted-foreground">Causa principal</p><p className="mt-1 text-sm">{workOrder.root_cause || 'No registrada'}</p></div>

@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const paths=["app/dashboard/sostenibilidad/prevencion-riesgos/acciones-correctivas/importar/page.tsx","app/dashboard/sostenibilidad/prevencion-riesgos/capacitaciones/importar/page.tsx","app/dashboard/sostenibilidad/prevencion-riesgos/carpeta-arranque/importar/page.tsx","app/dashboard/sostenibilidad/prevencion-riesgos/epp/importar/page.tsx","app/dashboard/sostenibilidad/prevencion-riesgos/inspecciones-externas/importar/page.tsx"];
+for(const path of paths)test(path.split('/').at(-3)+': download contains headers only',()=>{
+ const source=readFileSync(new URL('../'+path,import.meta.url),'utf8');
+ const lines=source.match(/const headers = (\[[\s\S]*?\]);(?=\s+(?:const csv|return))/);
+ assert.ok(lines);
+ const columns=[...lines[1].matchAll(/'([A-Z_]+)'/g)].map((entry)=>entry[1]);
+ const output=columns.join(';');
+ assert.ok(columns.length>1);
+ assert.equal(output.split(/\r?\n/).length,1);
+ assert.match(output,/^[A-Z_]+(?:;[A-Z_]+)+$/);
+ assert.match(source,/headers\.join\('; '\)|headers\.join\(';'\)/);
+ assert.doesNotMatch(source,/\[headers,\s*\.\.\.rows\]/);
+});
+test('old quoted inspection header still identifies the explicit actual date',()=>{
+ const route=readFileSync(new URL('../app/api/sostenibilidad/inspecciones/route.ts',import.meta.url),'utf8');
+ const source=route.match(/function normalizeHeader\(value: unknown\) \{[\s\S]*?\n\}/)[0].replace('value: unknown','value');
+ assert.ok(source.includes(`replace(/^"(.*)"$/, '$1').trim()`));
+ assert.match(route,/fecha_realizada: headers\.findIndex\(\(h\) => \/\^fecha/);
+});

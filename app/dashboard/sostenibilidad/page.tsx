@@ -10,12 +10,12 @@ import { StatePanel } from '@/components/ui/state-panel';
 type OverviewResponse = {
   period: string;
   overview: {
-    compliance_score: number;
+    compliance_score: number | null;
     total_ncs: number;
     open_ncs: number;
     closed_ncs: number;
     overdue_cas: number;
-    trend: 'mejorando' | 'empeorando' | 'stable';
+    trend: 'mejorando' | 'empeorando' | 'stable' | null;
   };
 };
 
@@ -74,11 +74,11 @@ export default function SostenibilidadDashboard() {
   const environmentCount = exactCount(medioAmbienteData);
   const communityCount = exactCount(comunidadesData);
 
-  const trend = overview?.trend === 'mejorando' ? 'Mejorando' : overview?.trend === 'empeorando' ? 'Empeorando' : overview ? 'Estable' : 'Sin fuente';
+  const trend = overview?.trend === 'mejorando' ? 'Mejorando' : overview?.trend === 'empeorando' ? 'Empeorando' : overview?.trend === 'stable' ? 'Estable' : 'Tendencia sin dato';
   const metrics = [
     { label: 'NC abiertas', value: overview ? overview.open_ncs.toLocaleString('es-CL') : '—', detail: overview ? `${overview.total_ncs} registradas` : 'Sin resumen disponible' },
     { label: 'Acciones vencidas', value: overview ? overview.overdue_cas.toLocaleString('es-CL') : '—', detail: 'Sólo acciones con vencimiento acreditado' },
-    { label: 'Cumplimiento', value: overview ? `${overview.compliance_score.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%` : '—', detail: trend },
+    { label: 'Cumplimiento', value: typeof overview?.compliance_score === 'number' ? `${overview.compliance_score.toLocaleString('es-CL', { maximumFractionDigits: 1 })}%` : '—', detail: typeof overview?.compliance_score === 'number' ? trend : 'Sin medición disponible' },
   ];
 
   // Cuatro pilares originales de Sostenibilidad (estructura canónica anterior al dashboard).

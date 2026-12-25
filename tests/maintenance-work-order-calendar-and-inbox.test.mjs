@@ -77,9 +77,9 @@ test('Joaquin assigned orders and Ariel follow-up/approval flow reach Mis tareas
   const source = read('lib/maintenance/personal-work-order-inbox.ts');
   const ui = read('components/actions/actions-inbox.tsx');
   assert.match(api, /loadPersonalMaintenanceTasks\(context, profile.cargo_id, cargoName/);
-  assert.match(api, /personalWorkOrderTasks.length === 0/);
+  assert.match(api, /const actionableLookup = context.supabase/);
   assert.match(api, /\.\.\.personalWorkOrderTasks/);
-  assert.match(api, /coverageMissing/);
+  assert.doesNotMatch(api, /coverageMissing/);
   assert.match(source, /\.eq\('organization_id', context.organizationId\)/);
   assert.match(source, /\.eq\('assigned_person_id', person.id\)/);
   assert.match(source, /\.eq\('created_by', context.authUserId \|\| context.userId\)/);
