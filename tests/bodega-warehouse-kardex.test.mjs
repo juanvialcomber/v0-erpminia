@@ -18,8 +18,8 @@ test('physical zero is evidence; absent, contradictory and malformed counts are 
 });
 test('Kardex detail scopes organization, product and count warehouse, and labels product balance honestly',()=>{
  const api=readFileSync('app/api/bodega/location-evidence/route.ts','utf8');
- assert.match(api,/warehouse_code:source_payload->>warehouseId/);
- assert.match(api,/query=query\.eq\('source_payload->>warehouseId',warehouse\)/);
+ assert.match(api,/\.from\('motil_bodega_kardex_service_v1'\)/); assert.match(api,/synced_at,warehouse_code/);
+ assert.match(api,/query=query\.eq\('warehouse_code',warehouse\)/);
  assert.match(api,/\.eq\('warehouse_id',mapped\.data\.id\)/);
  assert.match(api,/result\.data\.length!==Math\.max\(0,Math\.min\(PAGE_SIZE/);
  assert.doesNotMatch(api,/\.(insert|update|upsert|delete|rpc)\(/);
