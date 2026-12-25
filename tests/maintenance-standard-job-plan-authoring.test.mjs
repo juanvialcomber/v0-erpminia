@@ -53,7 +53,12 @@ test('MOTIL-generated plan proposals are explicit and still require human comple
   const page = fs.readFileSync('app/dashboard/mantenimiento/planes-estandar/page.tsx','utf8');
 
   assert.match(api,/proposal_source: plan\.proposed_by \? 'human' : 'motil'/);
-  assert.match(api,/Ariel debe completar el procedimiento antes de aprobar/);
+  const helper=fs.readFileSync('lib/maintenance/standard-plan-authoring-preview.ts','utf8');
+  const candidate=fs.readFileSync('docs/production/sql/maintenance-standard-plan-authoring-v1.review.sql','utf8');
+  assert.match(api,/motil_change_standard_plan_status_preview_v1/);
+  assert.match(helper,/Ariel debe completar el procedimiento antes de aprobar/);
+  assert.match(candidate,/RAISE EXCEPTION 'STANDARD_PLAN_EMPTY'/);
   assert.match(page,/Propuesto por MOTIL/);
   assert.match(page,/Completar antes de aprobar/);
 });
+

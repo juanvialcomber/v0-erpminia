@@ -1,0 +1,28 @@
+DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon; END IF; IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated; END IF; IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role; END IF; END $$;
+CREATE TABLE public.maintenance_work_orders(id uuid PRIMARY KEY,organization_id uuid NOT NULL,canonical_asset_id uuid,status text,created_by uuid,assigned_person_id uuid,workshop_site text);
+CREATE TABLE public.profiles(id uuid PRIMARY KEY,organization_id uuid,status text,role text,cargo_id uuid);
+CREATE TABLE public.cargos(id uuid PRIMARY KEY,name text);
+CREATE TABLE public.people(id uuid PRIMARY KEY,organization_id uuid,employment_status text,profile_id uuid);
+CREATE TABLE public.auth_profile_identity_links(auth_user_id uuid,profile_id uuid);
+CREATE TABLE public.role_matrix(cargo_id uuid,module_key text,access_level text);
+CREATE FUNCTION public.current_application_user_id() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('fixture.actor',true),'')::uuid $$;
+CREATE SCHEMA canonical;
+CREATE TABLE canonical.assets(id uuid PRIMARY KEY,organization_id uuid NOT NULL,asset_code text NOT NULL,UNIQUE(organization_id,asset_code));
+CREATE TABLE canonical.products(id uuid PRIMARY KEY,organization_id uuid NOT NULL,product_code text NOT NULL,name text NOT NULL,is_active boolean,UNIQUE(organization_id,product_code));
+CREATE TABLE public.equipment_technical_bom_lines(id uuid PRIMARY KEY,organization_id uuid NOT NULL,canonical_asset_id uuid NOT NULL,canonical_product_id uuid NOT NULL,status text NOT NULL);
+CREATE TABLE public.preventive_maintenance_schedules(id uuid PRIMARY KEY,organization_id uuid NOT NULL,canonical_asset_id uuid,asset_id uuid);
+CREATE TABLE public.maintenance_standard_job_plans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,plan_code text NOT NULL,canonical_asset_id uuid,status text NOT NULL,name text NOT NULL,work_type text NOT NULL,asset_type text,estimated_duration_hours numeric,labor_people_required integer,skill_requirement text,safety_controls text,required_document_reference text,reason text NOT NULL,evidence_reference text,proposed_by uuid,proposed_at timestamptz DEFAULT now(),approved_by uuid,approved_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),UNIQUE(organization_id,plan_code));
+CREATE TABLE public.maintenance_standard_job_plan_steps(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,plan_id uuid NOT NULL REFERENCES maintenance_standard_job_plans(id),sequence_no integer NOT NULL CHECK(sequence_no>0),title text NOT NULL,instructions text,control_requirement text,required_document_reference text,estimated_minutes numeric,created_at timestamptz DEFAULT now(),UNIQUE(plan_id,sequence_no));
+CREATE TABLE public.maintenance_standard_job_plan_applications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,plan_id uuid NOT NULL REFERENCES maintenance_standard_job_plans(id),work_order_id uuid REFERENCES maintenance_work_orders(id),preventive_schedule_id uuid REFERENCES preventive_maintenance_schedules(id),status text NOT NULL,applied_by uuid,applied_at timestamptz NOT NULL DEFAULT now(),CHECK((work_order_id IS NULL)<>(preventive_schedule_id IS NULL)));
+CREATE UNIQUE INDEX active_schedule ON public.maintenance_standard_job_plan_applications(preventive_schedule_id) WHERE preventive_schedule_id IS NOT NULL AND status='active';
+CREATE UNIQUE INDEX active_wo ON public.maintenance_standard_job_plan_applications(work_order_id) WHERE work_order_id IS NOT NULL AND status='active';
+CREATE TABLE public.maintenance_standard_job_plan_materials(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,plan_id uuid NOT NULL REFERENCES maintenance_standard_job_plans(id),canonical_product_id uuid NOT NULL,bom_line_id uuid REFERENCES equipment_technical_bom_lines(id),quantity_required numeric NOT NULL CHECK(quantity_required>0),notes text,UNIQUE(plan_id,canonical_product_id));
+CREATE TABLE public.canonical_inventory_current(id uuid PRIMARY KEY,organization_id uuid,quantity numeric,snapshot_date date,validation_status text);
+CREATE TABLE public.work_order_material_requirements(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,work_order_id uuid NOT NULL REFERENCES maintenance_work_orders(id),canonical_asset_id uuid,canonical_product_id uuid NOT NULL,quantity_required numeric NOT NULL,quantity_available numeric NOT NULL,quantity_shortage numeric,status text NOT NULL,notes text,created_by uuid,UNIQUE(work_order_id,canonical_product_id));
+CREATE TABLE public.work_order_standard_plan_step_executions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),organization_id uuid NOT NULL,work_order_id uuid NOT NULL REFERENCES maintenance_work_orders(id),plan_application_id uuid NOT NULL REFERENCES maintenance_standard_job_plan_applications(id),plan_step_id uuid NOT NULL REFERENCES maintenance_standard_job_plan_steps(id),status text DEFAULT 'completed');
+CREATE TABLE public.fixture_closure_receipts(work_order_id uuid PRIMARY KEY,payload jsonb);
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE ON SCHEMA canonical TO service_role;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA canonical TO service_role;
+

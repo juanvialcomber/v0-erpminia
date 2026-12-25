@@ -16,7 +16,11 @@ test('progressive standard plan API separates operations editing from managerial
 test('progressive plan never invents steps or materials', () => {
   assert.match(page,/Motil no propone pasos, controles ni repuestos por defecto/);
   assert.match(page,/Sólo agrega un repuesto cuando exista un producto canónico exacto/);
-  assert.match(api,/Producto canónico no encontrado/);
+  const helper=fs.readFileSync('lib/maintenance/standard-plan-authoring-preview.ts','utf8');
+  const sql=fs.readFileSync('docs/production/sql/maintenance-standard-plan-authoring-v1.review.sql','utf8');
+  assert.match(api,/motil_add_standard_plan_material_preview_v1/);
+  assert.match(helper,/Producto canónico no encontrado/);
+  assert.match(sql,/organization_id=p_org AND product_code=btrim\(p_product_code\) AND is_active=true FOR SHARE/);
 });
 
 test('progressive plan follows proposal steps materials approval sequence', () => {
@@ -34,3 +38,4 @@ test('hour schedule links directly to its progressive standard plan', () => {
   assert.match(preventive,/planes-estandar\/progresivo\?scheduleId=/);
   assert.match(preventive,/Definir plan/);
 });
+

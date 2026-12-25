@@ -362,6 +362,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       });
       if (result.error) {
         const messages: Record<string,string> = {
+          ASSIGNMENT_PREVIEW_UNAVAILABLE:'La asignación segura no está habilitada.',
+          ASSIGNMENT_ORDER_FROZEN:'La OT ya tiene ejecución o cierre y no admite reasignación.',
+          ASSIGNMENT_PERSON_INVALID:'El responsable no está disponible como persona operativa activa.',
+          ASSIGNMENT_SUPPORT_CONFLICT:'El responsable ya figura como apoyo o ese registro requiere revisión.',
+          ASSIGNMENT_RPC_REQUIRED:'Usa la asignación autorizada de la OT.',
+          ASSIGNMENT_PREIMAGE_CHANGED:'La asignación cambió. Actualiza antes de continuar.',
           LIFECYCLE_INPUT_INVALID:'Revisa los datos de la orden.',
           LIFECYCLE_ORDER_CHANGED:'La OT cambió. Vuelve a abrirla antes de guardar.',
           LIFECYCLE_STATUS_INVALID:'El estado de la OT no es válido.',
@@ -385,7 +391,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           START_SCHEDULE_REQUIRED:'Programa la ejecución antes de iniciar.',
         };
         const code=String(result.error.message||'');
-        if(Object.hasOwn(messages,code))return NextResponse.json({error:messages[code],code},{status:result.error.code==='42501'?403:result.error.code==='22023'?400:409});
+        if(Object.hasOwn(messages,code))return NextResponse.json({error:messages[code],code},{status:code==='ASSIGNMENT_PREVIEW_UNAVAILABLE'?503:result.error.code==='42501'?403:result.error.code==='22023'?400:409});
         return NextResponse.json({error:'No se pudo confirmar si la OT fue actualizada. Recarga antes de reintentar.'},{status:503});
       }
       const saved=result.data;
@@ -461,4 +467,5 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
 

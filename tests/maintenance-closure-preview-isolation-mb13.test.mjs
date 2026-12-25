@@ -45,3 +45,9 @@ test('proxy evaluates candidate gate before Supabase client or locale rewrite an
  assert.match(src,/qaPreviewConfiguration\(process\.env\)/);
  assert.match(src,/Cache-Control', 'no-store'/);
 });
+
+test('MB14 preview admits only reviewed preventive generation paths',()=>{
+ for(const [path,method] of [['/api/maintenance/preventive','GET'],['/api/maintenance/preventive','POST'],['/api/maintenance/preventive-hours','POST'],['/api/maintenance/preventive/'+order+'/generate','POST']])assert.equal(closurePreviewDecision(env,path,method).allowed,true,path);
+ for(const [path,method] of [['/api/maintenance/preventive/import','POST'],['/api/maintenance/preventive/'+order+'/generate','GET'],['/api/maintenance/preventive/not-an-id/generate','POST']])assert.equal(closurePreviewDecision(env,path,method).allowed,false,path);
+});
+

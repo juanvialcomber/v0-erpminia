@@ -524,6 +524,70 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'La revisión debe ser aceptada antes de crear la orden' }, { status: 409 });
       }
 
+      if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview') {
+        // The organization context enforces isolated preview credentials. Initial
+        // review creation and assignment share one SQL transaction, so a
+        // failed assignment never leaves a newly created unassigned OT.
+        const capability = await context.supabase.rpc('motil_assignment_preview_ready_v2');
+        if (capability.error || capability.data !== true) {
+          return NextResponse.json({ error: 'La asignación segura aún no está habilitada en este preview aislado.' }, { status: 503 });
+        }
+        const candidate = await context.supabase.rpc('motil_create_review_work_order_assigned_preview_v2', {
+          p_org: context.organizationId, p_review: reviewId, p_asset: canonicalAssetId,
+          p_person: assignedPerson.id, p_auth_creator: context.authUserId, p_title: body.title.trim(),
+          p_work_type: workType, p_priority: body.priority || 'critical',
+          p_scheduled: body.scheduledDate || body.scheduled_date || null,
+          p_description: body.description?.trim() || null,
+        });
+        if (candidate.error) {
+          const messages: Record<string,string> = {
+            ASSIGNMENT_PREVIEW_UNAVAILABLE:'La asignación segura no está habilitada en este entorno.',
+            ASSIGNMENT_REVIEW_CHANGED:'La revisión cambió. Actualiza antes de continuar.',
+            ASSIGNMENT_REVIEW_ALREADY_ASSIGNED:'La revisión ya tiene una OT con otro responsable. Abre esa OT para una reasignación explícita.',
+            ASSIGNMENT_REVIEW_INVALID:'No se pudo confirmar la revisión y el equipo de esta organización.',
+            ASSIGNMENT_PERSON_INVALID:'El responsable no está disponible como persona operativa activa.',
+            ASSIGNMENT_INPUT_INVALID:'Revisa los datos de creación y asignación.',
+            ASSIGNMENT_SUPPORT_CONFLICT:'El responsable está registrado como apoyo o el registro de apoyos requiere revisión.',
+            ASSIGNMENT_ORDER_FROZEN:'La OT ya tiene ejecución o cierre registrados y no admite una nueva asignación.',
+            CLOSE_ORDER_SCOPE_DENIED:'La OT no pertenece al registro operativo de esta organización.',
+            CLOSE_ACTOR_DENIED:'No tienes autorización para crear o asignar esta OT.',
+            CLOSE_IDENTITY_UNCONFIRMED:'Tu identidad operativa no está confirmada.',
+            CLOSE_WORKSHOP_DENIED:'La revisión, equipo o responsable está fuera de tu faena.',
+          };
+          const code=String(candidate.error.message||'');
+          if(Object.hasOwn(messages,code))return NextResponse.json({error:messages[code],code},{status:candidate.error.code==='42501'?403:candidate.error.code==='22023'?400:code==='ASSIGNMENT_PREVIEW_UNAVAILABLE'?503:409});
+          return NextResponse.json({error:'No se pudo confirmar la creación y asignación. Actualiza la revisión antes de reintentar.'},{status:503});
+        }
+        const receipt = candidate.data;
+        const assigned = receipt?.data as WorkOrderRow | undefined;
+        if (!assigned?.id || assigned.assigned_person_id!==assignedPerson.id || typeof receipt.idempotentReplay!=='boolean') {
+          return NextResponse.json({error:'No se pudo confirmar la creación y asignación. Actualiza la revisión antes de reintentar.'},{status:503});
+        }
+        const response = {
+          data: mapWorkOrder(assigned,asset),
+          review:{id:reviewId,status:receipt.reviewStatus,linkedWorkOrderId:assigned.id},
+          idempotentReplay:receipt.idempotentReplay,
+          assignmentConfirmed:true,
+        };
+        if(receipt.idempotentReplay) {
+          // No reassignment, material rewrite or emergency event on a replay,
+          // especially if the linked OT has already closed.
+          return NextResponse.json(response,{status:200});
+        }
+        try {
+          await recordRequestedMaterials(context,assigned,requestedMaterials);
+          await recordStructuredMaterials(context,assigned.id,materials);
+          if(isEmergencyWork) await recordEmergencyDetection(context,assigned,detectedAtIso);
+          await recordCreationScopeContext(context,request,assigned,generalWorkConfirmed);
+          await recordAdminInteractionTiming(context,request,assigned.id);
+        } catch {
+          // The canonical receipt proves creation+assignment committed. A later
+          // ancillary recording failure must not mislead the user into another OT.
+          return NextResponse.json({...response,supplementalPending:true,warning:'OT creada y asignada. Revisa en su ficha los materiales o registros complementarios pendientes.'},{status:202});
+        }
+        return NextResponse.json(response,{status:201});
+      }
+
       const { data: rpcData, error: rpcError } = await context.supabase.rpc('create_work_order_from_operational_review', {
         p_organization_id: context.organizationId,
         p_review_id: reviewId,

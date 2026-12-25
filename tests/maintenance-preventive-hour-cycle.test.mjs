@@ -4,6 +4,8 @@ import fs from 'node:fs';
 
 const migration = fs.readFileSync('supabase/migrations/20260827232000_preventive_hour_work_order_cycle_v1.sql', 'utf8');
 const api = fs.readFileSync('app/api/maintenance/preventive-hours/route.ts', 'utf8');
+const generator = fs.readFileSync('docs/production/sql/maintenance-preventive-generation-v1.review.sql','utf8');
+const transport = fs.readFileSync('lib/maintenance/generate-preventive-preview.ts','utf8');
 const page = fs.readFileSync('app/dashboard/mantenimiento/preventivo-horas/page.tsx', 'utf8');
 
 test('overdue hour schedule plans exactly one work order through tenant safe wrapper', () => {
@@ -36,7 +38,11 @@ test('close readiness requests meter evidence for hour scheduled OT', () => {
 test('preventive hours endpoint plans only within tenant and UI exposes generated OT', () => {
   assert.match(api, /requireModuleAccess\(request, MODULE_KEYS\.MANT_OPERACIONES, true\)/);
   assert.match(api, /eq\('organization_id', context\.organizationId\)/);
-  assert.match(api, /plan_due_hour_preventive_work_order_v1/);
+  assert.match(api,/generatePreventivePreview\(context,scheduleId,null,true\)/);
+  assert.match(transport,/p_org:context\.organizationId/);
+  assert.match(generator,/due_status IS DISTINCT FROM 'overdue'/);
+  assert.match(generator,/s\.generated_work_order_id IS DISTINCT FROM first_pointer/);
+  assert.match(generator,/PREVENTIVE_CYCLE_UNCHANGED/);
   assert.match(page, /Planificar intervención/);
   assert.match(page, /OT generada/);
   assert.match(page, /Crear la OT no mueve la pauta/);

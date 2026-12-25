@@ -1,9 +1,11 @@
 export const dynamic = 'force-dynamic';
 
+import { applyPreventivePlanPreview } from '@/lib/maintenance/generate-preventive-preview';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } from '@/lib/maintenance/atomic-close-api.mjs';
+import { standardPlanAuthoringRpc, standardPlanAuthoringError } from '@/lib/maintenance/standard-plan-authoring-preview';
 import { applyStandardJobPlanToWorkOrder } from '@/lib/maintenance/apply-standard-job-plan';
 
 const text = (value: unknown) => String(value ?? '').trim();
@@ -100,90 +102,33 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'apply_preventive') {
-      const planId = text(body?.planId);
-      const preventiveId = text(body?.preventiveId);
-      if (!planId || !preventiveId) return NextResponse.json({ error: 'Selecciona plan y preventivo.' }, { status: 400 });
-      const [{ data: plan }, { data: schedule }] = await Promise.all([
-        context.supabase.from('maintenance_standard_job_plans').select('id,status,canonical_asset_id').eq('organization_id', context.organizationId).eq('id', planId).maybeSingle(),
-        context.supabase.from('preventive_maintenance_schedules').select('id,canonical_asset_id').eq('organization_id', context.organizationId).eq('id', preventiveId).maybeSingle(),
-      ]);
-      if (!plan || plan.status !== 'approved') return NextResponse.json({ error: 'El plan estándar debe estar aprobado.' }, { status: 400 });
-      if (!schedule) return NextResponse.json({ error: 'Preventivo no encontrado.' }, { status: 404 });
-      if (plan.canonical_asset_id && plan.canonical_asset_id !== schedule.canonical_asset_id) return NextResponse.json({ error: 'El plan estándar está aprobado para otro equipo.' }, { status: 409 });
-      const { data: existing } = await context.supabase.from('maintenance_standard_job_plan_applications').select('id,plan_id').eq('organization_id', context.organizationId).eq('preventive_schedule_id', preventiveId).eq('status', 'active').maybeSingle();
-      if (existing && existing.plan_id !== planId) return NextResponse.json({ error: 'El preventivo ya tiene otro plan estándar activo.' }, { status: 409 });
-      if (!existing) {
-        const { error } = await context.supabase.from('maintenance_standard_job_plan_applications').insert({ organization_id: context.organizationId, plan_id: planId, preventive_schedule_id: preventiveId, status: 'active', applied_by: context.userId, applied_at: new Date().toISOString() });
-        if (error) throw error;
-      }
-      return NextResponse.json({ ok: true });
+      const planId=text(body?.planId),preventiveId=text(body?.preventiveId);
+      if(!planId||!preventiveId)return NextResponse.json({error:'Selecciona plan y preventivo.'},{status:400});
+      return applyPreventivePlanPreview(context,preventiveId,planId);
     }
 
     const planCode = text(body?.planCode);
     const name = text(body?.name);
     const workType = text(body?.workType);
-    const assetCode = text(body?.assetCode);
-    const assetType = text(body?.assetType) || null;
     const reason = text(body?.reason);
     const steps = Array.isArray(body?.steps) ? body.steps : [];
     const materials = Array.isArray(body?.materials) ? body.materials : [];
     if (!planCode || !name || !workType || !reason || steps.length === 0) return NextResponse.json({ error: 'Completa código, nombre, tipo de trabajo, fundamento y al menos un paso.' }, { status: 400 });
-
-    const canonical = context.supabase.schema('canonical');
-    let asset: any = null;
-    if (assetCode) {
-      const { data } = await canonical.from('assets').select('id,asset_code,name').eq('organization_id', context.organizationId).eq('asset_code', assetCode).maybeSingle();
-      if (!data) return NextResponse.json({ error: 'No existe un equipo canónico con ese código.' }, { status: 404 });
-      asset = data;
-    }
-
-    const materialRows: any[] = [];
-    for (const material of materials) {
-      const productCode = text(material?.productCode);
-      const quantityRequired = num(material?.quantityRequired);
-      if (!productCode || !Number.isFinite(quantityRequired) || quantityRequired <= 0) return NextResponse.json({ error: 'Cada material requiere código canónico y cantidad mayor a cero.' }, { status: 400 });
-      const { data: product } = await canonical.from('products').select('id,product_code').eq('organization_id', context.organizationId).eq('product_code', productCode).maybeSingle();
-      if (!product) return NextResponse.json({ error: `Producto canónico no encontrado: ${productCode}` }, { status: 404 });
-      let bomLineId: string | null = text(material?.bomLineId) || null;
-      if (bomLineId) {
-        const { data: bom } = await context.supabase.from('equipment_technical_bom_lines').select('id,canonical_asset_id,canonical_product_id,status').eq('organization_id', context.organizationId).eq('id', bomLineId).maybeSingle();
-        if (!bom || bom.status !== 'approved' || bom.canonical_product_id !== product.id || (asset && bom.canonical_asset_id !== asset.id)) return NextResponse.json({ error: `La línea BOM indicada para ${productCode} no está aprobada para este contexto.` }, { status: 409 });
-      }
-      materialRows.push({ canonical_product_id: product.id, bom_line_id: bomLineId, quantity_required: quantityRequired, notes: text(material?.notes) || null });
-    }
-
-    const { data: plan, error: planError } = await context.supabase.from('maintenance_standard_job_plans').insert({
-      organization_id: context.organizationId,
-      plan_code: planCode,
-      name,
-      work_type: workType,
-      canonical_asset_id: asset?.id || null,
-      asset_type: assetType,
-      status: 'proposed',
-      estimated_duration_hours: body?.estimatedDurationHours ? num(body.estimatedDurationHours) : null,
-      labor_people_required: body?.laborPeopleRequired ? Math.max(1, Math.trunc(num(body.laborPeopleRequired))) : null,
-      skill_requirement: text(body?.skillRequirement) || null,
-      safety_controls: text(body?.safetyControls) || null,
-      required_document_reference: text(body?.requiredDocumentReference) || null,
-      reason,
-      evidence_reference: text(body?.evidenceReference) || null,
-      proposed_by: context.userId,
-      proposed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }).select('id').single();
-    if (planError) throw planError;
-
-    const stepRows = steps.map((step: any, index: number) => ({ organization_id: context.organizationId, plan_id: plan.id, sequence_no: index + 1, title: text(step?.title), instructions: text(step?.instructions) || null, control_requirement: text(step?.controlRequirement) || null, required_document_reference: text(step?.requiredDocumentReference) || null, estimated_minutes: step?.estimatedMinutes ? num(step.estimatedMinutes) : null }));
-    if (stepRows.some((row: any) => !row.title)) return NextResponse.json({ error: 'Cada paso requiere un título.' }, { status: 400 });
-    const { error: stepsError } = await context.supabase.from('maintenance_standard_job_plan_steps').insert(stepRows);
-    if (stepsError) throw stepsError;
-    if (materialRows.length) {
-      const { error: materialsError } = await context.supabase.from('maintenance_standard_job_plan_materials').insert(materialRows.map((row) => ({ ...row, organization_id: context.organizationId, plan_id: plan.id })));
-      if (materialsError) throw materialsError;
-    }
-    return NextResponse.json({ ok: true, id: plan.id, status: 'proposed' }, { status: 201 });
+    if(steps.some((step:any)=>!text(step?.title)))return NextResponse.json({error:'Cada paso requiere un título.'},{status:400});
+    if(materials.some((m:any)=>!text(m?.productCode)||!Number.isFinite(num(m?.quantityRequired))||num(m?.quantityRequired)<=0))return NextResponse.json({error:'Cada material requiere código canónico y cantidad mayor a cero.'},{status:400});
+    const payload={
+      planCode,name,workType,reason,assetCode:text(body?.assetCode)||null,assetType:text(body?.assetType)||null,
+      estimatedDurationHours:text(body?.estimatedDurationHours)||null,laborPeopleRequired:text(body?.laborPeopleRequired)||null,
+      skillRequirement:text(body?.skillRequirement)||null,safetyControls:text(body?.safetyControls)||null,
+      requiredDocumentReference:text(body?.requiredDocumentReference)||null,evidenceReference:text(body?.evidenceReference)||null,
+      steps:steps.map((step:any)=>({title:text(step?.title),instructions:text(step?.instructions)||null,controlRequirement:text(step?.controlRequirement)||null,
+        requiredDocumentReference:text(step?.requiredDocumentReference)||null,estimatedMinutes:text(step?.estimatedMinutes)||null})),
+      materials:materials.map((m:any)=>({productCode:text(m?.productCode),quantityRequired:text(m?.quantityRequired),bomLineId:text(m?.bomLineId)||null,notes:text(m?.notes)||null})),
+    };
+    const id=await standardPlanAuthoringRpc(context.supabase,'motil_create_standard_plan_preview_v1',{p_org:context.organizationId,p_actor:context.userId,p_payload:payload});
+    return NextResponse.json({ok:true,id,status:'proposed'},{status:201});
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo guardar el plan estándar.' }, { status: 500 });
+    const result=standardPlanAuthoringError(error);return NextResponse.json(result.body,{status:result.status});
   }
 }
 
@@ -196,20 +141,13 @@ export async function PATCH(request: NextRequest) {
   const id = text(body?.id);
   const status = text(body?.status);
   if (!id || !['approved','rejected','inactive'].includes(status)) return NextResponse.json({ error: 'Cambio de estado inválido.' }, { status: 400 });
-  const { data: plan } = await context.supabase.from('maintenance_standard_job_plans').select('id,status,proposed_by').eq('organization_id', context.organizationId).eq('id', id).maybeSingle();
-  if (!plan) return NextResponse.json({ error: 'Plan estándar no encontrado.' }, { status: 404 });
-  if (status === 'approved') {
-    const { count: stepCount, error: stepCountError } = await context.supabase
-      .from('maintenance_standard_job_plan_steps')
-      .select('id', { count: 'exact', head: true })
-      .eq('organization_id', context.organizationId)
-      .eq('plan_id', id);
-    if (stepCountError) return NextResponse.json({ error: 'No se pudo verificar la completitud del plan.' }, { status: 500 });
-    if (!stepCount) return NextResponse.json({ error: 'El plan aún no tiene pasos validados. Ariel debe completar el procedimiento antes de aprobar.' }, { status: 409 });
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if(!uuid.test(id))return NextResponse.json({error:'Plan inválido.'},{status:400});
+  try {
+    await standardPlanAuthoringRpc(context.supabase,'motil_change_standard_plan_status_preview_v1',{p_org:context.organizationId,p_actor:context.userId,p_plan:id,p_status:status,p_module:'mant_operaciones'});
+    return NextResponse.json({ok:true,status});
+  } catch(error) {
+    const result=standardPlanAuthoringError(error);return NextResponse.json(result.body,{status:result.status});
   }
-  const approved = status === 'approved';
-  const { error } = await context.supabase.from('maintenance_standard_job_plans').update({ status, approved_by: approved ? context.userId : null, approved_at: approved ? new Date().toISOString() : null, updated_at: new Date().toISOString() }).eq('organization_id', context.organizationId).eq('id', id);
-  if (error) return NextResponse.json({ error: 'No se pudo actualizar el plan estándar.' }, { status: 500 });
-  return NextResponse.json({ ok: true, status });
 }
 

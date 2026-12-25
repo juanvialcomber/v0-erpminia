@@ -55,3 +55,10 @@ node --test scripts/test-maintenance-lifecycle-writers.mjs
 node --test scripts/test-maintenance-standard-plan-apply.mjs
 node --test scripts/test-maintenance-planning-preview.mjs
 MOTIL_MB13_TEST_CONCURRENCY=1 node --test scripts/test-maintenance-offline-note-preview.mjs
+
+
+# MB-14: isolated assignment, identity, preventive and plan lifecycle receipts.
+node --test scripts/test-maintenance-assignment-writers.mjs
+node --test scripts/test-maintenance-asset-identity-preview.mjs
+node --test scripts/test-maintenance-preventive-generation-mb14.mjs
+node --test scripts/test-maintenance-standard-plan-authoring.mjs

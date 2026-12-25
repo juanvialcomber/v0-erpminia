@@ -7,28 +7,33 @@ const planApi = fs.readFileSync('app/api/maintenance/work-orders/[id]/standard-p
 const panel = fs.readFileSync('components/maintenance/work-order-standard-plan-panel.tsx', 'utf8');
 const detail = fs.readFileSync('components/maintenance/work-order-detail.tsx', 'utf8');
 const apply = fs.readFileSync('lib/maintenance/apply-standard-job-plan.ts', 'utf8');
+const generator=fs.readFileSync('docs/production/sql/maintenance-preventive-generation-v1.review.sql','utf8');
+const transport=fs.readFileSync('lib/maintenance/generate-preventive-preview.ts','utf8');
 const applySql=fs.readFileSync('docs/production/sql/maintenance-standard-plan-apply-v1.review.sql','utf8');
 
 test('preventive planning applies only an active approved standard plan for the same schedule', () => {
-  assert.match(preventiveApi, /maintenance_standard_job_plan_applications/);
-  assert.match(preventiveApi, /preventive_schedule_id/);
-  assert.match(preventiveApi, /eq\('status', 'active'\)/);
-  assert.match(preventiveApi, /eq\('status', 'approved'\)/);
-  assert.match(preventiveApi, /applyStandardJobPlanToWorkOrder/);
+  assert.match(preventiveApi,/generatePreventivePreview\(context,scheduleId,null,true\)/);
+  assert.match(generator,/preventive_schedule_id=p_schedule AND status='active' FOR UPDATE/);
+  assert.match(generator,/plan\.status IS DISTINCT FROM 'approved'/);
+  assert.match(generator,/plan\.canonical_asset_id<>v_asset_id/);
+  assert.match(generator,/motil_apply_standard_plan_preview_v1\(p_org,outid,plan\.id,p_actor\)/);
 });
-
-test('existing generated preventive OT can receive a newly approved plan idempotently', () => {
-  assert.match(preventiveApi, /schedule\.generated_work_order_id/);
-  assert.match(preventiveApi, /applyApprovedPlanIfAvailable\(context, scheduleId, schedule\.generated_work_order_id\)/);
-  assert.match(preventiveApi, /existing: true/);
+test('existing generated preventive OT receives a new approved plan only under parent lock', () => {
+  const ot=generator.indexOf('WHERE id=first_pointer AND organization_id=p_org FOR UPDATE');
+  const schedule=generator.indexOf('WHERE id=p_schedule AND organization_id=p_org FOR UPDATE',ot);
+  assert.ok(ot>=0&&schedule>ot);
+  assert.match(generator,/s\.generated_work_order_id IS DISTINCT FROM first_pointer/);
+  assert.match(generator,/existing:=true;outid:=w\.id/);
+  assert.match(generator,/PREVENTIVE_CYCLE_UNCHANGED/);
 });
-
-test('new preventive OT is created first and then enriched with the approved plan', () => {
-  assert.match(preventiveApi, /plan_due_hour_preventive_work_order_v1/);
-  assert.match(preventiveApi, /applyApprovedPlanIfAvailable\(context, scheduleId, workOrderId\)/);
-  assert.match(preventiveApi, /standardPlanApplied/);
+test('new preventive OT and approved plan requirements are created in one RPC without fallback', () => {
+  assert.match(transport,/motil_generate_preventive_preview_v1/);
+  assert.match(transport,/motil_preventive_generation_preview_ready_v1/);
+  assert.match(generator,/INSERT INTO public\.maintenance_work_orders/);
+  assert.match(generator,/motil_apply_standard_plan_preview_v1/);
+  assert.match(generator,/standardPlanApplied/);
+  assert.doesNotMatch(preventiveApi,/applyApprovedPlanIfAvailable|plan_due_hour_preventive_work_order_v1/);
 });
-
 test('standard plan application preserves existing material requirements', () => {
   assert.match(apply,/motil_standard_plan_apply_preview_ready_v1/);
   assert.match(apply,/motil_apply_standard_plan_preview_v1/);

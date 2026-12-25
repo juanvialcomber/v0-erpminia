@@ -1,8 +1,11 @@
 export const dynamic = 'force-dynamic';
 
+import { proposePreventivePlanPreview } from '@/lib/maintenance/generate-preventive-preview';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+
+import { standardPlanAuthoringRpc, standardPlanAuthoringError } from '@/lib/maintenance/standard-plan-authoring-preview';
 
 const text = (value: unknown) => String(value ?? '').trim();
 const num = (value: unknown) => Number(value ?? 0);
@@ -68,58 +71,40 @@ export async function POST(request: NextRequest) {
 
   try {
     if (action === 'propose') {
-      const scheduleId = text(body?.scheduleId);
-      const { data, error } = await context.supabase.rpc('propose_standard_job_plan_from_schedule_v1', { p_schedule_id: scheduleId });
-      if (error) throw error;
-      return NextResponse.json({ ok: true, planId: data });
+      const scheduleId=text(body?.scheduleId);
+      if(!scheduleId)return NextResponse.json({error:'Falta scheduleId.'},{status:400});
+      return proposePreventivePlanPreview(context,scheduleId);
     }
 
     const planId = text(body?.planId);
-    if (!planId) return NextResponse.json({ error: 'Falta planId.' }, { status: 400 });
-    const { data: plan } = await context.supabase.from('maintenance_standard_job_plans').select('id,status').eq('organization_id', context.organizationId).eq('id', planId).maybeSingle();
-    if (!plan) return NextResponse.json({ error: 'Plan estándar no encontrado.' }, { status: 404 });
-
+    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuid.test(planId)) return NextResponse.json({error:'Falta planId válido.'},{status:400});
+    const actor={p_org:context.organizationId,p_actor:context.userId,p_plan:planId};
     if (action === 'add_step') {
       const title = text(body?.title);
       if (!title) return NextResponse.json({ error: 'El paso requiere título.' }, { status: 400 });
-      const { data, error } = await context.supabase.rpc('add_standard_job_plan_step_v1', {
-        p_plan_id: planId,
-        p_title: title,
-        p_instructions: text(body?.instructions) || null,
-        p_control_requirement: text(body?.controlRequirement) || null,
-        p_estimated_minutes: body?.estimatedMinutes ? num(body.estimatedMinutes) : null,
+      if(body?.estimatedMinutes!=null&&text(body.estimatedMinutes)!==''&&(!Number.isFinite(num(body.estimatedMinutes))||num(body.estimatedMinutes)<0))return NextResponse.json({error:'Tiempo estimado inválido.'},{status:400});
+      const stepId=await standardPlanAuthoringRpc(context.supabase,'motil_add_standard_plan_step_preview_v1',{
+        ...actor,p_title:title,p_instructions:text(body?.instructions)||null,p_control_requirement:text(body?.controlRequirement)||null,
+        p_required_document_reference:null,p_estimated_minutes:body?.estimatedMinutes?num(body.estimatedMinutes):null,
       });
-      if (error) throw error;
-      return NextResponse.json({ ok: true, stepId: data });
+      return NextResponse.json({ok:true,stepId});
     }
-
     if (action === 'add_material') {
-      if (plan.status !== 'proposed') return NextResponse.json({ error: 'Sólo se editan planes propuestos.' }, { status: 409 });
-      const productCode = text(body?.productCode);
-      const quantity = num(body?.quantityRequired);
-      if (!productCode || !Number.isFinite(quantity) || quantity <= 0) return NextResponse.json({ error: 'Indica producto canónico y cantidad válida.' }, { status: 400 });
-      const canonical = context.supabase.schema('canonical');
-      const { data: product } = await canonical.from('products').select('id,product_code,name').eq('organization_id', context.organizationId).eq('product_code', productCode).maybeSingle();
-      if (!product) return NextResponse.json({ error: `Producto canónico no encontrado: ${productCode}` }, { status: 404 });
-      const { error } = await context.supabase.from('maintenance_standard_job_plan_materials').insert({
-        organization_id: context.organizationId,
-        plan_id: planId,
-        canonical_product_id: product.id,
-        quantity_required: quantity,
-        notes: text(body?.notes) || null,
+      const productCode=text(body?.productCode),quantity=num(body?.quantityRequired);
+      if(!productCode||!Number.isFinite(quantity)||quantity<=0)return NextResponse.json({error:'Indica producto canónico y cantidad válida.'},{status:400});
+      const product=await standardPlanAuthoringRpc(context.supabase,'motil_add_standard_plan_material_preview_v1',{
+        ...actor,p_product_code:productCode,p_quantity:quantity,p_notes:text(body?.notes)||null,p_bom:null,
       });
-      if (error) throw error;
-      return NextResponse.json({ ok: true, product });
+      return NextResponse.json({ok:true,product});
     }
-
     if (action === 'approve') {
-      const { data, error } = await context.supabase.rpc('approve_standard_job_plan_v1', { p_plan_id: planId });
-      if (error) throw error;
-      return NextResponse.json({ ok: true, planId: data });
+      const id=await standardPlanAuthoringRpc(context.supabase,'motil_change_standard_plan_status_preview_v1',{...actor,p_status:'approved',p_module:'mant_gerencial'});
+      return NextResponse.json({ok:true,planId:id});
     }
-
     return NextResponse.json({ error: 'Acción inválida.' }, { status: 400 });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo actualizar el plan estándar.' }, { status: 500 });
+    const result=standardPlanAuthoringError(error);return NextResponse.json(result.body,{status:result.status});
   }
 }
+
