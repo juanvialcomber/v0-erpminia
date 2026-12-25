@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const workflow = read('../.github/workflows/motil-nightly-quality.yml');
@@ -90,7 +90,6 @@ test('receipt refuses absent or malformed run identity', () => {
   assert.throws(() => createReport(env({ GITHUB_REPOSITORY: 'other/repo' })), /invalid GitHub run identity/);
 });
 
-import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
