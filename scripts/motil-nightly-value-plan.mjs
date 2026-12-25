@@ -15,7 +15,7 @@ function chile(value){
   return {date:p.year+'-'+p.month+'-'+p.day,minute:Number(p.hour)*60+Number(p.minute)};
 }
 export function validateManifest(m){
-  if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
+  if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||m.maxBlocksPerNight!==3||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
   const ids=new Set(),priorities=new Set();
   for(const t of m.tasks){
     if(!ID.test(t.id)||ids.has(t.id)||!Number.isSafeInteger(t.priority)||t.priority<=0||priorities.has(t.priority)||
@@ -46,27 +46,42 @@ export async function chooseValue({manifest,report,run,now,read}){
   if(!Array.isArray(open)||open.length>=100)return no('open_pr_inventory_incomplete');
   const blocking=open.filter(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main'));
   if(blocking.length)return no('review_pending');
-  const histories=new Map();
+  const retired=new Set();
+  const known=new Set(tasks.map(t=>t.id));
   for(const task of tasks){
-    const branch=branchFor(task.id), history=await read.history(branch);
+    const history=await read.history(branchFor(task.id));
     if(!Array.isArray(history)||history.length>=100)return no('history_incomplete');
-    // Any prior PR retires this deterministic task, including a rejected/closed attempt.
     if(history.some(p=>!Number.isFinite(Date.parse(p.created_at))))return no('history_incomplete');
     if(history.some(p=>chile(p.created_at).date===chile(now).date))return no('already_proposed_tonight');
-    histories.set(task.id,history);
+    if(history.length)retired.add(task.id);
+    // Additional blocks are reserved in the same draft PR before their commits.
+    for(const pr of history){
+      for(const marker of String(pr.body??'').matchAll(/^MOTIL_VALUE_TASK=([a-z0-9-]+)$/gm)){
+        if(!known.has(marker[1]))return no('history_unknown_task');
+        retired.add(marker[1]);
+      }
+    }
   }
+  const planned=[],paths=new Set();
   for(const task of tasks){
-    const branch=branchFor(task.id);
-    if(histories.get(task.id).length)continue;
-    if(await read.branch(branch))return no('orphan_branch');
-    // Recheck mutable gates immediately before emitting a plan. Consumer repeats them before writing.
+    if(retired.has(task.id))continue;
+    if(await read.branch(branchFor(task.id)))return no('orphan_branch');
+    if(task.paths.some(p=>paths.has(p)))continue;
+    planned.push(task);
+    for(const p of task.paths)paths.add(p);
+    if(planned.length===manifest.maxBlocksPerNight)break;
+  }
+  if(planned.length){
+    const branch=branchFor(planned[0].id);
     if(await read.main()!==run.sha)return no('main_changed');
     const latest=await read.open();
     if(!Array.isArray(latest)||latest.length>=100||latest.some(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main')))return no('review_pending');
-    const finalHistory=await read.history(branch);
-    if(!Array.isArray(finalHistory)||finalHistory.length)return no('history_changed');
-    if(await read.branch(branch))return no('orphan_branch');
-    return {status:'candidate',branch,task,night:chile(now).date};
+    for(const task of planned){
+      const finalHistory=await read.history(branchFor(task.id));
+      if(!Array.isArray(finalHistory)||finalHistory.length)return no('history_changed');
+      if(await read.branch(branchFor(task.id)))return no('orphan_branch');
+    }
+    return {status:'candidate',branch,tasks:planned,night:chile(now).date,maxBlocks:manifest.maxBlocksPerNight};
   }
   return no('backlog_exhausted');
 }
@@ -98,5 +113,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   writeFileSync(env.PLAN_PATH,JSON.stringify(plan,null,2)+'\n');
   // Safe explicit marker for consumers without archive access; no secrets or data records.
   console.log('MOTIL_VALUE_PLAN '+JSON.stringify(plan));
-  appendFileSync(env.GITHUB_STEP_SUMMARY,'\n## Próxima funcionalidad MOTIL\n\n'+(result.status==='candidate'?result.task.area+' · '+result.task.id:'Sin propuesta: '+result.reason)+'\n');
+  appendFileSync(env.GITHUB_STEP_SUMMARY,'\n## Próxima funcionalidad MOTIL\n\n'+(result.status==='candidate'?result.tasks.map(t=>t.area+' · '+t.id).join(' / '):'Sin propuesta: '+result.reason)+'\n');
 }

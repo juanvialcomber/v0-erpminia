@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "project": "motil",
   "repository": "juanvialcomber/v0-erpminia",
-  "policy": "owner-reviewed manifest; one draft PR; only frontend read-only functionality; no paid inference; no production mutations; no auto merge",
+  "policy": "owner-reviewed manifest; one nightly draft PR, at most three sequential hourly blocks, exact CI gate per block; no paid inference/production mutations/auto merge",
   "protectedDraft": {
     "number": 311,
     "head": "9b2a09b85f94aa10a6a1dce119ef8885729ab073"
@@ -44,5 +44,6 @@
         "Prueba de filtros combinados, casos con varias señales, falta de dato y resultado vacío; CI y preview si disponible."
       ]
     }
-  ]
+  ],
+  "maxBlocksPerNight": 3
 }
