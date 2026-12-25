@@ -6,6 +6,7 @@ import {WarehouseAccessBoundary} from '@/components/bodega/warehouse-workspace';
 import {StatePanel} from '@/components/ui/state-panel';
 import type {LocationRow,WarehouseRegistryRow,NegativeEvidenceRow} from '@/lib/bodega/location-evidence.mjs';
 
+import type {StockOpeningEvidence} from '@/lib/bodega/stock-opening-evidence.mjs';
 import type {WarehouseMovement,CountEvidence} from '@/lib/bodega/warehouse-kardex.mjs';
 
 type Authority={authority_state:string;latest_laudus_stock_date:string|null;latest_laudus_stock_sync:string|null};
@@ -25,9 +26,27 @@ async function fetcher(url:string) {
 export default function WarehouseLocationsPage(){
  return <WarehouseAccessBoundary><main className="max-w-6xl space-y-5 pb-8">
   <header className="space-y-1"><Link href="/dashboard/bodega/conciliar" className="text-sm text-primary underline">Volver a conciliar diferencias</Link><h1 className="text-2xl font-semibold">Bodegas y saldos por ubicación</h1><p className="text-sm text-muted-foreground">Central (002) es una bodega, no el total de Laudus. Los negativos son evidencia de una diferencia: quedan bloqueados como referencia de disponibilidad y no se corrigen automáticamente.</p></header>
+  <StockOpeningReview/>
   <WarehouseExceptions/>
   <LocationWorklist/>
  </main></WarehouseAccessBoundary>;
+}
+
+function StockOpeningReview(){
+ const {data,error,isLoading}=useSWR<StockOpeningEvidence>('/api/bodega/location-evidence?mode=opening',fetcher,{revalidateOnFocus:false,shouldRetryOnError:false});
+ if(error)return <StatePanel tone="error" title="Apertura MOTIL no verificada" description="No se muestran ceros cuando falla una lectura."/>;
+ if(isLoading||!data)return <StatePanel tone="loading" title="Verificando registros de apertura MOTIL"/>;
+ const indicators=[['Registros de stock',data.total],['Sin bodega asignada',data.withoutWarehouse],['Sin ubicación física (bin)',data.withoutBin],['Sin fecha de conteo',data.withoutCountDate]] as const;
+ return <section className="space-y-3 rounded-lg border bg-card p-4">
+  <h2 className="text-lg font-semibold">Apertura de inventario MOTIL</h2>
+  <p className="text-sm text-muted-foreground">Estos son registros del inventario interno, no unidades contadas ni saldos de Laudus. Una ficha sin bodega no se puede atribuir a Central (002) automáticamente.</p>
+  <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{indicators.map(([name,amount])=><div key={name} className="rounded border p-3"><p className="text-xs text-muted-foreground">{name}</p><p className="text-xl font-semibold tabular-nums">{fmt(amount)}</p></div>)}</div>
+  <div className="rounded-md border p-3 space-y-2"><p className="font-medium">Registros sin bodega: {fmt(data.unassignedZero)} con saldo cero · {fmt(data.unassignedPositive)} con saldo positivo</p>
+    <p className="text-xs text-muted-foreground">El saldo cero registrado no certifica que físicamente no haya existencias. Un saldo positivo sin bodega requiere ubicación y conteo antes de considerarlo disponibilidad operativa.</p>
+    {data.positiveRows.map(r=><div key={r.id} className="flex flex-wrap justify-between gap-1 border-t pt-2 text-sm"><span>{r.sku||'Sin código'} · {r.name||'Sin descripción'}</span><span className="font-medium">{fmt(r.quantity)} · ubicación pendiente</span></div>)}
+    {data.positiveRowsTruncated?<p className="text-xs text-muted-foreground">Primeros {fmt(data.positiveRows.length)} de {fmt(data.unassignedPositive)} registros positivos sin bodega.</p>:null}
+  </div>
+ </section>;
 }
 
 function WarehouseExceptions(){
