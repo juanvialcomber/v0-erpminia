@@ -35,7 +35,7 @@ test('accelerated end-to-end selection: first block creates one draft, second an
   assert.equal(chooseHourlyBlock(closed).reason,'slot_used');
   assert.equal(chooseHourlyBlock({...closed,now:new Date('2026-12-26T05:15:00Z')}).reason,'baseline_or_receipt_invalid');
 });
-test('local time keeps same night into 01:00 and refuses daytime or 02:00',()=>{
+test('local time keeps the same night through the last authorized block',()=>{
   assert.equal(chileSlot(initial.now).slot,night+'-23');
   assert.equal(chileSlot(continued.now).slot,night+'-00');
   assert.equal(chileSlot(new Date('2026-12-26T04:15:00Z')).slot,night+'-01');
@@ -68,3 +68,20 @@ test('a closed PR from this night and an orphan branch cannot be replaced',()=>{
   assert.equal(chooseHourlyBlock({...initial,branches:{...blankBranches,[tasks[0].id]:true}}).reason,'orphan_branch');
 });
 
+
+test('each scheduled block is exactly :15 to :15 with no overlap or early start',()=>{
+ for(const [time,expected] of [['02:14:59',null],['02:15:00','23'],['03:14:59','23'],['03:15:00','00'],['04:14:59','00'],['04:15:00','01'],['05:14:59','01'],['05:15:00',null]]){
+  const slot=chileSlot(new Date('2026-12-26T'+time+'Z'));
+  assert.equal(slot?.slot??null,expected===null?null:night+'-'+expected);
+ }
+ assert.equal(chileSlot(new Date('invalid')),null);
+ assert.equal(chileSlot(new Date('2027-07-02T03:14:59Z')),null);
+ assert.equal(chileSlot(new Date('2027-07-02T03:15:00Z')).slot,'2027-07-01-23');
+ assert.equal(chileSlot(new Date('2027-07-02T06:14:59Z')).slot,'2027-07-01-01');
+ assert.equal(chileSlot(new Date('2027-07-02T06:15:00Z')),null);
+});
+test('the 14 minutes before the next cut cannot reserve the following task',()=>{
+ assert.equal(chooseHourlyBlock({...continued,now:new Date('2026-12-26T03:14:59Z')}).reason,'slot_used');
+ assert.equal(chooseHourlyBlock({...initial,now:new Date('2026-12-26T02:14:59Z')}).reason,'baseline_or_receipt_invalid');
+ assert.equal(chooseHourlyBlock({...initial,now:new Date('2026-12-26T05:14:59Z')}).slot,night+'-01');
+});

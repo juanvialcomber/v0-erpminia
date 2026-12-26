@@ -6,14 +6,18 @@ const marker=(body,key)=>String(body??'').split(/\r?\n/).filter(line=>line.start
 const stop=reason=>({status:'no_action',reason});
 
 export function chileSlot(now){
-  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(now).map(p=>[p.type,p.value]));
-  const hour=Number(parts.hour);
-  if(![23,0,1].includes(hour))return null;
+  if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return null;
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(p=>[p.type,p.value]));
+  const hour=Number(parts.hour), minute=Number(parts.minute), wall=hour*60+minute;
+  // The schedule starts at :15, not at the top of the civil hour.
+  if(wall>=135&&wall<1395)return null;
+  const slotHour=(hour+(minute<15?23:0))%24;
+  if(![23,0,1].includes(slotHour))return null;
   let night=parts.year+'-'+parts.month+'-'+parts.day;
-  if(hour<2){
+  if(hour<3){
     const d=new Date(night+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);night=d.toISOString().slice(0,10);
   }
-  return {night,slot:night+'-'+parts.hour};
+  return {night,slot:night+'-'+String(slotHour).padStart(2,'0')};
 }
 
 // Inputs are independently verified REST metadata and exact local manifest bytes.
