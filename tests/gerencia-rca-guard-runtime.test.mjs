@@ -22,13 +22,13 @@ function fixture(level, role='viewer'){
   });
   const sb={from(table) {
     const scopes=[];
-    let mode='select';let payload=null;
+    let mode='select';
     const q={
       select(fields){calls.push(['select',fields]);return q},order(){return q},ilike(){return q},
       eq(key,value){scopes.push([key,value]);calls.push(['eq',key,value]);return q},
       insert(row){calls.push(['insert',row]);return Promise.resolve({data:null,error:null})},
       upsert(rows,options){calls.push(['upsert',rows,options]);return Promise.resolve({error:null})},
-      update(row){mode='update';payload=row;calls.push(['update',row]);return q},
+      update(row){mode='update';calls.push(['update',row]);return q},
       maybeSingle(){assert.equal(mode,'update');assert.ok(scopes.some(([k,v])=>k==='organization_id'&&v==='qa-org'));return Promise.resolve({error:null,data:scopes.some(([k,v])=>k==='id'&&v==='own-id')?{id:'own-id'}:null})},
       then(resolve){assert.ok(scopes.some(([k,v])=>k==='organization_id'&&v==='qa-org'));return Promise.resolve({data:[{componente:'Agua',cumple:true,etapa:'Operación'}],error:null}).then(resolve)},
     };
