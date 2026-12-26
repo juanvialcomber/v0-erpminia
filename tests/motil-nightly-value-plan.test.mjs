@@ -7,7 +7,7 @@ import {chooseValue,greenNight,validateManifest} from '../scripts/motil-nightly-
 const manifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
 const sha='a'.repeat(40);
 const now=new Date('2026-12-26T02:04:00Z'); // 23:04 Chile
-const run={sha,id:'123',attempt:1,event:'schedule'};
+const run={sha,id:'123',attempt:1,event:'schedule',createdAt:'2026-12-26T00:17:00Z'};
 const report=createReport({GITHUB_REPOSITORY:manifest.repository,GITHUB_SHA:sha,GITHUB_RUN_ID:run.id,GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'schedule',...Object.fromEntries(CHECKS.map(([,k])=>[k,'success']))},new Date('2026-12-26T01:30:00Z'));
 const protectedPR={number:311,draft:true,base:{ref:'main'},head:{sha:manifest.protectedDraft.head}};
 const reader=overrides=>({main:async()=>sha,open:async()=>[protectedPR],history:async()=>[],branch:async()=>false,...overrides});
@@ -25,10 +25,11 @@ test('never dispatches on manually triggered, retried, incomplete, failed or mis
 });
 test('Chile midnight and daylight saving cutoff are handled by the local timezone',()=>{
   assert.equal(greenNight(report,run,now),true);
-  assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:00Z')),false);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:00Z')),true);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:01Z')),false);
   const winter={...report,generatedAt:'2026-07-26T02:30:00Z'};
-  assert.equal(greenNight(winter,run,new Date('2026-07-26T03:00:00Z')),true);
-  assert.equal(greenNight({...report,generatedAt:'2026-12-26T01:00:00Z'},run,now),false);
+  assert.equal(greenNight(winter,{...run,createdAt:'2026-07-26T00:17:00Z'},new Date('2026-07-26T03:00:00Z')),true);
+  assert.equal(greenNight({...report,generatedAt:'2026-12-26T00:16:59Z'},run,now),false);
 });
 test('blocks stale base, any additional open PR, changed or ready #311 and truncated inventory',async()=>{
   for(const read of [
@@ -85,8 +86,24 @@ test('keeps a single existing job/build and read-only planning; only on successf
   assert.equal((w.match(/runs-on:/g)||[]).length,1);
   assert.equal((w.match(/run: pnpm build\b/g)||[]).length,1);
   assert.match(w,/pull-requests: read/);
+  assert.match(w,/cron: '17 0 \* \* \*'/);assert.doesNotMatch(w,/^\s+timezone:/m);
   assert.match(w,/id: value_plan\s+if: \$\{\{ success\(\) && github\.event_name == 'schedule' && github\.run_attempt == 1 \}\}/);
   assert.match(w,/motil-nightly-value-plan-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
   assert.doesNotMatch(w,/contents: write|pull-requests: write|issues: write|MOONSHOT|OPENROUTER|OPENAI_API_KEY/);
 });
 
+
+test('late audit creates a plan for the prior evening only within the active MOTIL hours',async()=>{
+ const late={...report,generatedAt:'2026-12-26T04:00:00Z'};
+ const p=await choose({report:late,now:new Date('2026-12-26T04:10:00Z')});
+ assert.equal(p.status,'candidate');assert.equal(p.night,'2026-12-25');
+ assert.equal((await choose({report:late,now:new Date('2026-12-26T05:00:00Z')})).reason,'invalid_or_incomplete_night');
+ const old={...late,generatedAt:'2026-12-25T04:00:00Z'};
+ assert.equal((await choose({report:old,now:new Date('2026-12-26T04:10:00Z')})).reason,'invalid_or_incomplete_night');
+});
+
+test('report cannot adopt a different UTC occurrence or be generated before the real run',()=>{
+ assert.equal(greenNight(report,{...run,createdAt:'2026-12-25T00:17:00Z'},now),false);
+ assert.equal(greenNight(report,{...run,createdAt:'2026-12-26T02:00:00Z'},now),false);
+ assert.equal(greenNight(report,{...run,createdAt:null},now),false);
+});

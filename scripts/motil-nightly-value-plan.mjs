@@ -14,6 +14,17 @@ function chile(value){
   const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
   return {date:p.year+'-'+p.month+'-'+p.day,minute:Number(p.hour)*60+Number(p.minute)};
 }
+// Relate the scheduled audit to the prior Chile evening, even after midnight.
+// The producer and the hourly consumer still require the same exact SHA/run.
+export function auditNight(value){
+  const d=new Date(value);
+  if(!Number.isFinite(d.getTime()))return null;
+  const day=d.toISOString().slice(0,10);
+  if(d.getTime()<Date.parse(day+'T00:17:00Z'))return null;
+  const previous=new Date(day+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-1);
+  const night=previous.toISOString().slice(0,10), l=chile(d);
+  return l.date===night || (l.date===day && l.minute<120) ? night : null;
+}
 export function validateManifest(m){
   if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||m.maxBlocksPerNight!==3||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
   const ids=new Set(),priorities=new Set();
@@ -35,8 +46,8 @@ export function greenNight(report,run,now){
     CHECKS.some(([id])=>report.steps.filter(s=>s.id===id&&s.outcome==='success').length!==1))return false;
   const time=Date.parse(report.generatedAt);
   if(!Number.isFinite(time)||time>now.getTime()||now.getTime()-time>90*60000)return false;
-  const night=chile(time), current=chile(now);
-  return night.date===current.date&&night.minute>=22*60+17&&current.minute<24*60;
+  const created=Date.parse(run.createdAt), night=auditNight(created);
+  return Number.isFinite(created)&&created<=time&&!!night&&night===auditNight(time)&&night===auditNight(now);
 }
 export async function chooseValue({manifest,report,run,now,read}){
   const tasks=validateManifest(manifest);
@@ -52,7 +63,7 @@ export async function chooseValue({manifest,report,run,now,read}){
     const history=await read.history(branchFor(task.id));
     if(!Array.isArray(history)||history.length>=100)return no('history_incomplete');
     if(history.some(p=>!Number.isFinite(Date.parse(p.created_at))))return no('history_incomplete');
-    if(history.some(p=>chile(p.created_at).date===chile(now).date))return no('already_proposed_tonight');
+    if(history.some(p=>auditNight(p.created_at)===auditNight(now)||String(p.body??'').split(/\r?\n/).includes('MOTIL_VALUE_NIGHT='+auditNight(now))))return no('already_proposed_tonight');
     if(history.length)retired.add(task.id);
     // Additional blocks are reserved in the same draft PR before their commits.
     for(const pr of history){
@@ -81,7 +92,7 @@ export async function chooseValue({manifest,report,run,now,read}){
       if(!Array.isArray(finalHistory)||finalHistory.length)return no('history_changed');
       if(await read.branch(branchFor(task.id)))return no('orphan_branch');
     }
-    return {status:'candidate',branch,tasks:planned,night:chile(now).date,maxBlocks:manifest.maxBlocksPerNight};
+    return {status:'candidate',branch,tasks:planned,night:auditNight(now),maxBlocks:manifest.maxBlocksPerNight};
   }
   return no('backlog_exhausted');
 }
@@ -96,6 +107,13 @@ export function githubReader(token){
   }
   return {
     main:async()=> (await get('/git/ref/heads/main')).object.sha,
+    run:async id=>{
+      if(!/^\d+$/.test(id))throw Error('invalid run id');
+      // Public MOTIL workflow metadata is read without enlarging the job token.
+      const response=await fetch(root+'/actions/runs/'+id,{headers:{Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error('GitHub run read failed '+response.status);
+      return response.json();
+    },
     open:()=>get('/pulls?state=open&per_page=100'),
     history:branch=>get('/pulls?state=all&per_page=100&head='+encodeURIComponent('juanvialcomber:'+branch)),
     branch:async branch=>!!(await get('/branches/'+encodeURIComponent(branch),true)),
@@ -107,8 +125,15 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const raw=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
   const report=JSON.parse(readFileSync(env.REPORT_PATH,'utf8'));
   const run={sha:env.GITHUB_SHA,id:env.GITHUB_RUN_ID,attempt:Number(env.GITHUB_RUN_ATTEMPT),event:env.GITHUB_EVENT_NAME};
+  const read=githubReader(env.GH_READ_TOKEN);
+  if(!/^\d+$/.test(run.id))throw Error('invalid run identity');
+  const actual=await read.run(run.id);
+  if(String(actual?.id)!==run.id||actual.event!==run.event||actual.run_attempt!==run.attempt||
+     actual.head_sha!==run.sha||actual.head_branch!=='main'||actual.repository?.full_name!==REPO||
+     actual.path!=='.github/workflows/motil-nightly-quality.yml')throw Error('run identity mismatch');
+  run.createdAt=actual.created_at;
   const now=new Date();
-  const result=await chooseValue({manifest:JSON.parse(raw),report,run,now,read:githubReader(env.GH_READ_TOKEN)});
+  const result=await chooseValue({manifest:JSON.parse(raw),report,run,now,read});
   const plan={schemaVersion:1,repository:REPO,commit:run.sha,runId:run.id,runAttempt:run.attempt,generatedAt:now.toISOString(),manifestDigest:createHash('sha256').update(raw).digest('hex'),...result};
   writeFileSync(env.PLAN_PATH,JSON.stringify(plan,null,2)+'\n');
   // Safe explicit marker for consumers without archive access; no secrets or data records.

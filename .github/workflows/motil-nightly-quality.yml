@@ -2,8 +2,8 @@ name: MOTIL nightly quality check
 
 on:
   schedule:
-    - cron: '17 22 * * *'
-      timezone: 'America/Santiago'
+    # 00:17 UTC = 21:17 Chile summer / 20:17 winter; one audit per night.
+    - cron: '17 0 * * *'
   workflow_dispatch:
 
 permissions:
