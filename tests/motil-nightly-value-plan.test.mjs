@@ -97,7 +97,8 @@ test('late audit creates a plan for the prior evening only within the active MOT
  const late={...report,generatedAt:'2026-12-26T04:00:00Z'};
  const p=await choose({report:late,now:new Date('2026-12-26T04:10:00Z')});
  assert.equal(p.status,'candidate');assert.equal(p.night,'2026-12-25');
- assert.equal((await choose({report:late,now:new Date('2026-12-26T05:00:00Z')})).reason,'invalid_or_incomplete_night');
+ assert.equal((await choose({report:late,now:new Date('2026-12-26T05:14:59Z')})).status,'candidate');
+ assert.equal((await choose({report:late,now:new Date('2026-12-26T05:15:00Z')})).reason,'invalid_or_incomplete_night');
  const old={...late,generatedAt:'2026-12-25T04:00:00Z'};
  assert.equal((await choose({report:old,now:new Date('2026-12-26T04:10:00Z')})).reason,'invalid_or_incomplete_night');
 });

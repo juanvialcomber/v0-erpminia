@@ -23,7 +23,7 @@ export function auditNight(value){
   if(d.getTime()<Date.parse(day+'T00:17:00Z'))return null;
   const previous=new Date(day+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-1);
   const night=previous.toISOString().slice(0,10), l=chile(d);
-  return l.date===night || (l.date===day && l.minute<120) ? night : null;
+  return l.date===night || (l.date===day && l.minute<135) ? night : null;
 }
 export function validateManifest(m){
   if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||m.maxBlocksPerNight!==3||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
