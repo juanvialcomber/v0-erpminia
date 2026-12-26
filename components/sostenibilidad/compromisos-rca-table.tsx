@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useModuleAccess } from '@/hooks/use-module-access';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
@@ -31,8 +32,11 @@ interface Stats {
   porComponente: Record<string, number>;
 }
 
-const fetcher = (url: string) =>
-  fetch(url, { credentials: 'include' }).then(r => r.json());
+const fetcher = async (url: string) => {
+  const r = await fetch(url, { credentials: 'include' });
+  if (!r.ok) throw new Error('No se pudieron consultar los compromisos RCA');
+  return r.json();
+};
 
 const COMPONENTES_DISPLAY: Record<string, string> = {
   'INFRAESTRUCTURAS': 'Infraestructuras',
@@ -75,6 +79,9 @@ function tipoControlBadge(tipo: string | null) {
 }
 
 export function CompromisosRcaTable() {
+  const access = useModuleAccess();
+  const canRead = access.canView('sos_medio_ambiente');
+  const canWrite = access.canEdit('sos_medio_ambiente');
   const [search, setSearch] = useState('');
   const [componente, setComponente] = useState('todos');
   const [etapa, setEtapa] = useState('todos');
@@ -89,8 +96,8 @@ export function CompromisosRcaTable() {
   if (cumple !== 'todos') params.set('cumple', cumple);
   if (search) params.set('search', search);
 
-  const { data, isLoading, mutate } = useSWR<{ compromisos: Compromiso[]; stats: Stats }>(
-    `/api/sostenibilidad/compromisos-ambientales?${params.toString()}`,
+  const { data, error, isLoading, mutate } = useSWR<{ compromisos: Compromiso[]; stats: Stats }>(
+    access.ready && canRead ? `/api/sostenibilidad/compromisos-ambientales?${params.toString()}` : null,
     fetcher
   );
 
@@ -114,7 +121,7 @@ export function CompromisosRcaTable() {
 
   const handleUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!canWrite || !file) return;
     setUploading(true);
     try {
       const form = new FormData();
@@ -132,8 +139,12 @@ export function CompromisosRcaTable() {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
     }
-  }, [mutate]);
+  }, [mutate, canWrite]);
 
+  if (access.error || error) return <p role="alert">No se pudieron consultar los compromisos RCA.</p>;
+  if (!access.ready || (canRead && isLoading)) return <p role="status">Consultando compromisos RCA…</p>;
+  if (!canRead) return <p role="alert">No tienes acceso a Medio Ambiente.</p>;
+  if (!data || !stats) return <p role="alert">No hay una lectura RCA verificada.</p>;
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
@@ -222,7 +233,7 @@ export function CompromisosRcaTable() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex gap-2">
+            {canWrite && <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={handleDownloadTemplate}>
                 <Download className="mr-2 h-4 w-4" />
                 Plantilla Excel
@@ -232,7 +243,7 @@ export function CompromisosRcaTable() {
                 {uploading ? 'Importando...' : 'Importar Excel'}
               </Button>
               <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleUpload} />
-            </div>
+            </div>}
           </div>
         </CardContent>
       </Card>

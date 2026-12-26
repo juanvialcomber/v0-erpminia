@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { buildOrgSequence, getSustainabilityContext } from '@/lib/api/sostenibilidad-mvp';
 import { loadXlsxModule, sheetToMatrix } from '@/lib/xlsx';
+import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
 type ImportRow = {
   fecha: string;
@@ -120,6 +121,8 @@ async function parseImportFile(file: File) {
 }
 
 export async function GET(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.SOS_MEDIO_AMBIENTE, false);
+  if (!access.authorized) return access.response;
   const context = await getSustainabilityContext(request);
   if (!context.ok) return context.response;
 
@@ -141,11 +144,13 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudieron cargar los registros de medio ambiente';
     console.error('[sostenibilidad][medio-ambiente] GET fallback:', message);
-    return NextResponse.json({ data: [] });
+    return NextResponse.json({ error: 'No se pudieron cargar los registros ambientales' }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.SOS_MEDIO_AMBIENTE, true);
+  if (!access.authorized) return access.response;
   const context = await getSustainabilityContext(request);
   if (!context.ok) return context.response;
 
@@ -250,6 +255,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const access = await requireModuleAccess(request, MODULE_KEYS.SOS_MEDIO_AMBIENTE, true);
+  if (!access.authorized) return access.response;
   const context = await getSustainabilityContext(request);
   if (!context.ok) return context.response;
 

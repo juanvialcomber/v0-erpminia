@@ -83,6 +83,8 @@ const destinations: Destination[] = [
   { group: 'General', label: 'Calendario operacional', keywords: 'tareas acciones compromisos fechas', href: '/dashboard/tareas', icon: ClipboardList, roles: operationalRoles },
   { group: 'General', label: 'Centros de costos', keywords: 'costos estructura imputación', href: '/dashboard/centros-costos', icon: Building2, roles: ['superadmin', 'admin', 'manager', 'Operaciones-Supervisor', 'Finanzas-Supervisor', 'jefe_mantencion'], moduleKey: 'core_centros_costos' },
   { group: 'Operaciones', label: 'Producción', keywords: 'rendimiento turnos', href: '/dashboard/produccion', icon: Activity, roles: ['superadmin', 'admin', 'Operaciones-Supervisor', 'jefe_mantencion'], moduleKey: 'prod_operaciones' },
+  { group: 'Operaciones', label: 'Química', keywords: 'ensayos analíticos metalurgia ley', href: '/dashboard/produccion/quimica', icon: Activity, roles: allRoles, moduleKey: 'prod_quimica' },
+  { group: 'Seguridad y sostenibilidad', label: 'Medio Ambiente', keywords: 'ambiente registros ambientales RCA', href: '/dashboard/sostenibilidad/medio-ambiente', icon: Shield, roles: allRoles, moduleKey: 'sos_medio_ambiente' },
   { group: 'Operaciones', label: 'Monitoreo de equipos', keywords: 'sensores estado equipos', href: '/dashboard/telemetria', icon: Activity, roles: ['superadmin', 'admin', 'Operaciones-Supervisor'], moduleKey: 'prod_telemetria' },
   { group: 'Mantenimiento', label: 'Mantenimiento', keywords: 'equipos activos', href: '/dashboard/mantenimiento', icon: Wrench, roles: ['superadmin', 'admin', 'Operaciones-Supervisor', 'jefe_mantencion'], moduleKey: 'mant_operaciones' },
   { group: 'Mantenimiento', label: 'Órdenes de trabajo', keywords: 'orden tareas trabajo', href: '/dashboard/mantenimiento/ordenes-trabajo', icon: ClipboardList, roles: ['superadmin', 'admin', 'Operaciones-Supervisor', 'jefe_mantencion'], moduleKey: 'mant_operaciones' },
@@ -103,11 +105,12 @@ export function GlobalSearch() {
   const availableDestinations = useMemo(() => {
     if (!role) return [];
     return destinations.filter((item) => {
+      if (item.moduleKey === 'prod_operaciones' || item.moduleKey === 'prod_quimica' || item.moduleKey === 'sos_medio_ambiente') return ready && canView(item.moduleKey);
       if (!item.roles.includes(role)) return false;
       if (!item.moduleKey || !enforced) return true;
       return canView(item.moduleKey);
     });
-  }, [role, enforced, canView]);
+  }, [role, enforced, canView, ready]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
