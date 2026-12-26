@@ -16,7 +16,7 @@ test('selects highest priority real feature, not the protected maintenance draft
   const p=await choose();
   assert.equal(p.status,'candidate');assert.equal(p.tasks[0].id,manifest.tasks[0].id);
   assert.equal(p.night,'2026-12-25');assert.equal(p.branch,'codex/motil-value-'+p.tasks[0].id);
-  assert.deepEqual(p.tasks.map(t=>t.id),manifest.tasks.map(t=>t.id));assert.equal(p.maxBlocks,3);
+  assert.deepEqual(p.tasks.map(t=>t.id),manifest.tasks.slice(0,3).map(t=>t.id));assert.equal(p.maxBlocks,3);assert.equal(p.tasks.length,3);
 });
 test('never dispatches on manually triggered, retried, incomplete, failed or mismatched receipts',async()=>{
   for(const [r,s] of [[{...report,trigger:'workflow_dispatch'},run],[report,{...run,attempt:2}],[{...report,outcome:'failed'},run],[{...report,steps:report.steps.slice(1)},run],[{...report,commit:'b'.repeat(40)},run],[{...report,runId:'999'},run],[{...report,counts:{passed:10,failed:0,incomplete:1}},run],[{...report,firstFailure:{id:'build'}},run]]){
@@ -54,6 +54,15 @@ test('a prior bundle retires all explicitly reserved tasks, even from one branch
   const p=await choose({read:reader({history:async branch=>branch.endsWith(manifest.tasks[0].id)?[older]:[]})});
   assert.equal(p.reason,'backlog_exhausted');
 });
+test('the reviewed manifest keeps six disjoint scopes and the next night selects the three unreserved tasks',async()=>{
+  assert.equal(manifest.tasks.length,6);
+  assert.equal(new Set(manifest.tasks.flatMap(t=>t.paths)).size,manifest.tasks.flatMap(t=>t.paths).length);
+  const prior=manifest.tasks.slice(0,3);
+  const older={state:'closed',merged:true,created_at:'2026-12-23T12:00:00Z',body:prior.map(t=>'MOTIL_VALUE_TASK='+t.id).join('\n')};
+  const p=await choose({read:reader({history:async branch=>branch.endsWith(prior[0].id)?[older]:[]})});
+  assert.equal(p.status,'candidate');assert.equal(p.tasks.length,3);
+  assert.deepEqual(p.tasks.map(t=>t.id),manifest.tasks.slice(3).map(t=>t.id));
+});
 test('overlapping scopes cannot be packed in the same nightly bundle',async()=>{
   const altered={...manifest,tasks:[manifest.tasks[0],{...manifest.tasks[1],paths:manifest.tasks[0].paths}]};
   const p=await choose({manifest:altered});
@@ -72,7 +81,7 @@ test('last-minute main, PR or branch changes block publication of a candidate',a
   calls=0;
   assert.equal((await choose({read:reader({history:async()=>++calls<=manifest.tasks.length?[]:[{state:'closed'}]})})).reason,'history_changed');
   calls=0;
-  assert.equal((await choose({read:reader({branch:async()=>++calls>manifest.tasks.length})})).reason,'orphan_branch');
+  assert.equal((await choose({read:reader({branch:async()=>++calls>manifest.maxBlocksPerNight})})).reason,'orphan_branch');
 });
 test('manifest rejects duplicate tasks, path traversal, migrations and workflow edits',()=>{
   for(const path of ['app/api/secret/route.ts','supabase/migrations/unsafe.sql','.github/workflows/ci.yml','components/production/../other.tsx']){

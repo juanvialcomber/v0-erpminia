@@ -23,7 +23,8 @@
         "Filtro Todas/Fundacional/Validación/Soporte sobre data.top, sin cambiar orden ni rank original; resumen de filas visibles y total mostrado.",
         "Los límites de fuente y las métricas canónicas permanecen intactos y separados; no transformar excepciones en tareas.",
         "Sin nueva consulta, sin escrituras ni cambios de API; no confundir filas visibles con el universo completo.",
-        "Pruebas de las cuatro opciones, ranking estable, categorías desconocidas y resultado vacío; CI y preview si disponible."
+        "Pruebas de las cuatro opciones, ranking estable, categorías desconocidas y resultado vacío; CI y preview si disponible.",
+        "Probar la proyección y el componente real con data.top de categorías mixtas, error de API y lista vacía: ninguna categoría debe ocultar el error o alterar los tres destacados ni las métricas."
       ]
     },
     {
@@ -41,7 +42,8 @@
         "Añadir filtro Todos/Conflictos/Mediciones faltantes/OCR/Fórmula/Columnas usando indicadores existentes, compuesto con alcance de fecha.",
         "Conservar orden y evidencia de origen, mostrar número de casos filtrados y total de la selección anterior; no inventar valores ni reclasificar estados.",
         "Sin nuevas consultas, sin tocar cálculo, base, API o datos oficiales.",
-        "Prueba de filtros combinados, casos con varias señales, falta de dato y resultado vacío; CI y preview si disponible."
+        "Prueba de filtros combinados, casos con varias señales, falta de dato y resultado vacío; CI y preview si disponible.",
+        "Verificar la vista real con scope de jornada y motivos simultáneos, un caso recuperado con arrays de señales vacíos y fuente no disponible; los originales y sus enlaces siguen accesibles."
       ]
     },
     {
@@ -59,7 +61,59 @@
         "Exportar un CSV de las excepciones del período ya visible: desde/hasta, planilla, corte, fecha, estado y ajuste de apertura en toneladas, sin consultar otra fuente. Mantener la identidad y alcance exactos de la vista.",
         "Distinguir diferencia, continuidad y falta de evidencia; ajuste ausente queda vacío, cero comprobado conserva cero, negativos y decimales se conservan. No generar excepciones adicionales ni declarar recepción física.",
         "Escapar CSV y evitar fórmulas en texto; no incluir datos o vínculos no presentes en la selección autorizada. Deshabilitar descarga cuando no hay excepciones. Sin persistencia, cambios API, cálculos ni permisos.",
-        "Tests con estados, ajuste nulo/cero/negativo, texto con delimitadores o fórmula, lista vacía; CI del commit exacto y preview si disponible."
+        "Tests con estados, ajuste nulo/cero/negativo, texto con delimitadores o fórmula, lista vacía; CI del commit exacto y preview si disponible.",
+        "Ejercitar la descarga desde MinasStockPeriod con la misma selección real del componente y cambio de período; el archivo anterior no debe reutilizarse, sin red, y el botón no se habilita durante error o ausencia de evidencia."
+      ]
+    },
+    {
+      "id": "plant-stock-trace-review-filter",
+      "priority": 4,
+      "area": "Planta / Minas · PLA-02 / MIN-02",
+      "benefit": "Separar días con diferencias comparables de días con fuentes faltantes para revisar la recepción registrada sin confundir falta de evidencia con saldo cero.",
+      "evidence": "components/production/plant-stock-trace.tsx en main f2630f17: TraceResults sólo ofrece Todos/Solo días con diferencia y descarta nominalDelta=null del segundo filtro; trace.daily contiene estados explícitos de stock y transporte, source y comparación.",
+      "paths": [
+        "components/production/plant-stock-trace.tsx",
+        "lib/production/plant-stock-trace-review-filter.mjs",
+        "tests/plant-stock-trace-review-filter.test.mjs"
+      ],
+      "acceptance": [
+        "Ofrecer Todos, Diferencias comparables y Sin cruce verificable sobre trace.daily ya cargado; usar los estados explícitos y preservar orden y fecha. Distinguir cero comparable de dato ausente y respetar la precisión textual sin convertir toneladas a Number.",
+        "Mostrar visibles/total del período y mantener exactamente los cuatro totales, días comparables, corte, fuente y advertencia sobre recepción física. Cambio de período reinicia selección; no cambiar el buscador de viajes ni disparar nuevas lecturas.",
+        "Ejercitar el componente real y el selector con filas paired cero/positiva/negativa, missing_stock, duplicate_stock, unverified_stock, transport_overlap y missing_transport; manejar desconocido como no verificado, vacío y error sin cero falso. Pruebas focalizadas y CI exacto."
+      ]
+    },
+    {
+      "id": "dispatch-document-lot-focus",
+      "priority": 5,
+      "area": "Despacho · DES-01",
+      "benefit": "Ubicar un lote o una diferencia de peso en el cotejo existente antes de revisar guía y pesaje, sin recorrer la tabla completa.",
+      "evidence": "components/production/dispatch-document-review.tsx en main f2630f17: review.rows se renderiza completa; ya contiene lot, date, originWetKg, destinationWetKg, differenceKg y sourceRow, con archivo/hoja y receptor.",
+      "paths": [
+        "components/production/dispatch-document-review.tsx",
+        "lib/production/dispatch-document-lot-focus.mjs",
+        "tests/dispatch-document-lot-focus.test.mjs"
+      ],
+      "acceptance": [
+        "Buscar por lote o fila de origen identificable y filtrar Todos/Con diferencia/Cuadrados localmente. Aplicar sobre el documento abierto (archivo o cotejo guardado), sin agregar registros, leer red o cambiar el guardado. Conservar orden e identidad de filas y las unidades originales.",
+        "Indicar filas visibles del total y mantener rango completo, archivo, hoja y receptor; un filtro vacío no significa ausencia de diferencia en el documento. Restablecer filtros al cambiar documento y no exponer un resultado anterior al fallar una apertura.",
+        "Validar interacción en el componente real y lógica con lotes distintos, diferencias positivas/negativas y cero, búsquedas vacías, sin coincidencias, cambio de documento y apertura fallida; preservar advertencia de que el cotejo no acredita entrega ni permiso de escritura. CI exacto."
+      ]
+    },
+    {
+      "id": "geology-recovery-worklist-source-context",
+      "priority": 6,
+      "area": "Geología · GEO-01",
+      "benefit": "Impedir que el equipo confunda una bandeja no disponible o datos de otra categoría con una lista de sondajes revisados, conservando evidencia y enlace a la fuente.",
+      "evidence": "components/production/geologia-evidence-recovery-worklist.tsx en main f2630f17: renderiza data incluso si error existe, Response incluye category; búsqueda local sobre máximo 100 filas por categoría y URL de revisión.",
+      "paths": [
+        "components/production/geologia-evidence-recovery-worklist.tsx",
+        "lib/production/geology-recovery-worklist-source-context.mjs",
+        "tests/geology-recovery-worklist-source-context.test.mjs"
+      ],
+      "acceptance": [
+        "Sólo mostrar filas como vigentes si la respuesta válida pertenece a la categoría activa y no hay error. Distinguir cargando, error de lectura, respuesta incompatible, categoría verificada sin filas y búsqueda sin coincidencias; nunca transformar faltantes de fuente en ausencia geológica.",
+        "Mantener búsqueda, URL, categoría, orden, enlace al sondaje disponible y la advertencia máximo 100. Mostrar visibles/total recibido sin afirmar cobertura completa; no refetch adicional ni persistencia.",
+        "Probar componente real con categoría A seguida de respuesta B tardía, error con datos cacheados, respuesta válida vacía, filtro con/sin resultado, y enlace del sondaje exacto. No certificar coordenadas, logging ni ensayes; CI exacto."
       ]
     }
   ],
