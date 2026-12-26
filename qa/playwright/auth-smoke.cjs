@@ -1,6 +1,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { checkFleetPayload, metricLabels, reportedDue } = require('./fleet-contract.cjs');
+const { checkPurchases } = require('./purchases-contract.cjs');
 const SITE = 'https://www.motil.app';
 const PATH = '/dashboard/mantenimiento/vehiculos';
 const API = '/api/maintenance/fleet-dashboard';
@@ -27,6 +28,8 @@ const normalized = text => text.replace(/\u00a0|\u202f/g,' ').trim();
       await context.route('**/*', route=>['GET','HEAD'].includes(route.request().method()) ? route.continue() : route.abort());
       const access = await page.request.get(SITE+'/api/me/access',{maxRedirects:0});
       assert.equal(access.status(),200,'QA_AUTH_ACCESS');
+      const roleAccess = await access.json();
+      assert(typeof roleAccess.isAdmin === 'boolean' && roleAccess.access && typeof roleAccess.access === 'object','QA_ACCESS_SHAPE');
       for (const viewport of [{width:1440,height:900,name:'desktop'},{width:390,height:844,name:'mobile'}]) {
         await page.setViewportSize(viewport);
         const resultPromise=page.waitForResponse(r=>new URL(r.url()).origin===SITE && new URL(r.url()).pathname===API &&
@@ -58,10 +61,11 @@ const normalized = text => text.replace(/\u00a0|\u202f/g,' ').trim();
         assert(overflow<=2,'FLEET_UI_HORIZONTAL_OVERFLOW_'+viewport.name);
         console.log('PASS authorized Fleet 360: congruence, order, search and layout '+viewport.name);
       }
+      await checkPurchases(page,SITE,roleAccess);
     } finally { await context.close(); }
   } finally { await browser.close(); }
 })().catch(error => {
   // Never emit Playwright traces, response bodies, row values or credentials.
-  const message=typeof error?.message==='string'&&/^(QA_|FLEET_)[A-Z0-9_a-z]+$/.test(error.message)?error.message:'MOTIL_AUTH_BROWSER_QA_FAILED';
+  const message=typeof error?.message==='string'&&/^(QA_|FLEET_|PURCHASES_)[A-Z0-9_a-z]+$/.test(error.message)?error.message:'MOTIL_AUTH_BROWSER_QA_FAILED';
   console.error(message); process.exitCode=1;
 });
