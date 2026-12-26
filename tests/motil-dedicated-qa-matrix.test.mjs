@@ -24,3 +24,15 @@ test('existing cargos retain their previous cycle and request dispatch', () => {
   }
   assert.equal(isAllowedMatrixRequest('other', 'fin_finanzas', 'ED', 'upsert'), true);
 });
+
+
+test('Gerente General can request the three approved reads directly, without edit', () => {
+  for(const key of ['prod_operaciones','prod_quimica','sos_medio_ambiente']){
+    assert.equal(nextMatrixAccess('manager',key,'SR','Gerente General'),'LEC');
+    assert.equal(nextMatrixAccess('manager',key,'LEC','Gerente General'),'SR');
+    assert.equal(nextMatrixAccess('manager',key,'ED','Gerente General'),'SR');
+  }
+  assert.equal(nextMatrixAccess('manager','fin_finanzas','SR','Gerente General'),'ED');
+  assert.equal(nextMatrixAccess('other','prod_operaciones','SR','Otro cargo'),'ED');
+  assert.equal(nextMatrixAccess(qa,'prod_operaciones','SR','Gerente General'),null);
+});

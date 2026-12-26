@@ -43,8 +43,8 @@ export function RoleMatrixTab() {
     return map;
   }, [data?.matrix]);
 
-  const handleCycle = async (cargoId: string, moduleKey: string, current: AccessLevel) => {
-    const newLevel = nextMatrixAccess(cargoId, moduleKey, current);
+  const handleCycle = async (cargoId: string, moduleKey: string, current: AccessLevel, cargoName: string) => {
+    const newLevel = nextMatrixAccess(cargoId, moduleKey, current, cargoName);
     if (!newLevel) return;
     const reason = window.prompt(`Solicitar cambio ${current} → ${newLevel}. Indica el motivo:`)?.trim();
     if (!reason) return;
@@ -118,8 +118,8 @@ export function RoleMatrixTab() {
                       <td key={module.key} className="border-l border-border p-1 text-center">
                         <button
                           type="button"
-                          disabled={savingCell === cellId || nextMatrixAccess(cargo.id, module.key, level) === null}
-                          onClick={() => handleCycle(cargo.id, module.key, level)}
+                          disabled={savingCell === cellId || nextMatrixAccess(cargo.id, module.key, level, cargo.name) === null}
+                          onClick={() => handleCycle(cargo.id, module.key, level, cargo.name)}
                           className={cn('inline-flex h-7 w-11 items-center justify-center rounded text-xs font-semibold hover:opacity-80 disabled:opacity-50', LEVEL_STYLES[level])}
                         >
                           {savingCell === cellId ? <Loader2 className="h-3 w-3 animate-spin" /> : level}
