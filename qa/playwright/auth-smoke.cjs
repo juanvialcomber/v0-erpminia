@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const { checkFleetPayload, metricLabels, reportedDue } = require('./fleet-contract.cjs');
 const { checkPurchases } = require('./purchases-contract.cjs');
+const { assertDedicatedQaAccess } = require('./dedicated-identity.cjs');
 const SITE = 'https://www.motil.app';
 const PATH = '/dashboard/mantenimiento/vehiculos';
 const API = '/api/maintenance/fleet-dashboard';
@@ -30,6 +31,8 @@ const normalized = text => text.replace(/\u00a0|\u202f/g,' ').trim();
       assert.equal(access.status(),200,'QA_AUTH_ACCESS');
       const roleAccess = await access.json();
       assert(typeof roleAccess.isAdmin === 'boolean' && roleAccess.access && typeof roleAccess.access === 'object','QA_ACCESS_SHAPE');
+      // Refuse a personal, administrative or over-scoped credential before any business read.
+      assertDedicatedQaAccess(roleAccess,email);
       for (const viewport of [{width:1440,height:900,name:'desktop'},{width:390,height:844,name:'mobile'}]) {
         await page.setViewportSize(viewport);
         const resultPromise=page.waitForResponse(r=>new URL(r.url()).origin===SITE && new URL(r.url()).pathname===API &&
