@@ -6,7 +6,7 @@ const migration = await readFile(new URL('../supabase/migrations/20261203170000_
 const qaScope = await readFile(new URL('../scripts/sql/provision-dedicated-qa-single-approval.sql', import.meta.url),'utf8');
 const scopeMigration = await readFile(new URL('../supabase/migrations/20261203171000_preserve_unscoped_role_matrix_approval.sql', import.meta.url), 'utf8');
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
-const [org,other,admin,worker,otherUser,cargo,adminCargo,otherAdmin] = Array.from({length:8},(_,i)=>id(i+1));
+const [org,other,admin,worker,,cargo,adminCargo,otherAdmin] = Array.from({length:8},(_,i)=>id(i+1));
 test('QA scope is independently opted in and cannot extend production or historical dual approval', async () => {
   const db = new PGlite();
   try {
