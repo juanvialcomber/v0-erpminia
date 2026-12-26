@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as closurePreviewIsolation from '../lib/maintenance/closure-preview-isolation.mjs';
 
 const path = '/api/cron/bodega-transfer-document-review-selective';
 const secret = 'test-only-transfer-cron-secret-2026';
@@ -35,8 +36,9 @@ test('exact document cron reaches bearer-protected handler without a browser ses
     '@supabase/ssr': { createServerClient: () => ({ auth: { async getUser() { sessionChecks++; return { data: { user: null } }; } } }) },
     '@/lib/auth/signed-session': { verifyCustomSession: async () => null },
     '@/lib/maintenance/viewer-mode': { resolveMaintenanceViewerMode: () => 'general' },
+    '@/lib/maintenance/closure-preview-isolation.mjs': closurePreviewIsolation,
     '@/lib/i18n/dictionaries': { LOCALE_COOKIE: 'locale', LOCALE_HEADER: 'x-locale' },
-  });
+  }, { VERCEL_ENV: 'production' });
   assert.equal((await proxy(request(path, secret))).status, 200);
   assert.equal(sessionChecks, 0);
   assert.equal((await proxy(request(path + '/untrusted', secret))).status, 401);

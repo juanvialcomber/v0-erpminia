@@ -6,6 +6,7 @@ import { createHmac } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { PGlite } from '@electric-sql/pglite';
+import * as closurePreviewIsolation from '../lib/maintenance/closure-preview-isolation.mjs';
 
 const require = createRequire(import.meta.url);
 const { NextRequest, NextResponse } = require('next/server');
@@ -116,15 +117,16 @@ test('webhook checks actual HMAC, rejects missing/altered signatures and missing
   assert.equal((await send(endpoint({}), payload, signature)).status, 503);
 });
 
-function proxyFixture(user) {
+function proxyFixture(user, env = {}, createServerClient = () => ({ auth: { getUser: async () => ({ data: { user } }) } })) {
   return fixture('proxy.ts', {
     'next/server': { NextRequest, NextResponse },
     '@supabase/supabase-js': { createClient: unexpected('privileged Supabase client') },
-    '@supabase/ssr': { createServerClient: () => ({ auth: { getUser: async () => ({ data: { user } }) } }) },
+    '@supabase/ssr': { createServerClient },
     '@/lib/auth/signed-session': { verifyCustomSession: async () => null },
     '@/lib/maintenance/viewer-mode': { resolveMaintenanceViewerMode: unexpected('viewer mode') },
+    '@/lib/maintenance/closure-preview-isolation.mjs': closurePreviewIsolation,
     '@/lib/i18n/dictionaries': { LOCALE_COOKIE: 'motil_locale', LOCALE_HEADER: 'x-motil-locale' },
-  }, { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-only-placeholder' });
+  }, { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'test-only-placeholder', VERCEL_ENV: 'production', ...env });
 }
 
 test('proxy redirects unauthenticated setup and preserves requested path', async () => {
@@ -133,6 +135,19 @@ test('proxy redirects unauthenticated setup and preserves requested path', async
   const loc = new URL(res.headers.get('location'));
   assert.equal(loc.pathname, '/auth/login');
   assert.equal(loc.searchParams.get('redirect'), '/setup?source=test');
+});
+
+test('actual proxy blocks an unqualified closure preview before auth or database access', async () => {
+  const candidate = proxyFixture(null, {
+    VERCEL_ENV: 'preview',
+    VERCEL_GIT_COMMIT_REF: 'fix/preventive-close-semantics',
+  }, unexpected('Supabase auth client before isolation'));
+  for (const route of ['/setup', '/api/health', '/en/dashboard']) {
+    const res = await candidate.proxy(request(route));
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).code, 'QA_PREVIEW_CONFIG_REQUIRED');
+    assert.match(res.headers.get('content-security-policy'), /(?:^|;)\s*object-src 'none'(?:;|$)/);
+  }
 });
 
 test('non-admin user administration page renders access denial, not management controls', () => {
