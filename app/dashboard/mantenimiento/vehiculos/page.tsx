@@ -26,11 +26,15 @@ type ReviewItem={key:string;kind:'identity'|'source'|'meter'|'plan'|'history';li
 type ReviewQueue={state:'complete'|'partial'|'scope_limited';unlinkedRowCount:number|null;items:ReviewItem[]};
 type CorrectionEvidence='sender'|'attachment'|'thread_order'|'message_evidence'|'review_receipt'|'exact_pair'|'original_manifest'|'source_completeness';
 type CorrectionLineage={state:'complete'|'partial'|'scope_limited';cases:{key:string;name:string;mine:string;date:string;state:'documented_correction'|'candidate_correction'|'identity_conflict'|'reading_conflict'|'report_conflict';identityReviewRequired:boolean;missingEvidence?:CorrectionEvidence[];versions:{manifestId:string;fileSha256:string;sourceSheet:string;sourceRow:number;sentAt:string|null;status:string|null;unit:'h'|'km'|null;meter:number|null;target:number|null;linked:boolean}[]}[]};
+type DocumentaryStatus='contradiction'|'identity_pending'|'not_applicable'|'evidence_verified'|'review';
+type DocumentaryCounts=Record<DocumentaryStatus,number>;
+type DocumentaryQA={state:'complete'|'partial'|'scope_limited';summary:{rowCount:number;documentCount:number;counts:DocumentaryCounts;identityPending:number;originalsPending:number}|null;documents:{key:string;date:string;mine:string;filename:string|null;hash:string;originalVerified:boolean;originalUrl:string|null;rowCount:number;counts:DocumentaryCounts;rows:{sheet:string;row:number;status:DocumentaryStatus;flags:string[];identityPending:boolean}[]}[]};
 type Fleet = {
   vehicles: Vehicle[];
   reportedEquipment: Vehicle[];
   reviewQueue: ReviewQueue;
   correctionLineage?: CorrectionLineage;
+  documentaryQA?: DocumentaryQA;
   summary: {total: number; availabilityObserved: number | null; preventiveAlerts: number | null; documentAlerts: number | null; vehiclesWithOrders: number | null; meterRecorded: number | null};
   sourceStates: Record<string, string>;
 };
@@ -137,6 +141,56 @@ function WorkshopCorrectionReview({lineage,query}:{lineage?:CorrectionLineage;qu
       {!visible.length?<p className="text-xs text-muted-foreground">{lineage.state==='partial'?'Sin versiones visibles en las fuentes disponibles.':'No hay versiones contradictorias coincidentes en las fuentes consultadas.'}</p>:null}
     </div>
   </details>;
+}
+const documentaryLabels:Record<DocumentaryStatus,string>={
+  contradiction:'Contradicción',identity_pending:'Identidad pendiente',not_applicable:'No aplica · horómetro',evidence_verified:'Evidencia original verificada',review:'Revisión requerida',
+};
+const documentaryFlags:Record<string,string>={
+  version_conflict:'Versiones incompatibles',meter_blocked:'Medidor reportado no utilizable',invalid_number:'Valor o intervalo inválido',regressive_meter:'Lectura regresiva',
+  last_after_current:'Última MP posterior a lectura actual',future_prior_date:'Fecha anterior futura',plan_conflict:'Próxima MP no concilia',identity_conflict:'Identidad contradictoria',
+  identity_pending:'Confirmar identidad',annual_meter_not_applicable:'Confirmar fechas de MP anual',missing_fields:'Campos de mantención incompletos',
+  reported_review:'Nota de revisión existente',manifest_pending:'Manifiesto no conciliado',original_hash_pending:'Verificar hash del original',
+};
+function DocumentarySource({doc}:{doc:DocumentaryQA['documents'][number]}){
+  const [page,setPage]=useState(0);
+  const pageSize=12,totalPages=Math.max(1,Math.ceil(doc.rows.length/pageSize)),current=Math.min(page,totalPages-1);
+  return <details className="rounded-md border p-3">
+    <summary className="cursor-pointer space-y-1 text-sm font-medium">
+      <span className="block break-words">{doc.filename||'Respaldo por localizar'} · {day.format(new Date(doc.date))}</span>
+      <span className="block text-xs text-muted-foreground">{doc.mine} · {number.format(doc.rowCount)} filas · SHA {doc.hash.slice(0,12)}</span>
+      <span className="flex flex-wrap gap-1">{(Object.keys(documentaryLabels) as DocumentaryStatus[]).filter(key=>doc.counts[key]>0).map(key=><Badge key={key} variant="outline" className={key==='contradiction'?'border-destructive text-destructive':''}>{documentaryLabels[key]} · {doc.counts[key]}</Badge>)}</span>
+    </summary>
+    <div className="mt-3 space-y-2">
+      <p className="text-xs text-muted-foreground">Original: {doc.originalVerified?'hash y remitente acreditados por manifiesto':'verificación pendiente'}. No autoriza lectura oficial, identidad, estado ni plan.</p>
+      {doc.originalUrl?<a className="text-sm underline break-words" href={doc.originalUrl} target="_blank" rel="noopener noreferrer">Abrir correo original (requiere acceso al buzón)</a>:null}
+      <ul className="divide-y text-xs">
+        {doc.rows.slice(current*pageSize,(current+1)*pageSize).map((r,i)=><li key={r.sheet+':'+r.row+':'+i} className="py-2 break-words"><span className="font-medium">{r.sheet} · fila {r.row}</span> · {documentaryLabels[r.status]}{r.identityPending&&r.status!=='identity_pending'?' · identidad pendiente':''}{r.flags.length?<p className="text-muted-foreground">{r.flags.map(flag=>documentaryFlags[flag]||'Revisar respaldo').join(' · ')}</p>:null}</li>)}
+      </ul>
+      {doc.rows.length<doc.rowCount?<p className="text-xs text-muted-foreground">Referencias visibles: {doc.rows.length}/{doc.rowCount}; revisar las restantes en el original. El total no cambia.</p>:null}
+      {totalPages>1?<div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" onClick={()=>setPage(current-1)} disabled={current===0}>Anterior</Button><span className="text-xs">{current+1} de {totalPages}</span><Button size="sm" variant="outline" onClick={()=>setPage(current+1)} disabled={current+1>=totalPages}>Siguiente</Button></div>:null}
+    </div>
+  </details>;
+}
+function DocumentaryQAReview({qa,query}:{qa?:DocumentaryQA;query:string}){
+  const [page,setPage]=useState(0);
+  const [filter,setFilter]=useState<DocumentaryStatus|'all'>('all');
+  if(!qa||qa.state==='scope_limited')return null;
+  if(!qa.summary)return <p role="status" className="rounded-md border border-amber-500/40 p-3 text-sm">QA documental: fuentes incompletas. No se certifican conteos; la bandeja de respaldos sigue disponible.</p>;
+  const q=query.trim().toLowerCase();
+  const visible=qa.documents.filter(doc=>(filter==='all'||doc.counts[filter]>0)&&(!q||[doc.filename,doc.mine,doc.date].filter(Boolean).join(' ').toLowerCase().includes(q)));
+  const pageSize=8,totalPages=Math.max(1,Math.ceil(visible.length/pageSize)),current=Math.min(page,totalPages-1);
+  return <section className="space-y-3 rounded-lg border bg-card p-4" aria-label="QA documental de respaldos">
+    <h2 className="font-semibold text-lg">QA documental de respaldos</h2>
+    <p className="text-sm text-muted-foreground">{number.format(qa.summary.rowCount)} filas de {qa.summary.documentCount} respaldos visibles en el alcance de 30 días. Es revisión documental, no aprobación operativa.</p>
+    {qa.state==='partial'?<p role="status" className="text-sm text-amber-700">Hay originales sin conciliar; los conteos corresponden a los respaldos visibles, no certifican cobertura completa.</p>:null}
+    <div className="flex flex-wrap gap-2" aria-label="Filtrar clasificación documental">
+      <Button size="sm" variant={filter==='all'?'default':'outline'} onClick={()=>{setFilter('all');setPage(0)}} aria-pressed={filter==='all'}>Todos</Button>
+      {(Object.keys(documentaryLabels) as DocumentaryStatus[]).map(key=><Button key={key} size="sm" variant={filter===key?'default':'outline'} onClick={()=>{setFilter(key);setPage(0)}} aria-pressed={filter===key} className="h-auto whitespace-normal text-left">{documentaryLabels[key]} · {number.format(qa.summary!.counts[key])}</Button>)}
+    </div>
+    <p className="text-xs text-muted-foreground">Identidades sin vínculo o bloqueadas: {qa.summary.identityPending} · Filas cuyo original no está acreditado: {qa.summary.originalsPending}. Vínculo candidato no equivale a identidad aprobada.</p>
+    <div className="space-y-2">{visible.length?visible.slice(current*pageSize,(current+1)*pageSize).map(doc=><DocumentarySource key={doc.key} doc={doc}/>):<p className="text-sm text-muted-foreground">Sin respaldos coincidentes.</p>}</div>
+    {totalPages>1?<div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" onClick={()=>setPage(current-1)} disabled={current===0}>Anterior</Button><span className="text-xs">{current+1} de {totalPages}</span><Button size="sm" variant="outline" onClick={()=>setPage(current+1)} disabled={current+1>=totalPages}>Siguiente</Button></div>:null}
+  </section>;
 }
 function ReviewWorklist({queue,query}:{queue:ReviewQueue;query:string}){
   if(queue.state==='scope_limited')return null;
@@ -283,6 +337,7 @@ export default function VehiclesPage() {
           <Input aria-label="Buscar código, patente o modelo" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar código, patente, modelo…" className="pl-9"/>
         </div>
       </div>
+      <DocumentaryQAReview qa={data.documentaryQA} query={query}/>
       <ReviewWorklist queue={data.reviewQueue} query={query}/>
       <WorkshopCorrectionReview lineage={data.correctionLineage} query={query}/>
       <p className="text-sm text-muted-foreground">{filtered.length} de {data.summary.total} vehículos</p>
