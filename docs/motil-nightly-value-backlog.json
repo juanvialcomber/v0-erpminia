@@ -43,6 +43,24 @@
         "Sin nuevas consultas, sin tocar cálculo, base, API o datos oficiales.",
         "Prueba de filtros combinados, casos con varias señales, falta de dato y resultado vacío; CI y preview si disponible."
       ]
+    },
+    {
+      "id": "minas-stock-period-exception-export",
+      "priority": 3,
+      "area": "Minas · MIN-02",
+      "benefit": "El equipo puede entregar a Planta y Gerencia la lista exacta de días con diferencias y faltantes del período sin transcribirlos ni transformar la conciliación documental en recepción física.",
+      "evidence": "Gantt MIN-02 (lib/gerencia/gantt-development-plan.mjs), components/production/minas-stock-period.tsx en main 62ff138dcc52ea73bf3a8ddfcdab7845451de00f: period.exceptions y corte fuente ya están disponibles; no existe descarga de la selección.",
+      "paths": [
+        "components/production/minas-stock-period.tsx",
+        "lib/production/minas-stock-period-exception-export.mjs",
+        "tests/minas-stock-period-exception-export.test.mjs"
+      ],
+      "acceptance": [
+        "Exportar un CSV de las excepciones del período ya visible: desde/hasta, planilla, corte, fecha, estado y ajuste de apertura en toneladas, sin consultar otra fuente. Mantener la identidad y alcance exactos de la vista.",
+        "Distinguir diferencia, continuidad y falta de evidencia; ajuste ausente queda vacío, cero comprobado conserva cero, negativos y decimales se conservan. No generar excepciones adicionales ni declarar recepción física.",
+        "Escapar CSV y evitar fórmulas en texto; no incluir datos o vínculos no presentes en la selección autorizada. Deshabilitar descarga cuando no hay excepciones. Sin persistencia, cambios API, cálculos ni permisos.",
+        "Tests con estados, ajuste nulo/cero/negativo, texto con delimitadores o fórmula, lista vacía; CI del commit exacto y preview si disponible."
+      ]
     }
   ],
   "maxBlocksPerNight": 3

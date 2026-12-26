@@ -49,7 +49,7 @@ test('a second scheduled event cannot propose another task after a same-night PR
   assert.equal(r.reason,'already_proposed_tonight');
 });
 test('a prior bundle retires all explicitly reserved tasks, even from one branch',async()=>{
-  const older={state:'closed',created_at:'2026-12-23T12:00:00Z',body:'MOTIL_VALUE_TASK='+manifest.tasks[1].id};
+  const older={state:'closed',created_at:'2026-12-23T12:00:00Z',body:manifest.tasks.slice(1).map(t=>'MOTIL_VALUE_TASK='+t.id).join('\n')};
   const p=await choose({read:reader({history:async branch=>branch.endsWith(manifest.tasks[0].id)?[older]:[]})});
   assert.equal(p.reason,'backlog_exhausted');
 });
@@ -89,3 +89,4 @@ test('keeps a single existing job/build and read-only planning; only on successf
   assert.match(w,/motil-nightly-value-plan-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
   assert.doesNotMatch(w,/contents: write|pull-requests: write|issues: write|MOONSHOT|OPENROUTER|OPENAI_API_KEY/);
 });
+

@@ -1,6 +1,6 @@
 # MOTIL · programación nocturna por bloques de una hora
 
-El chequeo 22:17 Chile conserva un solo job/build. Luego de aprobar los diez controles de calidad y solo en el primer intento programado, selecciona hasta tres funcionalidades reales, ordenadas por prioridad, de un manifiesto revisado por el dueño. Las rutas de cada bloque deben ser disjuntas; no se inventan tareas. Hoy hay dos candidatas verificadas en Geología y Planta.
+El chequeo 22:17 Chile conserva un solo job/build. Luego de aprobar los diez controles de calidad y solo en el primer intento programado, selecciona hasta tres funcionalidades reales, ordenadas por prioridad, de un manifiesto revisado por el dueño. Las rutas de cada bloque deben ser disjuntas; no se inventan tareas. Hoy hay tres candidatas verificadas: Geología, Planta y Minas (MIN-02, exportación del listado de excepciones visible). Ninguna comparte archivos ni cambia datos oficiales.
 
 El ejecutor ChatGPT/Codex despierta alrededor de las 23:15, 00:15 y 01:15 de Chile. Usa únicamente el recibo de la noche iniciada a las 22:17, aunque la fecha civil cambie. El primer bloque crea una rama estable `codex/motil-value-<primer-id>` y un único PR en borrador. Los siguientes bloques se agregan como commits separados al mismo PR **solo** si el SHA del bloque anterior tiene CI completo verde, el PR sigue draft, main es idéntico al del recibo y los archivos son disjuntos. Revalidar todos los permisos y no tocar #311. Máximo tres bloques; no correr CI artificial ni abrir más PR. El único merge es decisión de Juan; si mergea antes de terminar, el worker detiene la noche. 
 
@@ -9,3 +9,4 @@ Cada bloque se reserva en el cuerpo del PR con una línea exacta `MOTIL_VALUE_TA
 Reporte por bloque: beneficio verificable, commit y tests focales, CI, costo externo confirmado y tiempo; registrar pendiente si no hubo QA autenticado. Una única revisión al día para Juan. Si se agotan tareas, avisar y esperar un nuevo backlog revisado.
 
 El guard independiente `scripts/motil-nightly-hourly-block.mjs` recibe los metadatos REST comprobados y prueba la transición create → append → complete, la identidad de la noche al cruzar medianoche, reservas, CI previo y cadena de commits. Consultar su resultado antes de cada bloque; no reemplaza las comprobaciones de acceso ni los tests de la funcionalidad.
+

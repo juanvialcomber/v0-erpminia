@@ -6,7 +6,7 @@ import {chooseHourlyBlock,chileSlot} from '../scripts/motil-nightly-hourly-block
 
 const rawManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
 const manifest=JSON.parse(rawManifest),tasks=manifest.tasks;
-const base='a'.repeat(40),head='b'.repeat(40),head2='c'.repeat(40);
+const base='a'.repeat(40),head='b'.repeat(40),head2='c'.repeat(40),head3='d'.repeat(40);
 const night='2026-12-25',branch='codex/motil-value-'+tasks[0].id;
 const plan={schemaVersion:1,repository:manifest.repository,status:'candidate',runId:'123',runAttempt:1,commit:base,night,maxBlocks:3,tasks,branch,manifestDigest:createHash('sha256').update(rawManifest).digest('hex')};
 const audit={id:'123',attempt:1,sha:base,event:'schedule',night,conclusion:'success',reportUploaded:true,planUploaded:true,allTenChecksPassed:true};
@@ -19,14 +19,21 @@ const commit={sha:head,parentSha:base,taskId:tasks[0].id,files:tasks[0].paths};
 const ci={sha:head,event:'pull_request',conclusion:'success',allReleaseChecksPassed:true};
 const continued={...initial,now:new Date('2026-12-26T03:15:00Z'),open:[protectedPR,pr],history:{...blankHistory,[tasks[0].id]:[pr]},branches:{...blankBranches,[tasks[0].id]:true},currentPR:pr,commits:[commit],ci};
 
-test('accelerated end-to-end selection: first block creates one draft, second appends to same branch after midnight and green CI, third stops',()=>{
+test('accelerated end-to-end selection: first block creates one draft, second and third append after green CI, then stop',()=>{
   const a=chooseHourlyBlock(initial);
   assert.deepEqual([a.status,a.kind,a.branch,a.parentSha,a.task.id],['execute','create',branch,base,tasks[0].id]);
   const b=chooseHourlyBlock(continued);
   assert.deepEqual([b.status,b.kind,b.branch,b.parentSha,b.task.id],['execute','append',branch,head,tasks[1].id]);
   const finished={...pr,body:body+'\nMOTIL_VALUE_TASK='+tasks[1].id+'\nMOTIL_VALUE_SLOT='+night+'-00',head:{ref:branch,sha:head2}};
   const last={...continued,now:new Date('2026-12-26T04:15:00Z'),currentPR:finished,open:[protectedPR,finished],commits:[commit,{sha:head2,parentSha:head,taskId:tasks[1].id,files:tasks[1].paths}],ci:{...ci,sha:head2}};
-  assert.equal(chooseHourlyBlock(last).reason,'plan_complete');
+  assert.equal(chooseHourlyBlock({...last,ci:{...ci,sha:head}}).reason,'prior_ci_not_green');
+  assert.equal(chooseHourlyBlock({...last,plan:{...plan,tasks:tasks.slice(0,2)}}).reason,'plan_complete');
+  const c=chooseHourlyBlock(last);
+  assert.deepEqual([c.status,c.kind,c.branch,c.parentSha,c.task.id],['execute','append',branch,head2,tasks[2].id]);
+  const all={...finished,body:finished.body+'\nMOTIL_VALUE_TASK='+tasks[2].id+'\nMOTIL_VALUE_SLOT='+night+'-01',head:{ref:branch,sha:head3}};
+  const closed={...last,currentPR:all,open:[protectedPR,all],commits:[...last.commits,{sha:head3,parentSha:head2,taskId:tasks[2].id,files:tasks[2].paths}],ci:{...ci,sha:head3}};
+  assert.equal(chooseHourlyBlock(closed).reason,'slot_used');
+  assert.equal(chooseHourlyBlock({...closed,now:new Date('2026-12-26T05:15:00Z')}).reason,'baseline_or_receipt_invalid');
 });
 test('local time keeps same night into 01:00 and refuses daytime or 02:00',()=>{
   assert.equal(chileSlot(initial.now).slot,night+'-23');
@@ -60,3 +67,4 @@ test('a closed PR from this night and an orphan branch cannot be replaced',()=>{
   assert.equal(chooseHourlyBlock({...initial,history:{...blankHistory,[tasks[0].id]:[closed]}}).reason,'night_already_closed');
   assert.equal(chooseHourlyBlock({...initial,branches:{...blankBranches,[tasks[0].id]:true}}).reason,'orphan_branch');
 });
+
