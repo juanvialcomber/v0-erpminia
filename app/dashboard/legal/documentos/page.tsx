@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2, Clock, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -16,52 +16,167 @@ interface DocumentStats {
   en_revision: number;
   rechazados: number;
 }
+
+interface DocumentSourceError {
+  kind: 'unauthorized' | 'forbidden' | 'http_error' | 'network_error' | 'invalid_json' | 'invalid_shape';
+  status?: number;
+  afterVerified: boolean;
+}
+
+const KNOWN_DOCUMENT_STATUSES = new Set<string>([
+  'draft',
+  'pending_l1',
+  'pending_l2',
+  'en_revision_l1',
+  'en_revision_l2',
+  'active',
+  'aprobado',
+  'rejected',
+  'rechazado',
+]);
+
+function parseDocumentsPayload(data: unknown): Document[] | null {
+  if (!data || typeof data !== 'object') return null;
+  const rows = (data as { documents?: unknown }).documents;
+  if (!Array.isArray(rows)) return null;
+  const total = (data as { total?: unknown }).total;
+  if (!Number.isSafeInteger(total) || total !== rows.length) return null;
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') return null;
+    const item = row as Record<string, unknown>;
+    if (typeof item.id !== 'string' || !item.id.trim() || typeof item.status !== 'string') return null;
+    if (typeof item.title !== 'string' || typeof item.description !== 'string' ||
+        typeof item.category !== 'string' || typeof item.documentType !== 'string') return null;
+    if (!KNOWN_DOCUMENT_STATUSES.has(item.status) || seen.has(item.id)) return null;
+    seen.add(item.id);
+  }
+  return rows as Document[];
+}
+
+function isDocumentInReview(doc: Document): boolean {
+  return doc.status === 'pending_l1' || doc.status === 'pending_l2' ||
+    doc.status === 'en_revision_l1' || doc.status === 'en_revision_l2';
+}
+
+function computeDocumentStats(docs: Document[]): DocumentStats {
+  return {
+    total: docs.length,
+    vigentes: docs.filter((d) => d.status === 'active' || d.status === 'aprobado').length,
+    en_revision: docs.filter(isDocumentInReview).length,
+    rechazados: docs.filter((d) => d.status === 'rejected' || d.status === 'rechazado').length,
+  };
+}
+
+function describeSourceError(error: DocumentSourceError): string {
+  const detail =
+    error.kind === 'unauthorized'
+      ? 'Sesión no autenticada o expirada (401).'
+      : error.kind === 'forbidden'
+        ? 'Sin permiso para consultar documentos legales (403).'
+        : error.kind === 'http_error'
+          ? `La fuente respondió con error HTTP ${error.status ?? 'desconocido'}.`
+          : error.kind === 'network_error'
+            ? 'No se pudo contactar a la fuente de documentos.'
+            : error.kind === 'invalid_json'
+              ? 'La fuente respondió un JSON inválido.'
+              : 'La fuente respondió una estructura de datos no válida.';
+  const prefix = error.afterVerified
+    ? 'La recarga no pudo confirmar datos nuevos y la evidencia anterior se invalidó. '
+    : '';
+  return `${prefix}${detail} Esto no significa que no existan documentos.`;
+}
+
 export default function DocumentosLegalPage() {
   const [documents, setDocuments] = useState<Document[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [sourceVerified, setSourceVerified] = useState(false);
+  const [sourceError, setSourceError] = useState<DocumentSourceError | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<DocumentReviewDocument | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [stats, setStats] = useState<DocumentStats>({
-    total: 0,
-    vigentes: 0,
-    en_revision: 0,
-    rechazados: 0,
-  });
+  const [stats, setStats] = useState<DocumentStats | null>(null);
+  const requestVersion = useRef(0);
+  const sourceVerifiedRef = useRef(false);
+  const everVerifiedRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadDocuments = async () => {
+    const version = ++requestVersion.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const afterVerified = everVerifiedRef.current;
+    sourceVerifiedRef.current = false;
     setLoading(true);
+    setSourceVerified(false);
+    setSourceError(null);
+    setDocuments([]);
+    setStats(null);
+    setReviewOpen(false);
+    setSelectedDoc(null);
+
+    const failSource = (kind: DocumentSourceError['kind'], status?: number) => {
+      if (requestVersion.current !== version) return;
+      setSourceError(status === undefined ? { kind, afterVerified } : { kind, status, afterVerified });
+    };
+
     try {
-      const response = await fetch('/api/legal/documentos', {
-        credentials: 'include',
-      });
-      const data = await response.json();
-      const docs = Array.isArray(data?.documents) ? data.documents : [];
+      let response: Response;
+      try {
+        response = await fetch('/api/legal/documentos', {
+          credentials: 'include',
+          signal: controller.signal,
+        });
+      } catch {
+        failSource('network_error');
+        return;
+      }
+      if (!response.ok) {
+        failSource(response.status === 401 ? 'unauthorized' : response.status === 403 ? 'forbidden' : 'http_error', response.status);
+        return;
+      }
+      let data: unknown;
+      try {
+        data = await response.json();
+      } catch {
+        failSource('invalid_json');
+        return;
+      }
+      if (requestVersion.current !== version) return;
+      const docs = parseDocumentsPayload(data);
+      if (!docs) {
+        failSource('invalid_shape');
+        return;
+      }
       setDocuments(docs);
-      setStats({
-        total: data?.total ?? docs.length,
-        vigentes: docs.filter((d: Document) => d.status === 'active').length,
-        en_revision: docs.filter((d: Document) => d.status === 'pending_l1' || d.status === 'pending_l2').length,
-        rechazados: docs.filter((d: Document) => d.status === 'rejected').length,
-      });
-    } catch (error) {
-      console.error('Error cargando documentos:', error);
+      setStats(computeDocumentStats(docs));
+      setSourceError(null);
+      everVerifiedRef.current = true;
+      sourceVerifiedRef.current = true;
+      setSourceVerified(true);
     } finally {
-      setLoading(false);
+      if (requestVersion.current === version) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadDocuments();
+    void loadDocuments();
+    return () => {
+      requestVersion.current += 1;
+      sourceVerifiedRef.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
   }, []);
 
   const handleDelete = async (documentId: string) => {
+    if (!sourceVerifiedRef.current) return;
     try {
       const response = await fetch(`/api/documents/delete?id=${documentId}`, {
         method: 'DELETE',
         credentials: 'include',
       });
-      if (response.ok) {
-        setDocuments(documents.filter((d) => d.id !== documentId));
+      if (response.ok && sourceVerifiedRef.current) {
         await loadDocuments();
       }
     } catch (error) {
@@ -70,6 +185,7 @@ export default function DocumentosLegalPage() {
   };
 
   const handleView = (document: Document | string) => {
+    if (!sourceVerifiedRef.current) return;
     if (typeof document === 'string') {
       const doc = documents.find((d) => d.id === document);
       if (doc) setSelectedDoc(doc);
@@ -80,6 +196,7 @@ export default function DocumentosLegalPage() {
   };
 
   const handleApprove = async (documentId: string, observations: string) => {
+    if (!sourceVerifiedRef.current) return;
     try {
       const response = await fetch('/api/documents/review', {
         method: 'POST',
@@ -92,7 +209,7 @@ export default function DocumentosLegalPage() {
         }),
         credentials: 'include',
       });
-      if (response.ok) {
+      if (response.ok && sourceVerifiedRef.current) {
         await loadDocuments();
       }
     } catch (error) {
@@ -101,6 +218,7 @@ export default function DocumentosLegalPage() {
   };
 
   const handleReject = async (documentId: string, observations: string) => {
+    if (!sourceVerifiedRef.current) return;
     try {
       const response = await fetch('/api/documents/review', {
         method: 'POST',
@@ -113,7 +231,7 @@ export default function DocumentosLegalPage() {
         }),
         credentials: 'include',
       });
-      if (response.ok) {
+      if (response.ok && sourceVerifiedRef.current) {
         await loadDocuments();
       }
     } catch (error) {
@@ -180,7 +298,7 @@ export default function DocumentosLegalPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold">{stats.total}</p>
+            <p className="text-2xl font-bold">{sourceVerified && stats ? stats.total : 'No disponible'}</p>
             <p className="text-xs text-muted-foreground">Documentos reales cargados</p>
           </CardContent>
         </Card>
@@ -193,7 +311,7 @@ export default function DocumentosLegalPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold text-green-500">{stats.vigentes}</p>
+            <p className="text-2xl font-bold text-green-500">{sourceVerified && stats ? stats.vigentes : 'No disponible'}</p>
             <p className="text-xs text-muted-foreground">Vigentes</p>
           </CardContent>
         </Card>
@@ -206,7 +324,7 @@ export default function DocumentosLegalPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold text-yellow-500">{stats.en_revision}</p>
+            <p className="text-2xl font-bold text-yellow-500">{sourceVerified && stats ? stats.en_revision : 'No disponible'}</p>
             <p className="text-xs text-muted-foreground">Esperando aprobación</p>
           </CardContent>
         </Card>
@@ -219,11 +337,26 @@ export default function DocumentosLegalPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-bold text-red-500">{stats.rechazados}</p>
+            <p className="text-2xl font-bold text-red-500">{sourceVerified && stats ? stats.rechazados : 'No disponible'}</p>
             <p className="text-xs text-muted-foreground">Pendientes de corrección</p>
           </CardContent>
         </Card>
       </div>
+
+      {loading && <p role="status">Verificando documentos...</p>}
+      {!loading && !sourceVerified && sourceError && (
+        <div role="alert" className="space-y-2 rounded-md border border-border bg-muted/40 p-4">
+          <p>{describeSourceError(sourceError)}</p>
+          <Button variant="outline" onClick={() => void loadDocuments()}>
+            Reintentar
+          </Button>
+        </div>
+      )}
+      {sourceVerified && stats?.total === 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Fuente verificada: 0 documentos registrados en Legal.
+        </p>
+      )}
 
       <Tabs defaultValue="all" className="space-y-4">
         <TabsList className="border-b-2 border-border bg-muted/60 p-1">
@@ -242,25 +375,31 @@ export default function DocumentosLegalPage() {
         </TabsList>
 
         <TabsContent value="all" className="space-y-4">
-          <DocumentList documents={documents} isLoading={loading} onView={handleView} onDelete={handleDelete} />
+          {sourceVerified && (
+            <DocumentList documents={documents} isLoading={loading} onView={handleView} onDelete={handleDelete} />
+          )}
         </TabsContent>
 
         <TabsContent value="vigentes" className="space-y-4">
-          <DocumentList
-            documents={documents.filter((d) => d.status === 'active' || d.status === 'aprobado')}
-            isLoading={loading}
-            onView={handleView}
-            onDelete={handleDelete}
-          />
+          {sourceVerified && (
+            <DocumentList
+              documents={documents.filter((d) => d.status === 'active' || d.status === 'aprobado')}
+              isLoading={loading}
+              onView={handleView}
+              onDelete={handleDelete}
+            />
+          )}
         </TabsContent>
 
         <TabsContent value="revision" className="space-y-4">
-          <DocumentList
-            documents={documents.filter((d) => d.status === 'pending_l1' || d.status === 'pending_l2')}
-            isLoading={loading}
-            onView={handleView}
-            onDelete={handleDelete}
-          />
+          {sourceVerified && (
+            <DocumentList
+              documents={documents.filter(isDocumentInReview)}
+              isLoading={loading}
+              onView={handleView}
+              onDelete={handleDelete}
+            />
+          )}
         </TabsContent>
 
         <TabsContent value="upload" className="space-y-4">
@@ -286,7 +425,7 @@ export default function DocumentosLegalPage() {
 
       <DocumentReviewModal
         document={selectedDoc}
-        isOpen={reviewOpen}
+        isOpen={sourceVerified && reviewOpen}
         onClose={() => {
           setReviewOpen(false);
           setSelectedDoc(null);
