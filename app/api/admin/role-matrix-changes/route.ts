@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/api/guard';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
+import { isAllowedMatrixRequest } from '@/lib/auth/dedicated-qa-matrix';
 
 function unauthorizedResponse(response: Response | null) {
   return response ?? NextResponse.json({ error: 'No autorizado' }, { status: 401 });
@@ -39,6 +40,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   const { cargoId, moduleKey, accessLevel, operation = 'upsert', reason } = body;
   if (!cargoId || !moduleKey || !reason) return NextResponse.json({ error: 'cargoId, moduleKey y motivo son obligatorios' }, { status: 400 });
   const supabase = getSupabaseServerClient();
+  if (!isAllowedMatrixRequest(cargoId, moduleKey, accessLevel, operation)) {
+    return NextResponse.json({ error: 'El cargo QA dedicado admite solo lectura de Flota y Compras.' }, { status: 400 });
+  }
   const { data, error } = await supabase.rpc('submit_role_matrix_change_as', {
     p_actor_id: auth.user.id,
     p_organization_id: auth.organizationId,

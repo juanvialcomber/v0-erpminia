@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { StatePanel } from '@/components/ui/state-panel';
 import { Loader2, ShieldCheck } from 'lucide-react';
+import { nextMatrixAccess, type MatrixAccessLevel as AccessLevel } from '@/lib/auth/dedicated-qa-matrix';
 
-type AccessLevel = 'ED' | 'LEC' | 'SR';
 interface CargoOption { id: string; name: string; display_order: number }
 interface ModuleDef { key: string; label: string; group: string }
 interface MatrixRow { cargo_id: string; module_key: string; access_level: AccessLevel }
@@ -22,16 +22,11 @@ const fetcher = async (url: string): Promise<RolesResponse> => {
   return payload;
 };
 
-const LEVELS: AccessLevel[] = ['ED', 'LEC', 'SR'];
 const LEVEL_STYLES: Record<AccessLevel, string> = {
   ED: 'bg-primary text-primary-foreground',
   LEC: 'bg-secondary text-secondary-foreground',
   SR: 'bg-muted text-muted-foreground',
 };
-function nextLevel(current: AccessLevel): AccessLevel {
-  const idx = LEVELS.indexOf(current);
-  return LEVELS[(idx + 1) % LEVELS.length];
-}
 
 export function RoleMatrixTab() {
   const { toast } = useToast();
@@ -49,7 +44,8 @@ export function RoleMatrixTab() {
   }, [data?.matrix]);
 
   const handleCycle = async (cargoId: string, moduleKey: string, current: AccessLevel) => {
-    const newLevel = nextLevel(current);
+    const newLevel = nextMatrixAccess(cargoId, moduleKey, current);
+    if (!newLevel) return;
     const reason = window.prompt(`Solicitar cambio ${current} → ${newLevel}. Indica el motivo:`)?.trim();
     if (!reason) return;
     const cellId = `${cargoId}:${moduleKey}`;
@@ -122,7 +118,7 @@ export function RoleMatrixTab() {
                       <td key={module.key} className="border-l border-border p-1 text-center">
                         <button
                           type="button"
-                          disabled={savingCell === cellId}
+                          disabled={savingCell === cellId || nextMatrixAccess(cargo.id, module.key, level) === null}
                           onClick={() => handleCycle(cargo.id, module.key, level)}
                           className={cn('inline-flex h-7 w-11 items-center justify-center rounded text-xs font-semibold hover:opacity-80 disabled:opacity-50', LEVEL_STYLES[level])}
                         >
