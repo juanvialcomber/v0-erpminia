@@ -67,7 +67,9 @@ jobs:
         env:
           MOTIL_QA_URL: https://www.motil.app
           MOTIL_QA_HSE_OT: '1'
-        run: node qa/playwright/smoke.cjs
+        run: |
+          node qa/playwright/critical-auth.cjs
+          node qa/playwright/smoke.cjs
       - name: Publish MOTIL diagnosis
         id: diagnosis
         if: ${{ always() && !cancelled() }}

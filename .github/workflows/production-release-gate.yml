@@ -64,6 +64,8 @@ jobs:
         run: npm ci --prefix qa/playwright --no-audit --no-fund --ignore-scripts
       - name: Install Chromium for read-only smoke
         run: ./qa/playwright/node_modules/.bin/playwright install --with-deps chromium
+      - name: Built candidate critical workflows (isolated)
+        run: node qa/playwright/critical-auth.cjs
       - name: Public desktop and mobile production smoke
         env:
           MOTIL_QA_URL: https://www.motil.app

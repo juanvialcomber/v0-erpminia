@@ -1,5 +1,6 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
+const { checkCriticalAccess } = require('./critical-access.cjs');
 
 (async () => {
   const origin = new URL(process.env.MOTIL_QA_URL || 'https://www.motil.app');
@@ -9,6 +10,7 @@ const assert = require('node:assert/strict');
     for (const viewport of [{ width: 1440, height: 900, name: 'desktop' }, { width: 390, height: 844, name: 'mobile' }]) {
       const context = await browser.newContext({ viewport, deviceScaleFactor: 1, serviceWorkers: 'block' });
       try {
+        await context.route('**/*', route => ['GET','HEAD'].includes(route.request().method()) ? route.continue() : route.abort());
         const page = await context.newPage();
         const response = await page.goto(new URL('/auth/login', origin).toString(), { waitUntil: 'domcontentloaded', timeout: 45000 });
         assert.equal(response?.status(), 200, 'LOGIN_HTTP');
@@ -33,6 +35,10 @@ const assert = require('node:assert/strict');
         if (process.env.MOTIL_QA_HSE_OT === '1') {
           const hse = await context.request.get(new URL('/api/sostenibilidad/corrective-actions/work-orders?correctiveActionId=00000000-0000-4000-8000-000000000001', page.url()).toString(), { maxRedirects: 0 });
           assert([401,403,302,307,308].includes(hse.status()), 'HSE_PRIVATE_API_NOT_DENIED');
+        }
+        if (viewport.name === 'desktop') {
+          await checkCriticalAccess(context.request, new URL(page.url()).origin);
+          console.log('PASS anonymous critical routes and APIs, registration and session access');
         }
         console.log('PASS public login layout, keyboard and fleet access ' + viewport.name);
       } finally { await context.close(); }
