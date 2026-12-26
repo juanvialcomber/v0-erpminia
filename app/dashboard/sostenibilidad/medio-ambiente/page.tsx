@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ConfirmDeleteDialog } from '@/components/sostenibilidad/confirm-delete-dialog';
 import { FilterPanel } from '@/components/sostenibilidad/filter-panel';
 import { ExportButtons } from '@/components/sostenibilidad/export-buttons';
+import { useModuleAccess } from '@/hooks/use-module-access';
 import { CompromisosRcaTable } from '@/components/sostenibilidad/compromisos-rca-table';
 
 interface MedioAmbienteRecord {
@@ -31,7 +32,7 @@ interface MedioAmbienteRecord {
 const fetcher = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
   const payload = await response.json().catch(() => null);
-  if (!response.ok) return null;
+  if (!response.ok) throw new Error('No se pudieron cargar los registros ambientales');
   return payload;
 };
 
@@ -44,6 +45,9 @@ function normalizeCumplimiento(value: string) {
 }
 
 export default function MedioAmbientePage() {
+  const access = useModuleAccess();
+  const canRead = access.canView('sos_medio_ambiente');
+  const canWrite = access.canEdit('sos_medio_ambiente');
   const [activeTab, setActiveTab] = useState<'registros' | 'compromisos'>('registros');
   const [searchTerm, setSearchTerm] = useState('');
   const [tipo, setTipo] = useState('');
@@ -59,7 +63,7 @@ export default function MedioAmbientePage() {
     cumplimiento: 'conforme' as MedioAmbienteRecord['cumplimiento'],
   });
 
-  const { data: registros, mutate } = useSWR('/api/sostenibilidad/medio-ambiente', fetcher);
+  const { data: registros, error: readError, isLoading: reading, mutate } = useSWR(access.ready && canRead ? '/api/sostenibilidad/medio-ambiente' : null, fetcher);
   const registrosList = (registros?.data || []) as MedioAmbienteRecord[];
 
   const filtered = registrosList.filter((record) => {
@@ -81,7 +85,7 @@ export default function MedioAmbientePage() {
   };
 
   const handleDelete = async () => {
-    if (!selected?.id) return;
+    if (!canWrite || !selected?.id) return;
     setIsLoading(true);
     try {
       const response = await fetch(`/api/sostenibilidad/medio-ambiente?id=${selected.id}`, {
@@ -107,6 +111,7 @@ export default function MedioAmbientePage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!canWrite) return;
     try {
       const response = await fetch('/api/sostenibilidad/medio-ambiente', {
         method: 'POST',
@@ -143,6 +148,12 @@ export default function MedioAmbientePage() {
     en_revision: 'bg-primary/10 text-primary',
   };
 
+  if (access.error) return <p role="alert">No se pudieron verificar tus permisos.</p>;
+  if (!access.ready) return <p role="status">Verificando permisos…</p>;
+  if (!canRead) return <p role="alert">No tienes acceso a Medio Ambiente.</p>;
+  if (reading) return <p role="status">Consultando registros ambientales…</p>;
+  if (readError || !registros) return <p role="alert">No fue posible consultar registros ambientales. Intenta actualizar la página.</p>;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 border-b pb-6 lg:flex-row lg:items-end lg:justify-between">
@@ -154,7 +165,7 @@ export default function MedioAmbientePage() {
           </p>
         </div>
 
-        {activeTab === 'registros' && (
+        {canWrite && activeTab === 'registros' && (
           <div className="flex flex-wrap items-center gap-2">
             <Button asChild variant="outline">
               <Link href="/dashboard/sostenibilidad/medio-ambiente/importar">Importar Excel</Link>
@@ -340,7 +351,7 @@ export default function MedioAmbientePage() {
                               <Button variant="ghost" size="sm" onClick={() => setSelected(record)} aria-label={`Ver ${record.numero_registro}`}>
                                 <Eye className="h-4 w-4" />
                               </Button>
-                              <Button
+                              {canWrite && <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
@@ -351,7 +362,7 @@ export default function MedioAmbientePage() {
                                 aria-label={`Eliminar ${record.numero_registro}`}
                               >
                                 <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
+                              </Button>}
                             </div>
                           </td>
                         </tr>
@@ -364,13 +375,13 @@ export default function MedioAmbientePage() {
             </CardContent>
           </Card>
 
-          <ConfirmDeleteDialog
+          {canWrite && <ConfirmDeleteDialog
             open={deleteOpen}
             onOpenChange={setDeleteOpen}
             titulo={`Registro ${selected?.numero_registro || ''}`}
             descripcion="Se eliminará este registro permanentemente."
             onConfirm={handleDelete}
-          />
+          />}
         </>
       )}
     </div>

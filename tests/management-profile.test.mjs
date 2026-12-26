@@ -19,8 +19,8 @@ test('the active manager returns from a module and the exact page is marked curr
 test('view modes and levels reflect only the current profile and existing module grants',()=>{
   const p=managementProfile(manager);
   assert.equal(p.available,4);
-  assert.equal(p.rows.length,6);
-  assert.deepEqual(p.rows.map(row=>row.permission),['read','edit','unavailable','mixed','unavailable','read']);
+  assert.equal(p.rows.length,8);
+  assert.deepEqual(p.rows.map(row=>row.permission),['read','edit','unavailable','mixed','unavailable','unavailable','unavailable','read']);
   assert.equal(p.rows.find(row=>row.key==='warehouse').href,null);
   assert.equal(p.rows.find(row=>row.key==='legal').href,'/dashboard/legal/contratistas-documentos');
   assert.equal(managementProfile({...manager,getLevel:key=>key==='legal_contratos'?'ED':'SR'}).rows.find(row=>row.key==='legal').href,null);

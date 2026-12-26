@@ -5,6 +5,7 @@ import { useRef, useState, type DragEvent } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2, Download, Loader2, Upload } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useModuleAccess } from '@/hooks/use-module-access';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 type ImportResult = {
@@ -16,6 +17,8 @@ type ImportResult = {
 };
 
 export default function MedioAmbienteImportPage() {
+  const access = useModuleAccess();
+  const canWrite = access.canEdit('sos_medio_ambiente');
   const [dragActive, setDragActive] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -42,6 +45,7 @@ export default function MedioAmbienteImportPage() {
   };
 
   const uploadFile = async (file: File) => {
+    if (!canWrite) return;
     const name = file.name.toLowerCase();
     const valid = name.endsWith('.csv') || name.endsWith('.xls') || name.endsWith('.xlsx');
     if (!valid) {
@@ -104,6 +108,9 @@ export default function MedioAmbienteImportPage() {
     if (file) void uploadFile(file);
   };
 
+  if (access.error) return <p role="alert">No se pudieron verificar tus permisos.</p>;
+  if (!access.ready) return <p role="status">Verificando permisos…</p>;
+  if (!canWrite) return <p role="alert">No tienes permiso de edición de Medio Ambiente.</p>;
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
