@@ -10,6 +10,7 @@ import {StatePanel} from '@/components/ui/state-panel';
 import {MinasPlantaBoard} from './minas-planta-board';
 import {ManagementModuleSummary} from './management-module-summary';
 import {GerenciaProjectEvidenceCoverage} from './gerencia-project-evidence-coverage';
+import {ExecutiveFocus} from './executive-focus';
 import {MANAGEMENT_PROFILE_HREF} from '@/lib/dashboard/management-profile.mjs';
 import {buildGeneralManagementAgenda,generalManagementAreaLinks,generalManagementMode,type GeneralManagementCard,type GeneralManagementCommitments,type GeneralManagementInbox} from '@/lib/dashboard/general-management.mjs';
 
@@ -91,6 +92,7 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
       </nav>
     </header>
 
+    {mode==='general_manager'&&<ExecutiveFocus session={sessionKey}/>}
     <section aria-labelledby="gerencia-intervencion" className="space-y-3 rounded-lg bg-muted/40 p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div><h2 id="gerencia-intervencion" tabIndex={-1} className="scroll-mt-20 text-lg font-semibold">{mode==='admin_review'?'Hoy · Agenda de mi cuenta':'Hoy · Requiere mi intervención'}</h2>
