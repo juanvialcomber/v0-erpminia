@@ -5,13 +5,13 @@ import {readFileSync} from 'node:fs';
 import {chooseHourlyBlock,chileSlot} from '../scripts/motil-nightly-hourly-block.mjs';
 
 const rawManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
-const manifest=JSON.parse(rawManifest),tasks=manifest.tasks;
+const manifest=JSON.parse(rawManifest),tasks=manifest.tasks.slice(0,manifest.maxBlocksPerNight);
 const base='a'.repeat(40),head='b'.repeat(40),head2='c'.repeat(40),head3='d'.repeat(40);
 const night='2026-12-25',branch='codex/motil-value-'+tasks[0].id;
 const plan={schemaVersion:1,repository:manifest.repository,status:'candidate',runId:'123',runAttempt:1,commit:base,night,maxBlocks:3,tasks,branch,manifestDigest:createHash('sha256').update(rawManifest).digest('hex')};
 const audit={id:'123',attempt:1,sha:base,event:'schedule',night,conclusion:'success',reportUploaded:true,planUploaded:true,allTenChecksPassed:true};
 const protectedPR={number:311,draft:true,base:{ref:'main'},head:{sha:manifest.protectedDraft.head}};
-const blankHistory=Object.fromEntries(tasks.map(t=>[t.id,[]])),blankBranches=Object.fromEntries(tasks.map(t=>[t.id,false]));
+const blankHistory=Object.fromEntries(manifest.tasks.map(t=>[t.id,[]])),blankBranches=Object.fromEntries(manifest.tasks.map(t=>[t.id,false]));
 const initial={rawManifest,plan,now:new Date('2026-12-26T02:15:00Z'),currentMain:base,audit,open:[protectedPR],history:blankHistory,branches:blankBranches,currentPR:null};
 const body=['MOTIL_VALUE_RUN=123','MOTIL_VALUE_NIGHT='+night,'MOTIL_VALUE_BASE='+base,'MOTIL_VALUE_TASK='+tasks[0].id,'MOTIL_VALUE_SLOT='+night+'-23'].join('\n');
 const pr={number:900,state:'open',draft:true,base:{ref:'main'},head:{ref:branch,sha:head},body};
