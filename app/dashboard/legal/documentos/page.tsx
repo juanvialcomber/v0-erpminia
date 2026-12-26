@@ -45,18 +45,25 @@ function parseDocumentsPayload(data: unknown): Document[] | null {
   for (const row of rows) {
     if (!row || typeof row !== 'object') return null;
     const item = row as Record<string, unknown>;
-    if (typeof item.id !== 'string' || !item.id || typeof item.status !== 'string') return null;
+    if (typeof item.id !== 'string' || !item.id.trim() || typeof item.status !== 'string') return null;
+    if (typeof item.title !== 'string' || typeof item.description !== 'string' ||
+        typeof item.category !== 'string' || typeof item.documentType !== 'string') return null;
     if (!KNOWN_DOCUMENT_STATUSES.has(item.status) || seen.has(item.id)) return null;
     seen.add(item.id);
   }
   return rows as Document[];
 }
 
+function isDocumentInReview(doc: Document): boolean {
+  return doc.status === 'pending_l1' || doc.status === 'pending_l2' ||
+    doc.status === 'en_revision_l1' || doc.status === 'en_revision_l2';
+}
+
 function computeDocumentStats(docs: Document[]): DocumentStats {
   return {
     total: docs.length,
     vigentes: docs.filter((d) => d.status === 'active' || d.status === 'aprobado').length,
-    en_revision: docs.filter((d) => d.status === 'pending_l1' || d.status === 'pending_l2').length,
+    en_revision: docs.filter(isDocumentInReview).length,
     rechazados: docs.filter((d) => d.status === 'rejected' || d.status === 'rechazado').length,
   };
 }
@@ -387,7 +394,7 @@ export default function DocumentosLegalPage() {
         <TabsContent value="revision" className="space-y-4">
           {sourceVerified && (
             <DocumentList
-              documents={documents.filter((d) => d.status === 'pending_l1' || d.status === 'pending_l2')}
+              documents={documents.filter(isDocumentInReview)}
               isLoading={loading}
               onView={handleView}
               onDelete={handleDelete}

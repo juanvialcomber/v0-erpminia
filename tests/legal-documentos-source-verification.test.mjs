@@ -21,7 +21,7 @@ function jsonResponse(body, status = 200) {
   };
 }
 
-const doc = (id, status) => ({ id, title: `Doc ${id}`, status });
+const doc = (id, status) => ({ id, title: `Doc ${id}`, status, description: '', category: 'legal', documentType: 'legal' });
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 function deferred() {
@@ -416,4 +416,19 @@ test('12. loader consulta la ruta real del módulo con credenciales y sin métod
   assert.ok(getCalls.length >= 1);
   assert.equal(getCalls[0].init.credentials, 'include');
   assert.equal(getCalls[0].init.method, undefined);
+});
+
+test('13. legacy review aliases count as in review and appear in the same tab', () => {
+  const source = readFileSync(PAGE_PATH, 'utf8');
+  const helpers = pureHelpers(source);
+  assert.equal(helpers.computeDocumentStats([doc('a', 'en_revision_l1'), doc('b', 'en_revision_l2')]).en_revision, 2);
+  assert.match(source, /documents\.filter\(isDocumentInReview\)/);
+});
+
+test('14. malformed text fields cannot be accepted as verified source data', () => {
+  const helpers = pureHelpers(readFileSync(PAGE_PATH, 'utf8'));
+  for (const field of ['title', 'description', 'category', 'documentType']) {
+    const raw = { id: 'd1', status: 'active', title: 'Doc', description: '', category: 'legal', documentType: 'legal', [field]: { malformed: true } };
+    assert.equal(helpers.parseDocumentsPayload({documents:[raw],total:1}), null, field);
+  }
 });
