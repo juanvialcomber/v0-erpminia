@@ -8,7 +8,8 @@ const scripts = JSON.parse(read('../package.json')).scripts;
 
 test('MOTIL runs exactly once per Chile night, or manually from main', () => {
   assert.equal((workflow.match(/cron:/g) || []).length, 1);
-  assert.match(workflow, /cron: '17 22 \* \* \*'\s+timezone: 'America\/Santiago'/);
+  assert.match(workflow, /cron: '17 0 \* \* \*'/);
+  assert.doesNotMatch(workflow,/^\s+timezone:/m);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /github\.repository == 'juanvialcomber\/v0-erpminia' && github\.ref == 'refs\/heads\/main'/);
 });
