@@ -21,7 +21,10 @@ test('nightly QA runs the frozen install and exactly one build with MOTIL lifecy
   assert.equal((workflow.match(/run: pnpm build\b/g) || []).length, 1);
   assert.match(scripts.prebuild, /migrations:check/);
   assert.match(scripts.prebuild, /lint:eslint/);
-  assert.equal(scripts.postbuild, 'pnpm test');
+  assert.equal(scripts.postbuild, 'pnpm test && pnpm test:security-coverage');
+  assert.match(scripts['test:security-coverage'], /--test-coverage-lines=80/);
+  assert.match(scripts['test:security-coverage'], /--test-coverage-functions=80/);
+  assert.match(scripts['test:security-coverage'], /--test-coverage-branches=80/);
   assert.match(workflow, /timeout-minutes: 18/);
 });
 

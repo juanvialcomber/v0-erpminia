@@ -51,5 +51,8 @@ test('Vercel build uses the same package manager and lifecycle as the release ga
   assert.equal(config.buildCommand,'pnpm build');
   assert.match(pkg.scripts.prebuild,/migrations:check/);
   assert.match(pkg.scripts.prebuild,/lint:eslint/);
-  assert.equal(pkg.scripts.postbuild,'pnpm test');
+  assert.equal(pkg.scripts.postbuild, 'pnpm test && pnpm test:security-coverage');
+  assert.match(pkg.scripts['test:security-coverage'], /--test-coverage-lines=80/);
+  assert.match(pkg.scripts['test:security-coverage'], /--test-coverage-functions=80/);
+  assert.match(pkg.scripts['test:security-coverage'], /--test-coverage-branches=80/);
 });

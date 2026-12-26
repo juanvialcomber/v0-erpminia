@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 process.env.NODE_ENV = 'test';
 const require = createRequire(import.meta.url);
-const { JSDOM } = createRequire(require.resolve('jest-environment-jsdom'))('jsdom');
+const { JSDOM } = require('jsdom');
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://example.com' });
 globalThis.window = dom.window; globalThis.document = dom.window.document;
 Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true });
