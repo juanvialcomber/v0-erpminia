@@ -45,8 +45,6 @@
     "**/*.test.ts",
     "**/*.test.tsx",
     "**/*.spec.ts",
-    "**/*.spec.tsx",
-    "jest.setup.ts",
-    ".jest"
+    "**/*.spec.tsx"
   ]
 }
