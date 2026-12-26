@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const closeRoute = fs.readFileSync('app/api/maintenance/work-orders/[id]/close/route.ts','utf8');
+const atomic = fs.readFileSync('docs/production/sql/maintenance-close-atomic-v2.review.sql','utf8');
+const preview = fs.readFileSync('docs/production/sql/maintenance-close-preview-v1.review.sql','utf8');
+const fluidSql = fs.readFileSync('docs/production/sql/maintenance-fluid-writers-v2.review.sql','utf8');
 const closureRoute = fs.readFileSync('app/api/maintenance/work-orders/[id]/fluids/closure/route.ts','utf8');
 const fluidRoute = fs.readFileSync('app/api/maintenance/work-orders/[id]/fluids/route.ts','utf8');
 const closeQueue = fs.readFileSync('app/api/maintenance/work-order-close-queue/route.ts','utf8');
@@ -20,9 +23,9 @@ test('only the assigned mechanic or exact delegate can attest and close', () => 
 });
 
 test('recorded fluids require a current declaration and programmed omissions stay explicit', () => {
-  assert.match(closeRoute, /fluid_closure_declared/);
-  assert.match(closeRoute, /mecánico asignado debe confirmar los aceites\/fluidos/);
-  assert.match(closeRoute, /isFluidClosureDeclarationCurrent/);
+  assert.match(atomic, /fluid_closure_declared/);
+  assert.match(atomic, /CLOSE_FLUID_DECLARATION_REQUIRED/);
+  assert.match(preview, /v_decl.payload->'evidence_signature' IS DISTINCT FROM v_signature/);
   assert.match(closeQueue, /isFluidClosureDeclarationCurrent/);
   assert.match(closeQueue, /fluid_closure_reconfirmation_required/);
   assert.match(closeQueue, /record_fluid_closure/);
@@ -34,7 +37,8 @@ test('mechanic must explicitly declare fluid and residue state', () => {
   assert.match(closureRoute, /waste_status/);
   assert.match(closureRoute, /none_recovered/);
   assert.match(closureRoute, /not_applicable/);
-  assert.match(closureRoute, /linkedWasteCount < 1/);
+  assert.match(fluidSql, /p_waste_status='linked' AND linked_count<1/);
+  assert.match(fluidSql, /p_waste_status='none_recovered' AND linked_count<>0/);
   assert.match(closeUi, /¿Se utilizaron aceites o fluidos en esta OT\?/);
   assert.match(closeUi, /Residuo recuperado y registrado/);
   assert.match(closeUi, /No se recuperó residuo/);
@@ -57,8 +61,7 @@ test('oil quantity is requested only when mechanic confirms fluid use', () => {
   assert.match(closeUi, /Si eliges “No”, no se solicitará cantidad/);
   assert.match(closeUi, /No se utilizaron aceites ni fluidos\. No se requiere registrar litros ni residuos\./);
   assert.match(closeUi, /Confirmar sin uso de aceites/);
-  assert.match(closureRoute, /if \(body\.fluids_used && usageCount < 1\)/);
-  assert.match(closureRoute, /if \(!body\.fluids_used && usageCount > 0\)/);
+  assert.match(fluidSql, /p_fluids_used IS DISTINCT FROM \(usage_count>0\)/);
 });
 
 
@@ -85,8 +88,10 @@ test('already completed OT can receive an explicit late assigned-mechanic declar
   assert.match(reviewUi, /<WorkOrderFluidUsagePanel/);
   assert.match(reviewUi, /review\.mutate\(\)/);
   assert.match(closureRoute, /requireAssignedMaintenanceExecution/);
-  assert.match(closureRoute, /declaration_post_close: isPostClose/);
-  assert.match(closureRoute, /Mecánico declaró que no utilizó aceites\/fluidos posteriormente al cierre/);
+  assert.match(closureRoute, /p_post_close_correction:body\.post_close_correction===true/);
+  assert.match(reviewUi, /post_close_correction: status === 'completed'/);
+  assert.match(fluidSql, /'declaration_post_close',postclose/);
+  assert.match(fluidSql, /Declaración posterior al cierre/);
   assert.doesNotMatch(closureRoute, /\.update\(\{\s*status:/);
 });
 

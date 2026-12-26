@@ -1,12 +1,15 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } from '@/lib/maintenance/atomic-close-api.mjs';
+import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
 import { canBypassAssignedMaintenanceExecution, requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
 
 export async function POST(request: NextRequest) {
+  if(!atomicClosePreviewAllowed(process.env)){const result=atomicCloseUnavailable();return NextResponse.json(result.body,{status:result.status});}
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
@@ -51,6 +54,8 @@ export async function POST(request: NextRequest) {
       if (!unavailableReason) return NextResponse.json({ error: 'Indica por qué el horómetro no está disponible' }, { status: 400 });
     }
 
+    const gate=await requireOperationalMaintenanceWorkOrder(context.supabase,context.organizationId,workOrderId);
+    if(!gate.ok)return NextResponse.json({error:gate.error,record_scope:gate.scope},{status:gate.status});
     const { data: workOrder, error: workOrderError } = await context.supabase
       .from('maintenance_work_orders')
       .select('id,organization_id,canonical_asset_id,status')
@@ -61,95 +66,11 @@ export async function POST(request: NextRequest) {
     if (!workOrder) return NextResponse.json({ error: 'OT no pertenece a la organización' }, { status: 404 });
 
     const recordedAtIso = recordedAt ? new Date(recordedAt).toISOString() : new Date().toISOString();
-    const { data, error } = await context.supabase.rpc('record_work_order_runtime_evidence_v1', {
-      p_work_order_id: workOrderId,
-      p_meter_hours: meterHours,
-      p_recorded_at: recordedAtIso,
-      p_unavailable_reason: unavailableReason,
-      p_notes: notes,
+    const {data,error}=await context.supabase.rpc('motil_record_runtime_evidence_preview_v2',{
+      p_org:context.organizationId,p_work_order_id:workOrderId,p_meter_hours:meterHours,p_recorded_at:recordedAtIso,p_unavailable_reason:unavailableReason,p_notes:notes,
     });
-
-    if (!error) return NextResponse.json({ evidenceId: data, mode });
-
-    // Compatibility fallback for valid maintenance users while the production
-    // RPC still carries the legacy user_roles-only authorization model.
-    if (!String(error.message || '').toLowerCase().includes('sin permisos')) throw error;
-    if (!workOrder.canonical_asset_id) {
-      return NextResponse.json({ error: 'La OT no tiene activo canónico' }, { status: 409 });
-    }
-    if (String(workOrder.status || '').toLowerCase() === 'completed') {
-      return NextResponse.json({ error: 'La OT ya está cerrada' }, { status: 409 });
-    }
-
-    let runtimeReadingId: string | null = null;
-    if (mode === 'meter_reading') {
-      const { data: reading, error: readingError } = await context.supabase
-        .from('asset_runtime_readings')
-        .insert({
-          organization_id: context.organizationId,
-          canonical_asset_id: workOrder.canonical_asset_id,
-          meter_hours: meterHours,
-          recorded_at: recordedAtIso,
-          source_type: 'manual',
-          source_reference: `work_order_close:${workOrderId}`,
-          notes,
-          recorded_by: context.userId,
-        })
-        .select('id')
-        .single();
-      if (readingError) throw readingError;
-      runtimeReadingId = reading.id;
-    }
-
-    const evidencePayload = {
-      organization_id: context.organizationId,
-      work_order_id: workOrderId,
-      canonical_asset_id: workOrder.canonical_asset_id,
-      evidence_status: mode,
-      runtime_reading_id: runtimeReadingId,
-      unavailable_reason: mode === 'not_available' ? unavailableReason : null,
-      notes,
-      recorded_by: context.userId,
-      recorded_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
-    const { data: evidence, error: evidenceError } = await context.supabase
-      .from('work_order_runtime_evidence')
-      .upsert(evidencePayload, { onConflict: 'work_order_id' })
-      .select('id')
-      .single();
-
-    if (evidenceError) {
-      if (runtimeReadingId) {
-        await context.supabase
-          .from('asset_runtime_readings')
-          .delete()
-          .eq('organization_id', context.organizationId)
-          .eq('id', runtimeReadingId);
-      }
-      throw evidenceError;
-    }
-
-    const { error: eventError } = await context.supabase.from('work_order_events').insert({
-      organization_id: context.organizationId,
-      work_order_id: workOrderId,
-      canonical_asset_id: workOrder.canonical_asset_id,
-      event_type: 'runtime_evidence_recorded',
-      actor_id: context.userId,
-      actor_name: context.userName || context.userEmail || null,
-      source_table: 'work_order_runtime_evidence',
-      source_record_id: evidence.id,
-      summary: 'Evidencia de horómetro registrada para cierre',
-      payload: {
-        status: mode,
-        runtime_reading_id: runtimeReadingId,
-        authorization_path: 'assigned_executor_fallback',
-      },
-    });
-    if (eventError) throw eventError;
-
-    return NextResponse.json({ evidenceId: evidence.id, mode });
+    if(error){const result=atomicWriterError(error);return NextResponse.json(result.body,{status:result.status});}
+    return NextResponse.json({evidenceId:data,mode});
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'No se pudo registrar la evidencia de horómetro' }, { status: 500 });
   }

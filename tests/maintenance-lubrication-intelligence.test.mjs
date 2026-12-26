@@ -5,6 +5,7 @@ import test from 'node:test';
 const migration = readFileSync(new URL('../supabase/migrations/20261103195000_maintenance_lubrication_intelligence.sql', import.meta.url), 'utf8');
 const intelligence = readFileSync(new URL('../app/api/maintenance/lubrication/intelligence/route.ts', import.meta.url), 'utf8');
 const fluids = readFileSync(new URL('../app/api/maintenance/work-orders/[id]/fluids/route.ts', import.meta.url), 'utf8');
+const fluidSql = readFileSync(new URL('../docs/production/sql/maintenance-fluid-writers-v2.review.sql', import.meta.url), 'utf8');
 const plans = readFileSync(new URL('../app/api/maintenance/lubrication/plans/route.ts', import.meta.url), 'utf8');
 const view = readFileSync(new URL('../components/maintenance/maintenance-lubrication-intelligence.tsx', import.meta.url), 'utf8');
 const workOrder = readFileSync(new URL('../components/maintenance/work-order-detail.tsx', import.meta.url), 'utf8');
@@ -13,7 +14,9 @@ test('fluid usage and plans are process records, while Bodega remains canonical'
   assert.match(migration, /maintenance_fluid_usage_records/);
   assert.match(migration, /maintenance_fluid_plans/);
   assert.match(migration, /inventory remains canonical in Bodega/);
-  assert.match(fluids, /inventoryMutated: false/);
+  assert.match(fluids, /motil_record_fluid_usage_v2/);
+  assert.match(fluidSql, /'inventoryMutated',false/);
+  assert.doesNotMatch(fluidSql, /(?:UPDATE|INSERT INTO|DELETE FROM) public\.inventory_intelligence_position_v1/i);
   assert.doesNotMatch(fluids, /from\('inventory_intelligence_position_v1'\)\.update\(/);
   assert.doesNotMatch(fluids, /from\('inventory_intelligence_position_v1'\)\.insert\(/);
   assert.doesNotMatch(fluids, /from\('inventory_intelligence_position_v1'\)\.delete\(/);
@@ -52,7 +55,7 @@ test('planner quantities are explicit and sourceable, never inferred from produc
 test('work orders capture fluid input beside waste output', () => {
   assert.match(workOrder, /WorkOrderFluidUsagePanel/);
   assert.match(workOrder, /WorkOrderWastePanel/);
-  assert.match(fluids, /fluid_usage_reported/);
+  assert.match(fluidSql, /fluid_usage_reported/);
 });
 
 test('warehouse planning uses canonical lubricant inventory and explicit conversion', () => {

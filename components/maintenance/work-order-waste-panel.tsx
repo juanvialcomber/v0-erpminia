@@ -70,7 +70,7 @@ export function WorkOrderWastePanel({ workOrderId, readOnly = false }: { workOrd
   );
   const rows = (data?.data || []) as WasteRow[];
   const canEdit = Boolean(data?.canEdit) && !readOnly;
-  const canAdd = !readOnly && (Boolean(data?.canAdd) || canEdit);
+  const canAdd = !readOnly && data?.canAdd === true;
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
@@ -225,3 +225,4 @@ export function WorkOrderWastePanel({ workOrderId, readOnly = false }: { workOrd
     </Card>
   );
 }
+

@@ -21,7 +21,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         .maybeSingle(),
       context.supabase
         .from('work_order_closure_cost_snapshots')
-        .select('closure_sequence,canonical_asset_id,cost_center_id,parts_cost,labor_cost,effective_external_cost,procurement_received_cost,procurement_currency,procurement_currency_count,total_cost,external_cost_basis,closed_at')
+        .select('closure_sequence,canonical_asset_id,cost_center_id,parts_cost,labor_cost,external_services_cost,legacy_external_cost,effective_external_cost,procurement_received_cost,procurement_currency,procurement_currency_count,total_cost,external_cost_basis,closed_at')
         .eq('organization_id', context.organizationId)
         .eq('work_order_id', id)
         .order('closure_sequence', { ascending: false })
@@ -30,9 +30,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (costError) throw costError;
     if (snapshotError) throw snapshotError;
     if (!cost) return NextResponse.json({ error: 'No se encontró la orden de trabajo' }, { status: 404 });
-    return NextResponse.json({ data: cost, latestSnapshot: snapshots?.[0] || null });
+    const snapshot=snapshots?.[0] || null;
+    const closed=cost.status==='completed';
+    const source=closed?snapshot:cost;
+    const conflict=closed?snapshot?.external_cost_basis==='conflict':cost.external_cost_conflict===true;
+    const projection={...cost,parts_cost:source?.parts_cost??null,labor_cost:source?.labor_cost??null,effective_external_cost:conflict?null:source?.effective_external_cost??null,external_services_cost:source?.external_services_cost??null,legacy_external_cost:source?.legacy_external_cost??null,total_cost:conflict?null:source?.total_cost??null,external_cost_basis:source?.external_cost_basis??null,external_cost_conflict:conflict,procurement_received_cost:source?.procurement_received_cost??null,procurement_currency:source?.procurement_currency??null,procurement_currency_count:source?.procurement_currency_count??null,cost_source:source?(closed?'closure_snapshot':'live'):'unavailable'};
+    return NextResponse.json({ data: projection, latestSnapshot: snapshot });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudo cargar el costo final de la orden';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+

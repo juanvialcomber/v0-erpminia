@@ -88,21 +88,12 @@ export class WorkOrderService {
     if (error) throw error;
   }
 
-  static async completeWorkOrder(woId: string, data: { actualDurationHours: number; rootCause?: string; notes?: string }) {
-    const now = new Date().toISOString();
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from('maintenance_work_orders')
-      .update({
-        status: 'completed',
-        completion_date: now,
-        actual_duration_hours: data.actualDurationHours,
-        root_cause: data.rootCause,
-        preventive_actions: data.notes,
-      })
-      .eq('id', woId);
-
-    if (error) throw error;
+  // Compatibility method: closure has one authorized flow. Never write a
+  // terminal status through a service-key helper without its actor and receipt.
+  static async completeWorkOrder(woId: string, data: { actualDurationHours: number; rootCause?: string; notes?: string }): Promise<never> {
+    void woId;
+    void data;
+    throw Object.assign(new Error('Usa el flujo de cierre autorizado de la OT.'), { code: 'CLOSE_CANONICAL_FLOW_REQUIRED' });
   }
 
   static async getMTTRStats(organizationId: string) {
@@ -124,3 +115,4 @@ export class WorkOrderService {
     };
   }
 }
+

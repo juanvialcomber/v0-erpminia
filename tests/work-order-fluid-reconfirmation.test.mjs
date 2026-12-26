@@ -63,7 +63,9 @@ test('queue and close API share the mechanic declaration consistency check', () 
   const close = readFileSync(resolve('app/api/maintenance/work-orders/[id]/close/route.ts'), 'utf8');
   const ui = readFileSync(resolve('components/maintenance/progressive-work-order-close-queue.tsx'), 'utf8');
   assert.match(queue, /isFluidClosureDeclarationCurrent/);
-  assert.match(close, /isFluidClosureDeclarationCurrent/);
+  const preview=readFileSync(resolve('docs/production/sql/maintenance-close-preview-v1.review.sql'),'utf8');
+  assert.match(queue, /equalEvidenceSignature/);
+  assert.match(preview, /v_decl.payload->'evidence_signature' IS DISTINCT FROM v_signature/);
   assert.match(queue, /fluid_closure_reconfirmation_required/);
   assert.match(queue, /record_fluid_closure/);
   assert.match(ui, /fluid_closure_reconfirmation_required/);
@@ -71,7 +73,7 @@ test('queue and close API share the mechanic declaration consistency check', () 
   assert.match(queue, /eq\('organization_id', context\.organizationId\)/);
   assert.match(queue, /offset \+ 50/);
   assert.match(close, /requireAssignedMaintenanceExecution/);
-  assert.match(close, /close_work_order_safely/);
+  assert.match(close, /executeAtomicClose/);
 });
 
 test('the previously activated optional-materials migration has valid SQL delimiters', () => {

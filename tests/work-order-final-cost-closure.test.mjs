@@ -41,7 +41,9 @@ test('external service cost cannot silently duplicate legacy external cost', () 
 test('maintenance execution reads the final cost source', () => {
   assert.match(executionRoute, /from\('work_order_final_cost_v1'\)/);
   assert.match(executionRoute, /work_order_closure_cost_snapshots/);
-  assert.match(executionRoute, /external_cost: cost\.effective_external_cost/);
+  assert.match(executionRoute, /external_cost: conflict \? null : source\?\.effective_external_cost \?\? null/);
+  assert.match(executionRoute, /const source = closed \? snapshot : cost/);
+  assert.match(executionRoute, /cost_source: source \? \(closed \? 'closure_snapshot' : 'live'\) : 'unavailable'/);
 });
 
 test('final cost endpoint is tenant scoped', () => {
@@ -50,3 +52,4 @@ test('final cost endpoint is tenant scoped', () => {
   assert.match(finalCostRoute, /work_order_final_cost_v1/);
   assert.match(finalCostRoute, /work_order_closure_cost_snapshots/);
 });
+

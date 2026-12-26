@@ -1,7 +1,44 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getOrganizationContext } from '@/lib/api/organization-context';
+import { getOrganizationContext, type OrganizationSuccessContext } from '@/lib/api/organization-context';
+import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
+import { getMaintenanceWorkOrderCreationCapability } from '@/lib/maintenance/work-order-create-access';
+import { resolveWorkshopHeadScope } from '@/lib/maintenance/workshop-site-scope';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } from '@/lib/maintenance/atomic-close-api.mjs';
+
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function calendarDate(value:unknown):value is string{
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const ms=Date.parse(value+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value;
+}
+async function planningAccess(context:OrganizationSuccessContext){
+ const [operations,resources,workshop]=await Promise.all([
+   getModuleAccessLevel(context.userId,context.role,MODULE_KEYS.MANT_OPERACIONES),
+   getModuleAccessLevel(context.userId,context.role,MODULE_KEYS.MANT_RECURSOS),
+   resolveWorkshopHeadScope(context),
+ ]);
+ // The aggregate dashboard presently includes all sites. Workshop heads and
+ // execution profiles must not receive cross-site planning data.
+ const canRead=context.role!=='tecnico'&&!workshop.isWorkshopHead&&['ED','LEC'].includes(operations);
+ const creator=context.role!=='tecnico'&&operations==='ED'?await getMaintenanceWorkOrderCreationCapability(context):null;
+ return {canRead,canReplan:creator?.canCreate===true,canManageWindows:context.role!=='tecnico'&&!workshop.isWorkshopHead&&resources==='ED'};
+}
+function planningError(error:{message?:string;code?:string}){
+ const messages:Record<string,string>={
+ PLANNING_ORDER_NOT_REPLANNABLE:'La OT ya tiene ejecución o no admite reprogramación.',
+ PLANNING_PREIMAGE_CHANGED:'La programación cambió. Actualiza y vuelve a seleccionar la OT.',
+ PLANNING_ASSIGNEE_UNAVAILABLE:'La persona seleccionada no está activa y vinculada.',
+ PLANNING_ASSIGNEE_SUPPORT_CONFLICT:'Retira primero al responsable de los apoyos de esta OT.',
+ PLANNING_PERSON_DOUBLE_BOOKED:'La persona ya tiene otra OT programada ese día.',
+ PLANNING_ASSET_DOUBLE_BOOKED:'El equipo ya tiene otra OT programada ese día.',
+ PLANNING_RESOURCE_UNAVAILABLE:'La persona o el equipo no está disponible en esa fecha.',
+ PLANNING_RESOURCE_SCOPE_DENIED:'El recurso no pertenece a la organización activa.',
+ };
+ if(error.message&&Object.hasOwn(messages,error.message))return NextResponse.json({error:messages[error.message],code:error.message},{status:error.code==='42501'?403:409});
+ if(error.message==='CLOSE_PREVIEW_UNAVAILABLE'){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
+ const r=atomicWriterError(error);return NextResponse.json(r.body,{status:r.status});
+}
 
 const CLOSED_STATUSES = new Set(['completed', 'closed', 'cancelled', 'canceled']);
 
@@ -16,6 +53,9 @@ type WorkOrderRow = {
   assigned_person_id: string | null;
   assigned_to_name: string | null;
   canonical_asset_id: string | null;
+  asset_id: string | null;
+  updated_at: string | null;
+  timer_status: string | null;
 };
 
 type WindowRow = {
@@ -39,6 +79,12 @@ function normalizeStatus(value: string | null | undefined) {
 export async function GET(request: NextRequest) {
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  const access=await planningAccess(context);
+  if(!access.canRead)return NextResponse.json({error:'No tienes acceso a la planificación general de mantenimiento.'},{status:403});
+  let planningMutationReady=false;
+  if(atomicClosePreviewAllowed(process.env)){
+    try{const result=await context.supabase.rpc('motil_planning_preview_ready_v1');planningMutationReady=!result.error&&result.data===true;}catch{/* Fail closed; retain read-only dashboard. */}
+  }
 
   const from = new Date();
   from.setHours(0, 0, 0, 0);
@@ -53,7 +99,7 @@ export async function GET(request: NextRequest) {
   const [workOrdersResult, preventiveResult, peopleResult, assetsResult, windowsResult, priorityResult, standardPlansResult] = await Promise.all([
     context.supabase
       .from('maintenance_work_orders')
-      .select('id, work_order_number, title, status, priority, scheduled_date, planned_duration_hours, assigned_person_id, assigned_to_name, canonical_asset_id')
+      .select('id, work_order_number, title, status, priority, scheduled_date, planned_duration_hours, assigned_person_id, assigned_to_name, canonical_asset_id, asset_id, updated_at, timer_status')
       .eq('organization_id', context.organizationId)
       .gte('scheduled_date', fromDate)
       .lte('scheduled_date', untilDate)
@@ -75,10 +121,10 @@ export async function GET(request: NextRequest) {
       .order('full_name', { ascending: true })
       .limit(1000),
     context.supabase
-      .from('maintenance_assets')
-      .select('id, asset_code, asset_name, asset_type, location, status, criticality')
+      .from('maintenance_canonical_assets_v1')
+      .select('id, asset_code, name, asset_type')
       .eq('organization_id', context.organizationId)
-      .order('asset_name', { ascending: true })
+      .order('name', { ascending: true })
       .limit(1000),
     context.supabase
       .from('maintenance_resource_windows')
@@ -165,7 +211,7 @@ export async function GET(request: NextRequest) {
       const blocked = windows.some(
         (window) =>
           window.resource_type === 'asset' &&
-          window.resource_id === workOrder.canonical_asset_id &&
+          (window.resource_id === workOrder.canonical_asset_id || window.resource_id === workOrder.asset_id) &&
           window.availability === 'unavailable' &&
           dateInWindow(workOrder.scheduled_date, window),
       );
@@ -271,153 +317,44 @@ export async function GET(request: NextRequest) {
     workOrders,
     preventive: preventiveResult.data || [],
     people: peopleResult.data || [],
-    assets: assetsResult.data || [],
+    assets: (assetsResult.data || []).map(row=>({...row,asset_name:row.name,criticality:null})),
     windows,
     conflicts,
     capacity: Array.from(plannedHoursByPerson.entries()).map(([personId, plannedHours]) => ({ personId, plannedHours })),
     weeklyDecisions,
     weeklySummary,
+    canReplan: access.canReplan && planningMutationReady,
+    canManageWindows: access.canManageWindows && planningMutationReady,
+    planningMutationReady,
     source: 'canonical',
   });
 }
 
-export async function POST(request: NextRequest) {
-  const context = await getOrganizationContext(request);
-  if (!context.ok) return context.response;
-
-  const body = await request.json().catch(() => null);
-  const resourceType = body?.resourceType === 'person' || body?.resourceType === 'asset' ? body.resourceType : null;
-  const resourceId = typeof body?.resourceId === 'string' ? body.resourceId : null;
-  const startDate = typeof body?.startDate === 'string' ? body.startDate : null;
-  const endDate = typeof body?.endDate === 'string' ? body.endDate : null;
-  const availability = body?.availability === 'available' ? 'available' : 'unavailable';
-  const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : null;
-
-  if (!resourceType || !resourceId || !startDate || !endDate || endDate < startDate) {
-    return NextResponse.json({ error: 'Completa el recurso y un rango de fechas válido.' }, { status: 400 });
-  }
-
-  const sourceTable = resourceType === 'person' ? 'people' : 'maintenance_assets';
-  const { data: resource, error: resourceError } = await context.supabase
-    .from(sourceTable)
-    .select('id')
-    .eq('id', resourceId)
-    .eq('organization_id', context.organizationId)
-    .maybeSingle();
-
-  if (resourceError || !resource) {
-    return NextResponse.json({ error: 'El recurso no pertenece a la organización activa.' }, { status: 400 });
-  }
-
-  const { data, error } = await context.supabase
-    .from('maintenance_resource_windows')
-    .insert({
-      organization_id: context.organizationId,
-      resource_type: resourceType,
-      resource_id: resourceId,
-      start_date: startDate,
-      end_date: endDate,
-      availability,
-      reason,
-      created_by: context.userId,
-    })
-    .select('id, resource_type, resource_id, start_date, end_date, availability, reason')
-    .single();
-
-  if (error) return NextResponse.json({ error: 'No se pudo guardar la ventana de disponibilidad.' }, { status: 500 });
-  return NextResponse.json({ window: data }, { status: 201 });
+export async function POST(request:NextRequest){
+ if(!atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
+ const context=await getOrganizationContext(request);if(!context.ok)return context.response;
+ try{
+  const access=await planningAccess(context);if(!access.canManageWindows)return NextResponse.json({error:'No tienes permiso para registrar ventanas de disponibilidad.'},{status:403});
+  const b=await request.json().catch(()=>null);
+  if(!b||!['person','asset'].includes(b.resourceType)||typeof b.resourceId!=='string'||!UUID.test(b.resourceId)||!calendarDate(b.startDate)||!calendarDate(b.endDate)||b.endDate<b.startDate||!['available','unavailable'].includes(b.availability))return NextResponse.json({error:'Completa el recurso y un rango de fechas válido.'},{status:400});
+  const {data,error}=await context.supabase.rpc('motil_planning_window_preview_v1',{p_org:context.organizationId,p_type:b.resourceType,p_resource:b.resourceId,p_from:b.startDate,p_until:b.endDate,p_availability:b.availability,p_reason:typeof b.reason==='string'?b.reason:null});
+  if(error)return planningError(error);
+  if(!data?.window?.id||data.window.resource_id!==b.resourceId)return NextResponse.json({error:'No se pudo confirmar la disponibilidad. Actualiza antes de reintentar.'},{status:503});
+  return NextResponse.json(data,{status:data.alreadyRecorded?200:201});
+ }catch{return NextResponse.json({error:'No se pudo confirmar la disponibilidad. Actualiza antes de reintentar.'},{status:503});}
 }
 
-export async function PATCH(request: NextRequest) {
-  const context = await getOrganizationContext(request);
-  if (!context.ok) return context.response;
-
-  const body = await request.json().catch(() => null);
-  const workOrderId = typeof body?.workOrderId === 'string' ? body.workOrderId : null;
-  const scheduledDate = typeof body?.scheduledDate === 'string' ? body.scheduledDate : null;
-  const assignedPersonId = typeof body?.assignedPersonId === 'string' && body.assignedPersonId ? body.assignedPersonId : null;
-
-  if (!workOrderId || !scheduledDate) {
-    return NextResponse.json({ error: 'Selecciona una OT y una fecha.' }, { status: 400 });
-  }
-
-  const { data: workOrder, error: workOrderError } = await context.supabase
-    .from('maintenance_work_orders')
-    .select('id, canonical_asset_id, status')
-    .eq('id', workOrderId)
-    .eq('organization_id', context.organizationId)
-    .maybeSingle();
-
-  if (workOrderError || !workOrder || CLOSED_STATUSES.has(normalizeStatus(workOrder.status))) {
-    return NextResponse.json({ error: 'La OT no está disponible para programación.' }, { status: 400 });
-  }
-
-  let assignedToName: string | null = null;
-  if (assignedPersonId) {
-    const { data: person } = await context.supabase
-      .from('people')
-      .select('id, full_name')
-      .eq('id', assignedPersonId)
-      .eq('organization_id', context.organizationId)
-      .maybeSingle();
-    if (!person) return NextResponse.json({ error: 'La persona seleccionada no pertenece a la organización.' }, { status: 400 });
-    assignedToName = person.full_name || null;
-  }
-
-  const conflictMessages: string[] = [];
-  if (assignedPersonId) {
-    const { data: personOrders } = await context.supabase
-      .from('maintenance_work_orders')
-      .select('id, status')
-      .eq('organization_id', context.organizationId)
-      .eq('assigned_person_id', assignedPersonId)
-      .eq('scheduled_date', scheduledDate)
-      .neq('id', workOrderId);
-    if ((personOrders || []).some((row: any) => !CLOSED_STATUSES.has(normalizeStatus(row.status)))) {
-      conflictMessages.push('La persona ya tiene otra OT programada ese día.');
-    }
-  }
-
-  if (workOrder.canonical_asset_id) {
-    const { data: assetOrders } = await context.supabase
-      .from('maintenance_work_orders')
-      .select('id, status')
-      .eq('organization_id', context.organizationId)
-      .eq('canonical_asset_id', workOrder.canonical_asset_id)
-      .eq('scheduled_date', scheduledDate)
-      .neq('id', workOrderId);
-    if ((assetOrders || []).some((row: any) => !CLOSED_STATUSES.has(normalizeStatus(row.status)))) {
-      conflictMessages.push('El equipo ya tiene otra OT programada ese día.');
-    }
-  }
-
-  const resourceIds = [assignedPersonId, workOrder.canonical_asset_id].filter(Boolean) as string[];
-  if (resourceIds.length > 0) {
-    const { data: blockedWindows } = await context.supabase
-      .from('maintenance_resource_windows')
-      .select('resource_type, resource_id, reason')
-      .eq('organization_id', context.organizationId)
-      .eq('availability', 'unavailable')
-      .in('resource_id', resourceIds)
-      .lte('start_date', scheduledDate)
-      .gte('end_date', scheduledDate);
-    for (const window of blockedWindows || []) {
-      conflictMessages.push(window.resource_type === 'person' ? 'La persona no está disponible ese día.' : 'El equipo no está disponible ese día.');
-    }
-  }
-
-  if (conflictMessages.length > 0) {
-    return NextResponse.json({ error: 'Conflicto de planificación.', conflicts: Array.from(new Set(conflictMessages)) }, { status: 409 });
-  }
-
-  const { data, error } = await context.supabase
-    .from('maintenance_work_orders')
-    .update({ scheduled_date: scheduledDate, assigned_person_id: assignedPersonId, assigned_to_name: assignedToName, updated_at: new Date().toISOString() })
-    .eq('id', workOrderId)
-    .eq('organization_id', context.organizationId)
-    .select('id, work_order_number, scheduled_date, assigned_person_id, assigned_to_name')
-    .single();
-
-  if (error) return NextResponse.json({ error: 'No se pudo actualizar la programación.' }, { status: 500 });
-  return NextResponse.json({ workOrder: data });
+export async function PATCH(request:NextRequest){
+ if(!atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
+ const context=await getOrganizationContext(request);if(!context.ok)return context.response;
+ try{
+  const access=await planningAccess(context);if(!access.canReplan)return NextResponse.json({error:'No tienes permiso para reprogramar esta OT.'},{status:403});
+  const b=await request.json().catch(()=>null);
+  if(!b||typeof b.workOrderId!=='string'||!UUID.test(b.workOrderId)||!calendarDate(b.scheduledDate)||!(b.assignedPersonId===null||typeof b.assignedPersonId==='string'&&UUID.test(b.assignedPersonId))||!b.expected||typeof b.expected!=='object'||Array.isArray(b.expected))return NextResponse.json({error:'Selecciona una OT, fecha y programación vigente.'},{status:400});
+  const {data,error}=await context.supabase.rpc('motil_planning_replan_preview_v1',{p_org:context.organizationId,p_ot:b.workOrderId,p_scheduled:b.scheduledDate,p_assigned:b.assignedPersonId,p_expected:b.expected});
+  if(error)return planningError(error);
+  if(data?.workOrder?.id!==b.workOrderId||data?.unchanged!==true&&!data?.event_id)return NextResponse.json({error:'No se pudo confirmar la programación. Actualiza antes de reintentar.'},{status:503});
+  return NextResponse.json(data);
+ }catch{return NextResponse.json({error:'No se pudo confirmar la programación. Actualiza antes de reintentar.'},{status:503});}
 }
+

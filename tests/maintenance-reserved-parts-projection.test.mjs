@@ -12,7 +12,7 @@ const WO = '22222222-2222-4222-8222-222222222222';
 const PRODUCT = '33333333-3333-4333-8333-333333333333';
 const STOCK = '44444444-4444-4444-8444-444444444444';
 
-function makeCase({ access = true, sameOrg = true, productError = null, scope = 'operational' } = {}) {
+function makeCase({ access = true, sameOrg = true, productError = null, scope = 'operational', preview = true, installData = {id:'part-1',quantity_installed:2}, costData = { parts_cost:10,total_cost:10 } } = {}) {
   const calls = [];
   const fixtures = {
     work_order_parts: { data: [{
@@ -49,10 +49,11 @@ function makeCase({ access = true, sameOrg = true, productError = null, scope = 
     },
     rpc(name, args) {
       calls.push({ rpc: name });
+      if(name==='motil_execution_part_preview_v1') { assert.equal(args.p_org,ORG);assert.equal(args.p_ot,WO);assert.equal(args.p_part,'part-1');assert.equal(args.p_action,'install_part');assert.equal(args.p_quantity,1);return Promise.resolve({data:installData,error:null}); }
       assert.equal(name, 'get_work_order_cost_summary');
       assert.equal(args.p_organization_id, ORG);
       assert.equal(args.p_work_order_id, WO);
-      return Promise.resolve({ data: { parts_cost: 10, total_cost: 10 }, error: null });
+      return Promise.resolve({ data: costData, error: null });
     },
   };
   const transpiled = typescript.transpileModule(source, {
@@ -65,6 +66,7 @@ function makeCase({ access = true, sameOrg = true, productError = null, scope = 
     'next/server': {
       NextResponse: { json(body, options = {}) { return { body, status: options.status || 200 }; } },
     },
+    '@/lib/maintenance/atomic-close-api.mjs': { atomicClosePreviewAllowed:()=>preview,atomicCloseUnavailable:()=>({body:{error:'preview only'},status:503}),atomicWriterError:()=>({body:{error:'failed'},status:409}) },
     '@/lib/api/organization-context': {
       getOrganizationContext: async () => ({ ok: true, userId: USER, organizationId: ORG, supabase }),
     },
@@ -80,7 +82,7 @@ function makeCase({ access = true, sameOrg = true, productError = null, scope = 
     },
   };
   runInNewContext(transpiled.outputText, {
-    module, exports: module.exports, console,
+    module, exports: module.exports, console, process:{env:{}},
     require(name) {
       if (!modules[name]) throw new Error('Unexpected module ' + name);
       return modules[name];
@@ -88,6 +90,7 @@ function makeCase({ access = true, sameOrg = true, productError = null, scope = 
   }, { filename: 'reserve-parts.js' });
   return {
     GET: () => module.exports.GET({}, { params: Promise.resolve({ id: WO }) }),
+    PATCH: () => module.exports.PATCH({json:async()=>({action:'install',partRecordId:'part-1',quantity:1})},{params:Promise.resolve({id:WO})}),
     calls,
   };
 }
@@ -132,3 +135,9 @@ test('historical OT remains read-only but its part history is visible', async ()
   assert.equal(result.body.canEdit, false);
   assert.equal(result.body.record_scope, 'historical');
 });
+
+test('unknown cost remains null; known zero remains zero',async()=>{const r=await makeCase({costData:{parts_cost:0,total_cost:null,external_cost:null,labor_cost:0}}).GET();assert.equal(r.status,200);assert.equal(r.body.totals.cost,0);assert.equal(r.body.costSummary.external,null);assert.equal(r.body.costSummary.total,null);assert.equal(r.body.costSummary.labor,0);});
+test('legacy parts install is preview-only and invokes exactly one scoped canonical writer',async()=>{const blocked=makeCase({preview:false});assert.equal((await blocked.PATCH()).status,503);assert.equal(blocked.calls.length,0);const allowed=makeCase();const r=await allowed.PATCH();assert.equal(r.status,200);assert.equal(r.body.installed,true);assert.equal(r.body.data.id,'part-1');assert.deepEqual(allowed.calls,[{rpc:'motil_execution_part_preview_v1'}]);});
+
+
+test('install refuses mismatched actor scope and does not report a malformed receipt as successful',async()=>{const denied=makeCase({sameOrg:false});assert.equal((await denied.PATCH()).status,403);assert.equal(denied.calls.length,0);const uncertain=makeCase({installData:null});const r=await uncertain.PATCH();assert.equal(r.status,503);assert.equal(r.body.code,'PART_RESULT_UNKNOWN');assert.deepEqual(uncertain.calls,[{rpc:'motil_execution_part_preview_v1'}]);});

@@ -23,8 +23,10 @@ const fetcher = async (url: string) => {
   return payload;
 };
 
-const money = (value: number | string | null | undefined) =>
-  `$${Number(value || 0).toLocaleString('es-CL', { maximumFractionDigits: 0 })}`;
+const money = (value: number | string | null | undefined) => {
+  if (value == null || value === '' || !Number.isFinite(Number(value))) return 'No disponible';
+  return `$${Number(value).toLocaleString('es-CL', { maximumFractionDigits: 0 })}`;
+};
 
 const dateLabel = (value?: string | null) =>
   formatWorkOrderDate(value) || 'Sin fecha';
@@ -350,7 +352,7 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div><p className="text-xs text-muted-foreground">Personal asignado</p><p className="mt-1 font-medium">{workOrder.assigned_to_name || 'Sin asignar'}</p><p className="text-xs text-muted-foreground">{labor.length ? `${labor.length} registro(s) de mano de obra` : 'Horas de mano de obra sin registrar'}</p></div>
-            <div><p className="text-xs text-muted-foreground">Costo registrado</p><p className="mt-1 font-medium">{Number(costs.total_cost || 0) > 0 ? money(costs.total_cost) : 'Pendiente de valorización'}</p></div>
+            <div><p className="text-xs text-muted-foreground">Costo registrado</p><p className="mt-1 font-medium">{costs.external_cost_conflict ? 'Por conciliar' : costs.total_cost == null ? 'Pendiente de valorización' : money(costs.total_cost)}</p></div>
           </div>
           {workOrder.canonical_asset_id ? <section className="grid grid-cols-2 gap-4 rounded-lg border p-4 print:break-inside-avoid" aria-label="Lecturas del equipo">
             <div>Lectura de entrada: <strong>{formatWorkOrderMeter(workOrder.meter_reading, workOrder.meter_unit)}</strong></div>
@@ -406,7 +408,7 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
       {!readOnly ? (
         <>
       <Card className="shadow-none">
-        <CardHeader><CardTitle className="text-base">Costo real de la orden</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Costo real de la orden</CardTitle>{costs.external_cost_conflict ? <p role="status" className="text-sm text-destructive">Hay costos externos legados y servicios registrados sin conciliación. No se suman ni se considera el total confirmado.</p> : costs.cost_source === 'unavailable' ? <p role="status" className="text-sm text-muted-foreground">No hay evidencia de costo disponible para esta orden.</p> : costs.cost_source === 'closure_snapshot' ? <p className="text-xs text-muted-foreground">Costos guardados en el cierre.</p> : null}</CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
             ['Repuestos instalados', costs.parts_cost],
@@ -416,7 +418,7 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
           ].map(([label, value]) => (
             <div key={String(label)} className="rounded-lg border p-4">
               <p className="text-xs text-muted-foreground">{String(label)}</p>
-              <p className="mt-1 text-xl font-semibold">{money(value as number)}</p>
+              <p className="mt-1 text-xl font-semibold">{costs.external_cost_conflict && ['Servicios externos', 'Costo total'].includes(String(label)) ? 'Por conciliar' : money(value as number | null)}</p>
             </div>
           ))}
         </CardContent>
@@ -517,3 +519,4 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
     </div>
   );
 }
+

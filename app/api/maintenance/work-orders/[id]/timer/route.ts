@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed, atomicCloseUnavailable } from '@/lib/maintenance/atomic-close-api.mjs';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
@@ -12,12 +13,16 @@ const TIMER_ACTIONS = new Set(['play', 'pause', 'resume', 'terminate', 'recover_
 function timerErrorResponse(error: { code?: string; message?: string } | null | undefined) {
   if (error?.code === 'P0002') return NextResponse.json({ ok: false, error: 'WO not found' }, { status: 404 });
   if (error?.code === '22023') return NextResponse.json({ ok: false, error: error.message || 'Invalid action' }, { status: 400 });
+  if (error?.code === '42501') return NextResponse.json({ ok: false, error: 'No tienes autorización para cambiar este cronómetro.' }, { status: 403 });
+  if (error?.message === 'TIMER_RECOVERY_REQUIRED') return NextResponse.json({ ok: false, error: 'Confirma la fecha y hora real de pausa para no acumular horas que no se trabajaron.' }, { status: 409 });
+  if (error?.message === 'TIMER_ORDER_NOT_ACTIVE') return NextResponse.json({ ok: false, error: 'La OT no está disponible para registrar tiempo.' }, { status: 409 });
   if (error?.code === '55000') return NextResponse.json({ ok: false, error: error.message || 'Invalid timer transition' }, { status: 409 });
   if (error?.code === '23505') return NextResponse.json({ ok: false, error: 'Ya existe otra OT registrando tiempo para esta persona. Pausa la OT actual antes de continuar.' }, { status: 409 });
   return NextResponse.json({ ok: false, error: error?.message || 'Internal server error' }, { status: 500 });
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if(!atomicClosePreviewAllowed(process.env)){const result=atomicCloseUnavailable();return NextResponse.json(result.body,{status:result.status});}
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
@@ -33,6 +38,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const action = String(body?.action || '');
   const notes = body?.notes?.trim() || null;
   if (!TIMER_ACTIONS.has(action)) return NextResponse.json({ ok: false, error: 'Invalid action' }, { status: 400 });
+  // Only the isolated preview may use the MB-11 candidate. A missing
+  // capability must not silently fall through to the legacy timer writer.
+  if (process.env.VERCEL_ENV === 'preview') {
+    const capability = await context.supabase.rpc('motil_timer_writer_preview_ready_v1');
+    if (capability.error || capability.data !== true) {
+      return NextResponse.json({ ok: false, error: 'El cronómetro no está habilitado en este preview aislado.' }, { status: 503 });
+    }
+  }
+
   if (action === 'recover_stale') {
     const expectedStart = parseTimerRecoveryTimestamp(body?.expectedStart);
     const stoppedAt = parseTimerRecoveryTimestamp(body?.stoppedAt);
@@ -117,7 +131,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const { data: workOrder, error } = await context.supabase
     .from('maintenance_work_orders')
-    .select('id, timer_status, timer_start_time, total_timer_seconds, total_timer_minutes, created_by')
+    .select('id, timer_status, timer_start_time, total_timer_seconds, total_timer_minutes, created_by,status')
     .eq('id', workOrderId)
     .eq('organization_id', context.organizationId)
     .maybeSingle();
@@ -140,7 +154,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const totalMinutes = Math.floor(totalSeconds / 60);
   return NextResponse.json({
     ok: true,
-    canEdit: Boolean(workOrder.created_by) && (assignedExecution.ok || (accessLevel === 'ED' && context.role !== 'tecnico')),
+    canEdit: Boolean(workOrder.created_by) && ['open','assigned','pending','planned','in_progress','paused'].includes(String(workOrder.status || '').toLowerCase()) && (assignedExecution.ok || (accessLevel === 'ED' && context.role !== 'tecnico')),
     record_scope: workOrder.created_by ? 'operational' : 'historical',
     current: {
       timer_status: workOrder.timer_status || 'idle',

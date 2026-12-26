@@ -14,7 +14,8 @@ type CostCenter = {
   name: string;
   full_path: string | null;
   budget_annual: number;
-  budget_available: number;
+  budget_available: number | null;
+  unresolved_work_order_count?: number;
   budget_usage_pct: number | null;
   financial_status: string;
 };
@@ -32,7 +33,7 @@ const fetcher = async (url: string): Promise<Response> => {
   return payload;
 };
 
-const money = (value: unknown) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(Number(value || 0));
+const money = (value: unknown) => value == null || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value)) ? 'No disponible' : new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(Number(value));
 const date = (value: string | null | undefined) => value ? new Intl.DateTimeFormat('es-CL').format(new Date(value)) : '—';
 
 export default function CostCenterProfilePage() {
@@ -61,11 +62,12 @@ export default function CostCenterProfilePage() {
             <h1 className="mt-1 text-2xl font-semibold tracking-tight">{center.name}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{center.full_path || 'Centro de costo canónico'}</p>
           </div>
-          <Badge variant="outline">{center.financial_status}</Badge>
+          <Badge variant="outline">{center.financial_status === 'unresolved_work_order_costs' ? 'Costos por conciliar' : center.financial_status}</Badge>
         </div>
       </section>
 
       <CertifiedFinancialSummary entity="cost-center" id={center.cost_center_code} />
+      {Number(center.unresolved_work_order_count || 0) > 0 ? <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">{center.unresolved_work_order_count} OT con costo sin resolver. El disponible operativo no se calcula con un total incompleto.</p> : null}
 
       <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-2" aria-label="Presupuesto del centro de costo">
         {budgets.map((item) => (
@@ -128,3 +130,4 @@ export default function CostCenterProfilePage() {
     </div>
   );
 }
+

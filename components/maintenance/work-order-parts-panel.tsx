@@ -54,15 +54,16 @@ type MovementRow = {
 };
 
 type CostSummary = {
-  parts?: number;
-  labor?: number;
-  external?: number;
-  total?: number;
+  parts?: number | null;
+  labor?: number | null;
+  external?: number | null;
+  total?: number | null;
   pendingParts?: number;
   openLaborEntries?: number;
 };
 
-function money(value: number) {
+function money(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) return 'No disponible';
   return `$${Number(value || 0).toLocaleString('es-CL')}`;
 }
 
@@ -186,13 +187,13 @@ export function WorkOrderPartsPanel({ workOrderId }: { workOrderId: string }) {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Repuestos instalados</p><p className="mt-1 text-xl font-semibold">{Number(totals.installed || 0)}</p></div>
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Pendientes de confirmar</p><p className="mt-1 text-xl font-semibold">{Number(costs.pendingParts || 0)}</p></div>
-          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Repuestos utilizados</p><p className="mt-1 text-xl font-semibold">{money(Number(costs.parts || 0))}</p></div>
-          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Costo total registrado</p><p className="mt-1 text-xl font-semibold">{money(Number(costs.total || 0))}</p></div>
+          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Repuestos utilizados</p><p className="mt-1 text-xl font-semibold">{money(costs.parts)}</p></div>
+          <div className="rounded-lg border bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Costo total registrado</p><p className="mt-1 text-xl font-semibold">{money(costs.total)}</p></div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Mano de obra</p><p className="mt-1 font-medium">{money(Number(costs.labor || 0))}</p></div>
-          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Servicios externos</p><p className="mt-1 font-medium">{money(Number(costs.external || 0))}</p></div>
+          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Mano de obra</p><p className="mt-1 font-medium">{money(costs.labor)}</p></div>
+          <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Servicios externos</p><p className="mt-1 font-medium">{money(costs.external)}</p></div>
           <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Registros de trabajo abiertos</p><p className="mt-1 font-medium">{Number(costs.openLaborEntries || 0)}</p></div>
         </div>
 
@@ -231,3 +232,4 @@ export function WorkOrderPartsPanel({ workOrderId }: { workOrderId: string }) {
     </Card>
   );
 }
+

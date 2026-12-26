@@ -1,0 +1,51 @@
+DO $f$
+DECLARE o uuid:=gen_random_uuid();a uuid:=gen_random_uuid();pe uuid:=gen_random_uuid();worker uuid:=gen_random_uuid();worker_profile uuid:=gen_random_uuid();c uuid:=gen_random_uuid();asset uuid:=gen_random_uuid();s uuid:=gen_random_uuid();s2 uuid:=gen_random_uuid();s3 uuid:=gen_random_uuid();plan uuid:=gen_random_uuid();prod uuid:=gen_random_uuid();r jsonb;oid uuid;nextid uuid;proposal uuid;prior_count int;
+BEGIN
+ PERFORM set_config('fixture.actor',a::text,true);
+ INSERT INTO auth.users VALUES(a);
+ INSERT INTO cargos VALUES(c,'jefe de planificación');
+ INSERT INTO profiles(id,organization_id,status,role,cargo_id) VALUES(a,o,'active','admin',c);
+ INSERT INTO people(id,organization_id,employment_status,profile_id,full_name) VALUES(pe,o,'active',a,'Fixture actor'),(worker,o,'active',worker_profile,'Fixture executor');
+ INSERT INTO user_roles VALUES(a,o,'admin');
+ INSERT INTO canonical.assets VALUES(asset,o,'Don Jaime');
+ INSERT INTO preventive_maintenance_schedules(id,organization_id,asset_id,canonical_asset_id,task_name,next_scheduled_date,enabled) VALUES(s,o,asset,asset,'Fixture schedule',current_date,true),(s2,o,asset,asset,'Fixture materials',current_date,true),(s3,o,asset,asset,'Fixture hourly',NULL,true);
+ UPDATE preventive_maintenance_schedules SET frequency_hours=100 WHERE id=s3;
+ INSERT INTO preventive_maintenance_hour_status_v1 VALUES(o,s3,'pending');
+ BEGIN PERFORM motil_generate_preventive_preview_v1(o,s,a,worker,false); RAISE EXCEPTION 'flag bypass'; EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'CLOSE_PREVIEW_UNAVAILABLE' THEN RAISE; END IF; END;
+ -- Only disposable fixture can enable readiness.
+ EXECUTE 'CREATE OR REPLACE FUNCTION public.motil_preventive_generation_preview_ready_v1() RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,pg_temp AS ''SELECT true''';
+ EXECUTE 'CREATE OR REPLACE FUNCTION public.motil_standard_plan_apply_preview_ready_v1() RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=public,pg_temp AS ''SELECT true''';
+ BEGIN PERFORM motil_generate_preventive_preview_v1(gen_random_uuid(),s,a,worker,false); RAISE EXCEPTION 'wrong org allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM motil_generate_preventive_preview_v1(o,s,a,gen_random_uuid(),false); RAISE EXCEPTION 'wrong assignee allowed'; EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
+ r:=motil_generate_preventive_preview_v1(o,s,a,worker,false);oid:=(r->>'workOrderId')::uuid;
+ IF oid IS NULL OR (r->>'existing')::boolean OR NOT EXISTS(SELECT 1 FROM maintenance_work_orders WHERE id=oid AND created_by=a AND assigned_person_id=worker AND status='planned') THEN RAISE EXCEPTION 'atomic generation mismatch';END IF;
+ r:=motil_generate_preventive_preview_v1(o,s,a,worker,false);
+ IF (r->>'workOrderId')::uuid<>oid OR NOT (r->>'existing')::boolean OR (SELECT count(*) FROM work_order_events WHERE work_order_id=oid)<>2 THEN RAISE EXCEPTION 'duplicate generation';END IF;
+ UPDATE maintenance_work_orders SET status='canceled' WHERE id=oid;
+ BEGIN PERFORM motil_generate_preventive_preview_v1(o,s,a,worker,false);RAISE EXCEPTION 'same cycle replay';EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'PREVENTIVE_CYCLE_UNCHANGED' THEN RAISE;END IF;END;
+ UPDATE preventive_maintenance_schedules SET next_scheduled_date=current_date+7 WHERE id=s;
+ r:=motil_generate_preventive_preview_v1(o,s,a,worker,false);nextid:=(r->>'workOrderId')::uuid;
+ IF nextid=oid OR (r->>'existing')::boolean THEN RAISE EXCEPTION 'new recurrence missing';END IF;
+ -- Inactive proposal, no accidental activation.
+ proposal:=motil_propose_schedule_plan_preview_v1(o,s2,a);
+ IF proposal IS DISTINCT FROM motil_propose_schedule_plan_preview_v1(o,s2,a) OR NOT EXISTS(SELECT 1 FROM maintenance_standard_job_plan_applications WHERE preventive_schedule_id=s2 AND plan_id=proposal AND status='inactive') THEN RAISE EXCEPTION 'proposal invalid';END IF;
+ UPDATE maintenance_standard_job_plans SET status='approved' WHERE id=proposal;
+ PERFORM motil_apply_standard_plan_schedule_preview_v1(o,s2,proposal,a);
+ INSERT INTO maintenance_standard_job_plan_materials(organization_id,plan_id,canonical_product_id,quantity_required) VALUES(o,proposal,prod,2);
+ SELECT count(*) INTO prior_count FROM maintenance_work_orders WHERE organization_id=o;
+ BEGIN PERFORM motil_generate_preventive_preview_v1(o,s2,a,worker,false);RAISE EXCEPTION 'invalid material accepted';EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'STANDARD_PLAN_MATERIAL_INVALID' THEN RAISE;END IF;END;
+ IF (SELECT count(*) FROM maintenance_work_orders WHERE organization_id=o)<>prior_count OR EXISTS(SELECT 1 FROM preventive_maintenance_schedules WHERE id=s2 AND generated_work_order_id IS NOT NULL) THEN RAISE EXCEPTION 'partial material generation';END IF;
+ INSERT INTO canonical_inventory_current VALUES(prod,o,1,current_date,'valid');
+ PERFORM set_config('fixture.fail_event','schedule_executor_assigned',true);
+ BEGIN PERFORM motil_generate_preventive_preview_v1(o,s2,a,worker,false);RAISE EXCEPTION 'fault accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'MB14_EVENT_FAULT' THEN RAISE;END IF;END;
+ IF (SELECT count(*) FROM maintenance_work_orders WHERE organization_id=o)<>prior_count THEN RAISE EXCEPTION 'partial event generation';END IF;
+ PERFORM set_config('fixture.fail_event','',true);
+ r:=motil_generate_preventive_preview_v1(o,s2,a,worker,false);
+ IF (r->>'createdRequirements')::integer<>1 OR NOT (r->>'standardPlanApplied')::boolean THEN RAISE EXCEPTION 'approved plan not applied atomically';END IF;
+ BEGIN PERFORM motil_generate_preventive_preview_v1(o,s3,a,NULL,true);RAISE EXCEPTION 'not due accepted';EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'PREVENTIVE_NOT_DUE' THEN RAISE;END IF;END;
+ UPDATE preventive_maintenance_hour_status_v1 SET hour_status='overdue' WHERE schedule_id=s3;
+ r:=motil_generate_preventive_preview_v1(o,s3,a,NULL,true);oid:=(r->>'workOrderId')::uuid;
+ IF oid IS NULL OR EXISTS(SELECT 1 FROM maintenance_work_orders WHERE id=oid AND assigned_person_id IS NOT NULL) THEN RAISE EXCEPTION 'hourly assignment invented';END IF;
+ UPDATE maintenance_work_orders SET status='completed' WHERE id=oid;
+ BEGIN PERFORM motil_generate_preventive_preview_v1(o,s3,a,NULL,true);RAISE EXCEPTION 'uncleared hour pointer accepted';EXCEPTION WHEN SQLSTATE '55000' THEN IF SQLERRM<>'PREVENTIVE_CYCLE_UNCHANGED' THEN RAISE;END IF;END;
+END;$f$;

@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
       .from('cost_center_financials')
       .select('*')
       .eq('organization_id', context.organizationId)
-      .order('operational_cost', { ascending: false })
+      .order('operational_cost', { ascending: false, nullsFirst: true })
       .limit(300);
 
     if (status && status !== 'all') centersQuery = centersQuery.eq('financial_status', status);
@@ -44,3 +44,4 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+

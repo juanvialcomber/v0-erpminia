@@ -1,0 +1,1 @@
+DO $$ BEGIN ASSERT NOT has_function_privilege('service_role','public.add_standard_job_plan_step_v1(uuid,text,text,text,numeric)','EXECUTE'); ASSERT NOT has_function_privilege('service_role','public.approve_standard_job_plan_v1(uuid)','EXECUTE'); RAISE WARNING 'PASS: exact legacy RPCs fenced'; END $$;

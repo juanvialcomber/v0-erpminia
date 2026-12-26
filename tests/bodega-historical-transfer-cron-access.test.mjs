@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import * as closurePreviewIsolation from '../lib/maintenance/closure-preview-isolation.mjs';
 
 const path = '/api/cron/bodega-transfer-document-review';
 const secret = 'test-only-transfer-cron-secret-2026';
@@ -29,19 +30,23 @@ const request = (pathname, token) => ({
 
 test('exact document cron reaches bearer-protected handler without a browser session', async () => {
   let sessionChecks = 0;
-  const { proxy } = compile('proxy.ts', {
+  const imports = {
     'next/server': { NextResponse },
     '@supabase/supabase-js': { createClient() { throw new Error('Unexpected admin lookup'); } },
     '@supabase/ssr': { createServerClient: () => ({ auth: { async getUser() { sessionChecks++; return { data: { user: null } }; } } }) },
+    '@/lib/maintenance/closure-preview-isolation.mjs': closurePreviewIsolation,
     '@/lib/auth/signed-session': { verifyCustomSession: async () => null },
     '@/lib/maintenance/viewer-mode': { resolveMaintenanceViewerMode: () => 'general' },
     '@/lib/i18n/dictionaries': { LOCALE_COOKIE: 'locale', LOCALE_HEADER: 'x-locale' },
-  });
+  };
+  const { proxy } = compile('proxy.ts', imports);
   assert.equal((await proxy(request(path, secret))).status, 200);
   assert.equal(sessionChecks, 0);
   assert.equal((await proxy(request(path + '/untrusted', secret))).status, 401);
   assert.equal((await proxy(request('/api/bodega/historical-transfers', secret))).status, 401);
   assert.equal((await proxy(request('/api/cron/unknown', secret))).status, 401);
+  const isolated=compile('proxy.ts',imports,{VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'fix/preventive-close-semantics'});
+  assert.equal((await isolated.proxy(request(path,secret))).status,503);
 });
 
 function handler(env) {

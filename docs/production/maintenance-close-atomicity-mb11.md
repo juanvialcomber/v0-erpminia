@@ -1,0 +1,26 @@
+# MB-11 — Remaining closure writers, review only
+
+25 Dec 2026, #311 draft. Production and migration history unchanged. The readiness marker in MB-10 remains FALSE. No new PR, no DDL in the active migration directory, no production or shared preview test writes.
+
+## Concrete progress
+
+- Standalone waste: tenant/actor/role/workshop and parent row lock, atomic generation+event and logistic update+event. Delegated technician add-only; authorized post-close logistical lane preserves frozen generation facts. UI separates **canAdd** and logistics; exact PATCH route bypasses only coarse role check, not actor/site.
+- Timer/switch/stale recovery: locked current actor, tenant, active order, assignment, same site and single running invariant; clocks after lock and stale duration explicitly recovered rather than inferred. SQL replaces exact current function bodies in disposable fixture; routes require isolated target and timer capability.
+- Field and ED labor: atomic start/note/labor+event, generated hours never inserted manually; returned hours and actual labor-entry UUID in event. Support roster now locks/validates actual canonical people, manual hours only without existing canonical labor, and writes audit event in same transaction.
+- Repuestos: nine exact deployed function replacements proposed to acquire parent before child, preserve issue before start and post-close installation/returns/releases/audit. API execution part wrapper binds exact path OT/part/tenant and actor. Three part functions are exercised on selected real-shaped tables; the other six are static proposals, not complete runtime certification.
+- External service: scoped writer with parent lock and event, refuses to write while the legacy mirroring trigger is active. Fixture-only test disables mirror to prove independent cost and true conflict semantics. Production 117 OT (all basis none), no canonical external services, 98 prior snapshots. No backfill justified.
+- Shared DB-side workshop fence attached to MB-10 fluid/declaration/photo/plan/runtime/close preview functions, checked under parent lock. Exact site and active direct person; no organization-wide ED leakage. Previous route-level guard retained.
+
+## Verification and limits
+
+The independent fixture runs PostgreSQL with actual catalog-shaped fields and selected grants. It certifies rollback, immutable snapshot in selected part workflow, actor/site, and two real sessions for waste, field labor, part install and external writer vs close. Timer has separate two-session race suite. Material static tests compare exact nine deployed definitions/checksums; six functions still need full schema, stock and event/RLS integration. No full production RLS parity or authenticated Vercel preview is claimed.
+
+## Release blockers that must stay explicit
+
+1. **Purchases**: receive_purchase_order locks OC→line→stock, chooses stock only by org+part_code; actual identity includes warehouse and batch. p_warehouse_code is receipt metadata, not a stock predicate. No patch or new OT linkage invented. Identify canonical warehouse/batch from order/receipt source; revalidate request and line→OT association and deterministic lock order. Preserve legitimate receipt after OT closure and weighted/decimal cost. Check quote→intake→OT ordering before changing OC.
+2. **External cost**: mirror trigger overwrites legacy field with canonical sum even when no approved services remain; final-cost view detects dual values as conflict (equal is not proof). Keep conflict and old snapshots, no blanket clearing. Coordinate trigger retirement only after direct writer coverage and compatibility readers (work_order_cost_summary, get_work_order_cost_summary, intelligence.cost_center_financials) retain NULL/unresolved count instead of silent partial/zero aggregation. Completed readers must use exact latest scoped immutable closure snapshot, reopened use live projection. Review candidate explicitly denies writes while mirror active.
+3. **Direct authenticated table writes** and legacy service role functions still need all caller inventory, role/RLS grants, owner/bypass audit and cutover plan. Do not revoke in existing production. Verify support/field release-readiness parity and start/switch race beyond scope of current writer lock. Direct procurement and stock DML must share correct lock protocol and preserve legitimate post-close material/receipt reconciliation.
+4. **Live preview**: no existing isolated database qualifies. Do not use #311 shared preview configuration or unrelated QA branches. A dedicated empty test branch with explicit branch-owned URL/key/alternate connection bindings, complete schema and safe test accounts is needed for browser→API→database→UI proof. No provisioning cost approved by this review.
+5. **Reconciliation separate**: 20261222150500 and 20261222153200 are history-only candidates (live objects verified); 20261222144500 needs reviewed DDL on its validated preimage. No history repair or DDL until explicit approval independent of PR.
+
+Next MB-12: close purchases stock identity and the six remaining material RPC runtime tests, external reader/trigger coordinated cutover proof, direct grants and preview qualification. Readiness must remain false until every gate is met.

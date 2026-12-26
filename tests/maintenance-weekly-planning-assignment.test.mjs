@@ -52,17 +52,17 @@ test('operational and executor inbox expose scheduled work regardless of future 
 test('preventive plan generated OT requires a human-selected executor in the same tenant and records assignment', () => {
   const api = read('app/api/maintenance/preventive/route.ts');
   const board = read('components/maintenance/preventive-plan-board.tsx');
-  assert.match(api, /const assignedPersonId = String\(body\.assignedPersonId \|\| ''\)\.trim\(\)/);
-  assert.match(api, /if \(!uuid\.test\(assignedPersonId\)\)/);
-  assert.match(api, /\.from\('preventive_maintenance_schedules'\)[\s\S]*?\.eq\('organization_id', context\.organizationId\)\.eq\('id', scheduleId\)/);
-  assert.match(api, /\.from\('people'\)[\s\S]*?\.eq\('employment_status', 'active'\)\.not\('profile_id', 'is', null\)/);
-  const checkSchedule = api.indexOf("if (!schedule) return");
-  const callRpc = api.indexOf("context.supabase.rpc(\n        'create_work_order_from_schedule'");
-  assert.ok(checkSchedule >= 0 && callRpc > checkSchedule, 'tenant and assignee validation precedes privileged RPC');
-  assert.match(api, /if \(!schedule\.next_scheduled_date\)/);
-  assert.match(api, /\.is\('assigned_person_id', null\)\.select\('id'\)/);
-  assert.match(api, /assigned_person_id: person\.id, assigned_to_name: person\.full_name/);
-  assert.match(api, /event_type: 'schedule_executor_assigned'/);
+  const generator=read('docs/production/sql/maintenance-preventive-generation-v1.review.sql');
+  const transport=read('lib/maintenance/generate-preventive-preview.ts');
+  assert.match(api,/generatePreventivePreview\(context,scheduleId,assignee,false,200\)/);
+  assert.match(transport,/!hourly&&\(!assigneeId\|\|!uuid\.test\(assigneeId\)\)/);
+  assert.match(generator,/preventive_maintenance_schedules WHERE id=p_schedule AND organization_id=p_org FOR UPDATE/);
+  assert.match(generator,/people WHERE id=p_assignee AND organization_id=p_org AND employment_status='active' AND profile_id IS NOT NULL FOR SHARE/);
+  assert.match(generator,/s\.next_scheduled_date IS NULL/);
+  assert.match(generator,/w\.assigned_person_id IS NULL/);
+  assert.match(generator,/SET assigned_person_id=p_assignee,assigned_to_name=person\.full_name/);
+  assert.match(generator,/'schedule_executor_assigned'/);
+  assert.match(generator,/PREVENTIVE_ASSIGNEE_CHANGED/);
   assert.match(board, /generationAssigneeId/);
   assert.match(board, /Seleccionar responsable/);
   assert.match(board, /assignedPersonId: action === 'generate' \? generationAssigneeId/);
@@ -72,8 +72,9 @@ test('preventive plan generated OT requires a human-selected executor in the sam
 test('legacy plans without a date cannot silently generate for today, but provide manual scheduling', () => {
   const api = read('app/api/maintenance/preventive/route.ts');
   const board = read('components/maintenance/preventive-plan-board.tsx');
-  assert.match(api, /if \(!schedule\.next_scheduled_date\)/);
-  assert.match(api, /Este plan no tiene fecha/);
+  const generator=read('docs/production/sql/maintenance-preventive-generation-v1.review.sql');
+  assert.match(api,/generatePreventivePreview\(context,scheduleId,assignee,false,200\)/);
+  assert.match(generator,/IF s\.next_scheduled_date IS NULL THEN RAISE EXCEPTION 'PREVENTIVE_DATE_REQUIRED'/);
   assert.match(board, /!schedule\.next_scheduled_date/);
   assert.match(board, /Programar OT/);
   assert.match(board, /pathname: '\/dashboard\/mantenimiento\/ordenes-trabajo\/create'/);

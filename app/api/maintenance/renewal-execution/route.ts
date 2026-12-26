@@ -10,6 +10,7 @@ type Initiative = { id:string; investment_need_id:string; canonical_asset_id:str
 type Link = { id:string; initiative_id:string; link_type:string; purchase_order_id:string|null; contract_id:string|null; work_order_id:string|null; note:string|null };
 
 const text=(value:unknown)=>String(value??'').trim();
+const observedAmount = (value: unknown): number | null => value == null || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value)) ? null : Number(value);
 const num=(value:unknown)=>{const parsed=Number(value);return Number.isFinite(parsed)?parsed:0;};
 async function fetchAll<T>(queryFactory:(from:number,to:number)=>RangeResult<T>){const rows:T[]=[];const chunk=1000;for(let from=0;;from+=chunk){const {data,error}=await queryFactory(from,from+chunk-1);if(error)throw new Error(error.message);rows.push(...(data||[]));if(!data||data.length<chunk)break;}return rows;}
 
@@ -35,7 +36,7 @@ export async function GET(request:NextRequest){
     const poById=new Map(purchaseOrders.map((row:any)=>[row.id,row]));
     const contractById=new Map(contracts.map((row:any)=>[row.id,row]));
     const woById=new Map(workOrders.map((row:any)=>[row.id,row]));
-    const costByWo=new Map(costs.map((row:any)=>[row.work_order_id,num(row.total_cost)]));
+    const costByWo=new Map(costs.map((row:any)=>[row.work_order_id,observedAmount(row.total_cost)]));
     const docsByContract=new Map<string,any[]>();for(const doc of procurementDocs){if(!doc.contract_id)continue;const list=docsByContract.get(doc.contract_id)||[];list.push(doc);docsByContract.set(doc.contract_id,list);}
 
     const items=needs.map((need)=>{
@@ -50,13 +51,14 @@ export async function GET(request:NextRequest){
       const purchaseOrderCommitment=linkedPurchaseOrders.reduce((sum:number,row:any)=>sum+num(row.total_amount),0);
       const contractCommitment=linkedContracts.reduce((sum:number,row:any)=>sum+num(row.contract_value),0);
       const contractPaid=linkedContracts.reduce((sum:number,row:any)=>sum+num(row.paid_amount),0);
-      const actualWorkOrderCost=linkedWorkOrders.reduce((sum:number,row:any)=>sum+(costByWo.get(row.id)??num(row.external_cost)),0);
+      const unresolvedWorkOrderCount=linkedWorkOrders.filter((row:any)=>costByWo.get(row.id)==null).length;
+      const actualWorkOrderCost=unresolvedWorkOrderCount>0?null:linkedWorkOrders.reduce((sum:number,row:any)=>sum+(costByWo.get(row.id) ?? 0),0);
       return {
         need,
         asset:assetById.get(need.canonical_asset_id)||null,
         initiative,
         links:{purchaseOrders:linkedPurchaseOrders,contracts:linkedContracts,workOrders:linkedWorkOrders,documents:contractDocuments,contractFileCount},
-        financial:{targetAmount,purchaseOrderCommitment,contractCommitment,contractPaid,actualWorkOrderCost,remainingAgainstActual:Math.max(0,targetAmount-actualWorkOrderCost)},
+        financial:{targetAmount,purchaseOrderCommitment,contractCommitment,contractPaid,actualWorkOrderCost,unresolvedWorkOrderCount,remainingAgainstActual:actualWorkOrderCost===null?null:Math.max(0,targetAmount-actualWorkOrderCost)},
       };
     });
     return NextResponse.json({counts:{approvedNeeds:items.length,withoutInitiative:items.filter(row=>!row.initiative).length,planned:items.filter(row=>row.initiative?.status==='planned').length,inProgress:items.filter(row=>row.initiative?.status==='in_progress').length,completed:items.filter(row=>row.initiative?.status==='completed').length},items,generatedAt:new Date().toISOString()});

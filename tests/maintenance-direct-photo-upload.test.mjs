@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const route = await readFile(new URL('../app/api/maintenance/work-orders/[id]/evidence/route.ts', import.meta.url), 'utf8');
+const atomicPhoto = await readFile(new URL('../docs/production/sql/maintenance-photo-writer-v2.review.sql', import.meta.url), 'utf8');
 const queue = await readFile(new URL('../components/maintenance/progressive-work-order-close-queue.tsx', import.meta.url), 'utf8');
 
 test('OT evidence route supports signed direct uploads without weakening authorization', () => {
@@ -13,8 +14,12 @@ test('OT evidence route supports signed direct uploads without weakening authori
   assert.match(route, /complete_upload/);
   assert.match(route, /requireAssignedMaintenanceExecution/);
   assert.match(route, /requireOperationalMaintenanceWorkOrder/);
-  assert.match(route, /storagePath\.startsWith\(expectedPrefix\)/);
-  assert.match(route, /execution_evidence_added/);
+  assert.match(route, /storagePath!==expectedPath/);
+  assert.match(route, /Number\(object\.metadata\?\.size\)!==sizeBytes/);
+  assert.match(route, /motil_commit_work_order_photo_v2/);
+  assert.match(atomicPhoto, /FOR UPDATE/);
+  assert.match(atomicPhoto, /execution_evidence_added/);
+  assert.match(atomicPhoto, /CLOSE_PHOTO_REQUEST_CONFLICT/);
   assert.doesNotMatch(route, /EVIDENCE_TAGS/);
 });
 

@@ -1,0 +1,71 @@
+-- MB-11 isolated selected material tables from catalog. Foreign and stock constraints require full schema QA.
+CREATE TABLE public.work_order_parts (
+ id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+ organization_id uuid NOT NULL,
+ work_order_id uuid NOT NULL,
+ canonical_asset_id uuid,
+ canonical_product_id uuid NOT NULL,
+ warehouse_stock_id uuid,
+ stock_movement_id uuid,
+ quantity_requested integer DEFAULT 0 NOT NULL,
+ quantity_reserved integer DEFAULT 0 NOT NULL,
+ quantity_issued integer DEFAULT 0 NOT NULL,
+ quantity_installed integer DEFAULT 0 NOT NULL,
+ quantity_returned integer DEFAULT 0 NOT NULL,
+ unit_cost numeric DEFAULT 0 NOT NULL,
+ total_cost numeric GENERATED ALWAYS AS (((quantity_issued)::numeric * unit_cost)) STORED,
+ status text DEFAULT 'requested'::text NOT NULL,
+ installed_at timestamptz,
+ installed_by uuid,
+ notes text,
+ created_by uuid,
+ created_at timestamptz DEFAULT now() NOT NULL,
+ updated_at timestamptz DEFAULT now() NOT NULL
+);
+GRANT SELECT,INSERT,UPDATE ON public.work_order_parts TO service_role;
+CREATE TABLE public.warehouse_stock (
+ id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+ organization_id uuid NOT NULL,
+ part_id uuid,
+ part_code text NOT NULL,
+ part_name text NOT NULL,
+ bin_id uuid,
+ quantity_on_hand numeric DEFAULT 0,
+ quantity_reserved numeric DEFAULT 0,
+ reorder_level integer,
+ reorder_quantity integer,
+ unit_cost numeric,
+ last_counted_date date,
+ expiry_date date,
+ batch_number text,
+ supplier_lot text,
+ created_at timestamp DEFAULT now(),
+ updated_at timestamp DEFAULT now(),
+ canonical_product_id uuid,
+ warehouse_id uuid,
+ quantity_available numeric GENERATED ALWAYS AS ((quantity_on_hand - quantity_reserved)) STORED
+);
+GRANT SELECT,INSERT,UPDATE ON public.warehouse_stock TO service_role;
+CREATE TABLE public.stock_movements (
+ id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+ organization_id uuid NOT NULL,
+ stock_id uuid NOT NULL,
+ movement_type text NOT NULL,
+ quantity numeric NOT NULL,
+ from_bin_id uuid,
+ to_bin_id uuid,
+ reference_doc text,
+ reference_id uuid,
+ performed_by uuid,
+ reason text,
+ notes text,
+ created_at timestamp DEFAULT now(),
+ work_order_id uuid,
+ canonical_asset_id uuid,
+ canonical_product_id uuid,
+ unit_cost numeric,
+ total_cost numeric,
+ request_id uuid,
+ request_payload jsonb
+);
+GRANT SELECT,INSERT,UPDATE ON public.stock_movements TO service_role;

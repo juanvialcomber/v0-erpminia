@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { atomicClosePreviewAllowed } from '@/lib/maintenance/atomic-close-api.mjs';
 import { requireAuth } from '@/lib/api/guard';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
@@ -106,6 +107,10 @@ function isAssignedWorkOrderExecutionMutation(request: NextRequest) {
     return true;
   }
 
+  // Waste logistics has its own assigned-executor/ED checks; the exact route only.
+  if (method === 'PATCH' && /^\/api\/maintenance\/work-orders\/[^/]+\/waste$/.test(path)) {
+    return true;
+  }
   if (method === 'POST' && /^\/api\/maintenance\/work-orders\/[^/]+\/(?:fluids\/closure|waste)$/.test(path)) {
     return true;
   }
@@ -120,6 +125,11 @@ function isAssignedWorkOrderExecutionMutation(request: NextRequest) {
 export async function getOrganizationContext(
   request: NextRequest
 ): Promise<OrganizationContext> {
+  // MB-10 draft: previews must not inherit production data credentials for
+  // operational writes. Other branch builds and production stay unchanged.
+  if(process.env.VERCEL_ENV==='preview' && !['GET','HEAD','OPTIONS'].includes(request.method.toUpperCase()) && !atomicClosePreviewAllowed(process.env)) {
+    return {ok:false,response:NextResponse.json({error:'Preview sin aislamiento de base de datos verificado.'},{status:503})};
+  }
   const auth = await requireAuth(request);
 
   if (!auth.authorized || !auth.user || !auth.organizationId) {
@@ -233,3 +243,4 @@ export async function getOrganizationContext(
     supabase,
   };
 }
+

@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { receiptPendingQuantityText } from '@/lib/procurement/receipt-quantities.mjs';
+import { useReceiptPreviewIntent } from '@/lib/procurement/use-receipt-preview-intent';
+import { ReceiptPreviewRecovery, ReceiptPreviewWarehouse, ReceiptPreviewBatch } from '@/components/procurement/receipt-preview-controls';
 
 type PendingOrder = {
   purchase_order_id: string;
@@ -35,6 +37,9 @@ type Payload = {
   summary: { pendingNativeOrders: number; legacyOrdersExcluded: number };
   responsibility: { ownerCargo: string; supervisorCargo: string };
   canReceive: boolean;
+  receiptPreview?: boolean;
+  receiptActorScope?: string;
+  warehouses?: Array<{id:string,code:string,name?:string|null}>;
 };
 
 const fetcher = async (url: string): Promise<Payload> => {
@@ -52,9 +57,20 @@ export function ProcurementReceiptInbox() {
   const [qty, setQty] = useState<Record<number, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const previewEnabled=data?.receiptPreview===true;
+  const preview=useReceiptPreviewIntent(previewEnabled,data?.receiptActorScope);
+  const [warehouseCode,setWarehouseCode]=useState('');
+  const [batches,setBatches]=useState<Record<number,string>>({});
+  const [expiries,setExpiries]=useState<Record<number,string>>({});
+  const retryPreview=async()=>{
+    const result=await preview.retry('/api/procurement/receipt-inbox','receiptId');
+    setMessage(result.message);
+    if(result.ok){setQty({});setBatches({});setExpiries({});setWarehouseCode('');await mutate();}
+  };
+  const recovery=previewEnabled?<ReceiptPreviewRecovery intent={preview.intent} busy={preview.busy} storageError={preview.storageError} onRetry={()=>void retryPreview()}/>:null;
 
   async function receive() {
-    if (!order || saving) return;
+    if (!order || saving || preview.blocked) return;
     const lines = orderLines.map((line) => {
       const received = (qty[line.id] || '').trim();
       return {
@@ -62,6 +78,7 @@ export function ProcurementReceiptInbox() {
         quantity_received: received,
         quantity_accepted: received,
         quantity_rejected: 0,
+        ...(previewEnabled?{batch_number:(batches[line.id]||'').trim()||null,expiry_date:expiries[line.id]||null}:{}),
       };
     }).filter((line) => line.quantity_received !== '' && Number(line.quantity_received) !== 0);
 
@@ -70,6 +87,13 @@ export function ProcurementReceiptInbox() {
       return;
     }
 
+    if(previewEnabled){
+      if(!warehouseCode){setMessage('Selecciona la bodega física real.');return;}
+      const result=await preview.submit('/api/procurement/receipt-inbox','receiptId',{purchaseOrderId:order.purchase_order_id,warehouseCode,lines},order.order_number);
+      setMessage(result.message);
+      if(result.ok){setQty({});setBatches({});setExpiries({});setWarehouseCode('');await mutate();}
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -102,6 +126,7 @@ export function ProcurementReceiptInbox() {
   if (!order) {
     return (
       <section className="rounded-lg border bg-card p-5">
+        {recovery}
         <div className="flex items-start gap-2">
           <PackageCheck className="mt-0.5 h-4 w-4" />
           <div>
@@ -123,7 +148,7 @@ export function ProcurementReceiptInbox() {
         <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Recepción física</p>
         {(data?.pending?.length || 0) > 1 ? <div className="mt-2 space-y-2">
           <Label htmlFor="receipt-order">Orden de compra que llegó</Label>
-          <select id="receipt-order" className="w-full rounded-md border bg-background p-2 text-sm" value={order.purchase_order_id} disabled={saving} onChange={event => { setSelectedOrderId(event.target.value); setQty({}); setMessage(null); }}>
+          <select id="receipt-order" className="w-full rounded-md border bg-background p-2 text-sm" value={order.purchase_order_id} disabled={saving||preview.blocked} onChange={event => { setSelectedOrderId(event.target.value); setQty({}); setBatches({}); setExpiries({}); setWarehouseCode(''); setMessage(null); }}>
             {data?.pending.map(item => <option key={item.purchase_order_id} value={item.purchase_order_id}>{item.order_number} · {item.supplier_name || 'Proveedor'}</option>)}
           </select>
         </div> : <h2 className="mt-1 text-lg font-semibold">{order.order_number}</h2>}
@@ -131,6 +156,8 @@ export function ProcurementReceiptInbox() {
         <p className="mt-1 text-xs text-muted-foreground">{data?.summary.pendingNativeOrders ?? '—'} órdenes pendientes de recepción.</p>
       </div>
       <div className="space-y-3 p-4">
+        {recovery}
+        {previewEnabled&&<ReceiptPreviewWarehouse value={warehouseCode} options={data?.warehouses||[]} disabled={preview.blocked||saving||!data?.canReceive} onChange={setWarehouseCode}/>}
         {orderLines.map((line) => {
           const remaining = receiptPendingQuantityText(line.quantity, line.quantity_received);
           return (
@@ -148,18 +175,19 @@ export function ProcurementReceiptInbox() {
                   min="0"
                   max={remaining ?? undefined}
                   value={qty[line.id] || ''}
-                  disabled={!data?.canReceive || saving}
+                  disabled={!data?.canReceive || saving || preview.blocked}
                   onChange={(event) => setQty({ ...qty, [line.id]: event.target.value })}
                 />
               </div>
+              {previewEnabled&&<div className="sm:col-span-2"><ReceiptPreviewBatch batch={batches[line.id]||''} expiry={expiries[line.id]||''} disabled={saving||preview.blocked||!data?.canReceive} onBatch={value=>setBatches({...batches,[line.id]:value})} onExpiry={value=>setExpiries({...expiries,[line.id]:value})}/></div>}
             </div>
           );
         })}
         {message ? <p className="text-xs text-muted-foreground">{message}</p> : null}
         <div className="flex justify-end">
-          <Button onClick={() => void receive()} disabled={!data?.canReceive || saving}>
+          <Button onClick={() => void receive()} disabled={!data?.canReceive || saving || preview.blocked || (previewEnabled&&!warehouseCode)}>
             <PackageCheck className="mr-2 h-4 w-4" />
-            {saving ? 'Registrando…' : 'Confirmar recepción'}
+            {saving || preview.busy ? 'Registrando…' : 'Confirmar recepción'}
           </Button>
         </div>
       </div>

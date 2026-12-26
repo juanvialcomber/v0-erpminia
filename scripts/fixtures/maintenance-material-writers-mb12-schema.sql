@@ -1,0 +1,56 @@
+
+-- Disposable schema-shaped fixture; no production profiles, secrets or rows.
+CREATE SCHEMA auth;
+CREATE SCHEMA canonical;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+END $$;
+CREATE FUNCTION public.fx(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
+CREATE FUNCTION public.current_application_user_id() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('fixture.actor',true),'')::uuid $$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('fixture.auth',true),'')::uuid $$;
+CREATE TABLE auth.users(id uuid primary key);
+CREATE TABLE public.auth_profile_identity_links(profile_id uuid,auth_user_id uuid);
+CREATE TABLE public.profiles(id uuid primary key, organization_id uuid not null,status text not null);
+CREATE TABLE public.user_roles(user_id uuid, organization_id uuid);
+CREATE TABLE public.maintenance_work_orders(id uuid primary key, organization_id uuid not null, canonical_asset_id uuid, status text not null, created_by uuid, priority text, scheduled_date date);
+CREATE TABLE canonical.products(id uuid primary key, organization_id uuid not null,product_code text,name text,is_active boolean,validation_status text,unit text);
+CREATE TABLE public.warehouses(id uuid primary key,organization_id uuid not null,code text);
+CREATE TABLE public.warehouse_stock(id uuid primary key default gen_random_uuid(), organization_id uuid not null,canonical_product_id uuid,warehouse_id uuid,part_code text,part_name text,quantity_on_hand numeric default 0,quantity_reserved numeric default 0,quantity_available numeric generated always as (quantity_on_hand-quantity_reserved) stored,unit_cost numeric,batch_number text,expiry_date date,created_at timestamp default now(),updated_at timestamp default now(),check(quantity_on_hand>=0 and quantity_reserved>=0 and quantity_on_hand>=quantity_reserved));
+CREATE TABLE public.stock_movements(id uuid primary key default gen_random_uuid(),organization_id uuid,stock_id uuid,movement_type text,quantity numeric,reference_doc text,reference_id uuid,performed_by uuid,reason text,notes text,work_order_id uuid,canonical_asset_id uuid,canonical_product_id uuid,unit_cost numeric,total_cost numeric,created_at timestamptz default now());
+CREATE TABLE public.work_order_parts(id uuid primary key default gen_random_uuid(),organization_id uuid not null,work_order_id uuid not null references maintenance_work_orders(id),canonical_asset_id uuid,canonical_product_id uuid,warehouse_stock_id uuid references warehouse_stock(id),stock_movement_id uuid,quantity_requested integer default 0,quantity_reserved integer default 0,quantity_issued integer default 0,quantity_installed integer default 0,quantity_returned integer default 0,unit_cost numeric,total_cost numeric,status text,notes text,created_by uuid,created_at timestamptz default now(),updated_at timestamptz default now(),installed_at timestamptz,installed_by uuid);
+CREATE TABLE public.work_order_events(id uuid primary key default gen_random_uuid(),organization_id uuid,work_order_id uuid,canonical_asset_id uuid,event_type text,event_at timestamptz default now(),actor_id uuid,actor_name text,source_table text,source_record_id text,summary text,payload jsonb);
+CREATE TABLE public.work_order_material_requirements(id uuid primary key default gen_random_uuid(),organization_id uuid not null,work_order_id uuid not null references maintenance_work_orders(id),canonical_asset_id uuid,canonical_product_id uuid,quantity_required numeric,quantity_available numeric default 0,quantity_shortage numeric generated always as(greatest(quantity_required-quantity_available,0)) stored,status text default 'open',required_date date,notes text,created_by uuid,created_at timestamptz default now(),updated_at timestamptz default now(),unique(work_order_id,canonical_product_id));
+CREATE TABLE public.work_order_supply_needs(id uuid primary key default gen_random_uuid(),organization_id uuid not null,work_order_id uuid unique not null,canonical_asset_id uuid,status text,priority text,required_date date,procurement_request_id uuid,created_by uuid,created_at timestamptz default now(),updated_at timestamptz default now());
+CREATE TABLE public.warehouse_voucher_settings(organization_id uuid primary key,enabled boolean,deliveries_enabled boolean,weekend_authorizations boolean);
+CREATE TABLE public.warehouse_voucher_access(organization_id uuid,profile_id uuid,can_request boolean,can_approve boolean,can_deliver boolean,expires_at timestamptz,source_reference text,primary key(organization_id,profile_id));
+CREATE TABLE public.warehouse_consumption_vouchers(id uuid primary key default gen_random_uuid(),folio bigint generated always as identity,organization_id uuid not null,warehouse_id uuid,work_order_id uuid not null references maintenance_work_orders(id),requested_by uuid,receiver_id uuid,reason text,status text not null default 'pending',qr_reference uuid not null default gen_random_uuid(),expires_at timestamptz not null default (now()+interval '1 day'),created_at timestamptz default now(),decided_by uuid,decided_at timestamptz,decision_reason text,request_id uuid,request_payload jsonb,unique(organization_id,requested_by,request_id));
+CREATE TABLE public.warehouse_consumption_voucher_lines(id uuid primary key default gen_random_uuid(),voucher_id uuid not null references warehouse_consumption_vouchers(id),canonical_product_id uuid,product_code text,product_name text,unit text,quantity numeric not null,delivered numeric not null default 0,check(delivered>=0 and delivered<=quantity));
+CREATE TABLE public.warehouse_consumption_voucher_events(id uuid primary key default gen_random_uuid(),organization_id uuid,voucher_id uuid,actor_id uuid,action text,request_id uuid,payload jsonb,stock_movement_id uuid,created_at timestamptz default now(),unique(organization_id,actor_id,request_id));
+CREATE TABLE public.warehouse_voucher_stock_activation(stock_id uuid,count_id uuid,activated_by uuid,activated_at timestamptz default now());
+CREATE TABLE public.bodega_motil_stock_counts_v1(id uuid primary key,organization_id uuid,warehouse_id uuid,canonical_product_id uuid);
+CREATE TABLE public.bodega_motil_stock_count_reviews_v1(id uuid primary key default gen_random_uuid(),organization_id uuid,count_id uuid,decision text);
+CREATE TABLE public.bodega_inventory_operational_service_v1(organization_id uuid,canonical_product_id uuid,reconciliation_state text);
+CREATE TABLE public.warehouse_voucher_stock_reconciliation_queue(id uuid primary key default gen_random_uuid(),organization_id uuid,voucher_id uuid,voucher_line_id uuid,stock_id uuid,warehouse_id uuid,canonical_product_id uuid,quantity numeric,unit text,source_reconciliation_state text,reconciliation_reason text,status text default 'open',created_by uuid,request_id uuid,created_at timestamptz default now(),resolved_by uuid,resolved_at timestamptz,resolution_reference text,unique(organization_id,created_by,request_id));
+CREATE TABLE public.fixture_frozen_receipts(work_order_id uuid primary key,snapshot jsonb);
+-- Explicit fixture event failure hook provides transaction rollback proof.
+CREATE FUNCTION public.fixture_reject_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF current_setting('fixture.fail_event',true) = NEW.event_type THEN RAISE EXCEPTION 'fixture_event_failure'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER fixture_fail_part_event BEFORE INSERT ON public.work_order_events FOR EACH ROW EXECUTE FUNCTION fixture_reject_event();
+GRANT USAGE ON SCHEMA auth,canonical,public TO service_role,authenticated,anon;
+INSERT INTO profiles VALUES (fx(11),fx(1),'active'),(fx(12),fx(1),'active'),(fx(13),fx(2),'active');
+INSERT INTO user_roles VALUES(fx(11),fx(1)),(fx(12),fx(1)),(fx(13),fx(2));
+INSERT INTO auth.users VALUES(fx(21)),(fx(22)),(fx(23));
+INSERT INTO auth_profile_identity_links VALUES(fx(11),fx(21)),(fx(12),fx(22)),(fx(13),fx(23));
+SELECT set_config('fixture.actor',fx(11)::text,false),set_config('fixture.auth',fx(21)::text,false);
+INSERT INTO warehouses VALUES(fx(31),fx(1),'002'),(fx(32),fx(2),'002');
+INSERT INTO canonical.products VALUES(fx(41),fx(1),'P1','Part fixture',true,'valid','unit'),(fx(42),fx(1),'P2','Other fixture',true,'valid','unit'),(fx(43),fx(2),'P1','Foreign fixture',true,'valid','unit');
+INSERT INTO warehouse_stock(id,organization_id,canonical_product_id,warehouse_id,part_code,part_name,quantity_on_hand,quantity_reserved,unit_cost) VALUES(fx(51),fx(1),fx(41),fx(31),'P1','Part fixture',50,0,7.25),(fx(52),fx(1),fx(42),fx(31),'P2','Other fixture',20,0,3),(fx(53),fx(2),fx(43),fx(32),'P1','Foreign fixture',50,0,5);
+INSERT INTO maintenance_work_orders(id,organization_id,canonical_asset_id,status,created_by,priority,scheduled_date) SELECT fx(n),fx(1),fx(61),'open',fx(11),'medium','2026-12-25' FROM generate_series(101,112) n;
+INSERT INTO maintenance_work_orders(id,organization_id,canonical_asset_id,status,created_by) VALUES(fx(201),fx(2),fx(62),'open',fx(13));
+INSERT INTO warehouse_voucher_settings VALUES(fx(1),true,true,true);
+INSERT INTO warehouse_voucher_access VALUES(fx(1),fx(11),true,false,false,now()+interval '10 days',null),(fx(1),fx(12),false,true,true,now()+interval '10 days',null);
+INSERT INTO bodega_motil_stock_counts_v1 VALUES(fx(71),fx(1),fx(31),fx(41));
+INSERT INTO bodega_motil_stock_count_reviews_v1(organization_id,count_id,decision) VALUES(fx(1),fx(71),'approved_for_opening');
+INSERT INTO warehouse_voucher_stock_activation(stock_id,count_id) VALUES(fx(51),fx(71));
+INSERT INTO bodega_inventory_operational_service_v1 VALUES(fx(1),fx(41),'aligned'),(fx(1),fx(42),'missing_source');

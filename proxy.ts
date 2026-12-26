@@ -4,6 +4,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { verifyCustomSession } from '@/lib/auth/signed-session';
 import { resolveMaintenanceViewerMode } from '@/lib/maintenance/viewer-mode';
 import { LOCALE_COOKIE, LOCALE_HEADER } from '@/lib/i18n/dictionaries';
+import { closurePreviewDecision, isMotilClosurePreview, qaPreviewConfiguration } from '@/lib/maintenance/closure-preview-isolation.mjs';
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -304,7 +305,21 @@ function isPublicApiRoute(pathname: string) {
 }
 
 function withSecurityHeaders(response: NextResponse) {
-  response.headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  if (isMotilClosurePreview(process.env)) {
+    // Candidate QA pages cannot fetch live third-party browser assets/APIs.
+    const ready = qaPreviewConfiguration(process.env);
+    const ref = ready ? process.env.MOTIL_ATOMIC_CLOSE_PREVIEW_PROJECT_REF : undefined;
+    const project = ref && /^[a-z0-9]{20}$/.test(ref) ? ` https://${ref}.supabase.co` : '';
+    const websocket = project ? ` wss://${ref}.supabase.co` : '';
+    response.headers.set('Content-Security-Policy', [
+      "default-src 'self'", "base-uri 'self'", "object-src 'none'", "frame-ancestors 'self'",
+      `img-src 'self' data: blob:${project}`, "font-src 'self' data:", "style-src 'self' 'unsafe-inline'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval'", `connect-src 'self'${project}${websocket}`,
+    ].join('; '));
+    response.headers.set('Cache-Control', 'no-store');
+  } else {
+    response.headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  }
   return response;
 }
 
@@ -323,6 +338,18 @@ function clearCustomSession(response: NextResponse) {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Candidate branch isolation applies before auth/cookie exchange or DB client creation,
+  // including public GET cron/webhook paths and locale-rewritten routes.
+  const qa = closurePreviewDecision(process.env, pathname, request.method);
+  if (!qa.allowed) {
+    return withSecurityHeaders(NextResponse.json({
+      error: qa.code === 'QA_PREVIEW_CONFIG_REQUIRED'
+        ? 'Preview de cierre sin configuración QA aislada verificada.'
+        : 'Ruta no habilitada para la prueba aislada de cierre.',
+      code: qa.code,
+    }, { status: 503 }));
+  }
 
   // i18n routing: /es/* es el default y redirige a la ruta sin prefijo;
   // /en/* se reescribe a la misma ruta con locale en header + cookie.
@@ -521,5 +548,5 @@ async function proxyRequest(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
+  matcher: ['/api/:path*', '/es/api/:path*', '/en/api/:path*', '/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
 };

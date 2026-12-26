@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
+import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
+import { requireAssignedMaintenanceExecution, canBypassAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
+import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 
 type ActionType = 'play' | 'pause' | 'resume' | 'terminate';
 
@@ -26,15 +29,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, work_order_id);
+    if (!guard.ok) return NextResponse.json({ error: guard.error }, { status: guard.status });
+    const execution = await requireAssignedMaintenanceExecution(context, work_order_id);
+    const level = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
+    if (!execution.ok && !canBypassAssignedMaintenanceExecution(context, level)) return execution.response;
+    const { data: tire, error: tireError } = await context.supabase.from('tire_master').select('id')
+      .eq('organization_id', context.organizationId).eq('id', tire_id).maybeSingle();
+    if (tireError) throw tireError;
+    if (!tire) return NextResponse.json({ error: 'Neumático no encontrado en la organización.' }, { status: 404 });
+
     // Get or create tire action record
     let { data: actionRecord, error: fetchError } = await context.supabase
       .from('tire_work_order_actions')
       .select('*')
+      .eq('organization_id', context.organizationId)
       .eq('work_order_id', work_order_id)
       .eq('tire_id', tire_id)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (fetchError) throw fetchError;
 
     // Handle action
     let eventType = '';
@@ -107,24 +122,14 @@ export async function POST(request: NextRequest) {
 
       if (eventError) throw eventError;
 
-      // Update tire status
-      await context.supabase
+      // Receiving a tire at the workshop is transport evidence, not OT completion.
+      const { data: received, error: tireUpdateError } = await context.supabase
         .from('tire_master')
-        .update({
-          current_lifecycle_status: statusAfter,
-          current_location: 'taller',
-        })
-        .eq('id', tire_id);
-
-      // Update WO status
-      await context.supabase
-        .from('maintenance_work_orders')
-        .update({
-          status: 'completed',
-          completion_date: new Date().toISOString(),
-          actual_duration_hours: timeDelta,
-        })
-        .eq('id', work_order_id);
+        .update({ current_lifecycle_status: statusAfter, current_location: 'taller' })
+        .eq('organization_id', context.organizationId)
+        .eq('id', tire_id).select('id').maybeSingle();
+      if (tireUpdateError) throw tireUpdateError;
+      if (!received) return NextResponse.json({ error: 'No se pudo verificar la recepción del neumático.' }, { status: 409 });
     }
 
     return NextResponse.json({

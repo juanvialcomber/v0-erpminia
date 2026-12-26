@@ -15,6 +15,7 @@ import { createClient as createSupabaseClient } from '@/lib/supabase/client';
 import { WorkOrderWastePanel } from '@/components/maintenance/work-order-waste-panel';
 import { WorkOrderFluidUsagePanel } from '@/components/maintenance/work-order-fluid-usage-panel';
 import { classifyCloseAction } from '@/lib/maintenance/close-action-state.mjs';
+import { readPendingClose, preparePendingClose, clearPendingClose, sendPendingClose, scopedAtomicCloseStorage } from '@/lib/maintenance/atomic-close-client.mjs';
 
 type QueueRow = {
   work_order_id: string;
@@ -35,12 +36,16 @@ type QueueRow = {
   next_plan_step_instructions: string | null;
   next_action: string;
   fluid_closure_reconfirmation_required?: boolean;
+  previous_closure_sequence?: number | null;
   asset?: { id: string; asset_code: string | null; name: string | null } | null;
 };
+
+type PendingClose = { orderId:string; requestId:string; previousClosureSequence:number };
 
 type QueueResponse = {
   queue?: QueueRow[];
   canEdit?: boolean;
+  close_request_scope?: string;
 };
 
 type EvidenceResponse = {
@@ -135,6 +140,19 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
   const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const evidenceInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingClose,setPendingClose] = useState<PendingClose|null>(null);
+  const [closureNotice,setClosureNotice] = useState<string|null>(null);
+  const [closureRecoveryError,setClosureRecoveryError] = useState<string|null>(null);
+  const closeInFlight = useRef(false);
+  const closeScope = data?.close_request_scope;
+  useEffect(()=>{
+    setPendingClose(null);
+    setClosureNotice(null);
+    setClosureRecoveryError(null);
+    if(!closeScope)return;
+    try{setPendingClose(readPendingClose(scopedAtomicCloseStorage(window.sessionStorage,closeScope)));}
+    catch(cause){setClosureRecoveryError(cause instanceof Error?cause.message:'No se pudo recuperar la solicitud de cierre.');}
+  },[closeScope]);
   const closeAction = classifyCloseAction({
     canEdit: Boolean(data?.canEdit),
     canDeclare: fluidClosureData?.canDeclare === true,
@@ -174,6 +192,43 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : t.errors.saveFailed);
     } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitAtomicClose(orderId?:string, previousClosureSequence?:number|null) {
+    if(closeInFlight.current)return;
+    closeInFlight.current=true;
+    setSaving(true);
+    setClosureRecoveryError(null);
+    setClosureNotice(null);
+    try {
+      const storage=scopedAtomicCloseStorage(window.sessionStorage,closeScope);
+      const prior=readPendingClose(storage);
+      let attempt:PendingClose|null=prior;
+      if(orderId) {
+        if(typeof previousClosureSequence!=='number')throw new Error('No se pudo confirmar el ciclo de cierre. Actualiza la OT.');
+        attempt=preparePendingClose(storage,orderId,previousClosureSequence,()=>window.crypto.randomUUID());
+      }
+      if(!attempt)throw new Error('No hay una solicitud de cierre pendiente.');
+      setPendingClose(attempt);
+      const result=await sendPendingClose(fetch,attempt);
+      if(result.kind==='confirmed'){
+        // Receipt is authoritative even if UI reload later fails.
+        clearPendingClose(storage,attempt);
+        setPendingClose(null);
+        setClosureNotice('OT cerrada correctamente. La revisión de supervisión sigue su flujo habitual.');
+        await mutate().catch(()=>{setClosureNotice('OT cerrada correctamente. Actualiza la lista para ver su nuevo estado.');});
+      } else if(result.kind==='rejected'){
+        clearPendingClose(storage,attempt);
+        setPendingClose(null);
+        setClosureRecoveryError(result.message||'No se pudo cerrar la OT.');
+        await mutate().catch(()=>{});
+      } else setClosureRecoveryError(result.message||'No se pudo confirmar el cierre.');
+    }catch(cause){
+      setClosureRecoveryError(cause instanceof Error?cause.message:'No se pudo confirmar el cierre.');
+    }finally{
+      closeInFlight.current=false;
       setSaving(false);
     }
   }
@@ -337,25 +392,34 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
         return;
       }
       if (closeAction !== 'ready') return setActionError('Solo quien tenga autorización para el cierre puede enviarlo con la evidencia verificada.');
-      return request(`/api/maintenance/work-orders/${current.work_order_id}/close`, {
-        actual_duration_hours: Number(current.actual_duration_hours || 0),
-        root_cause: current.root_cause,
-        preventive_actions: current.preventive_actions,
-      });
+      return submitAtomicClose(current.work_order_id,current.previous_closure_sequence);
     }
   }
 
+  const closureStatus = (pendingClose || closureNotice || closureRecoveryError) ? (
+    <Card className="shadow-none" role="status">
+      <CardContent className="space-y-2 p-4 text-sm">
+        {closureNotice ? <p className="font-medium text-foreground">{closureNotice}</p>:null}
+        {closureRecoveryError ? <p className="text-destructive">{closureRecoveryError}</p>:null}
+        {pendingClose ? <>
+          <p>Hay una solicitud de cierre por confirmar. Reintentar usa la misma solicitud y no duplica el cierre.</p>
+          <Button variant="outline" disabled={saving} onClick={()=>void submitAtomicClose()}>Reintentar cierre pendiente</Button>
+        </>:null}
+      </CardContent>
+    </Card>
+  ):null;
+
   if (isLoading) {
-    return <Card className="shadow-none"><CardContent className="p-6 text-sm text-muted-foreground">{t.loading}</CardContent></Card>;
+    return <div className="space-y-3">{closureStatus}<Card className="shadow-none"><CardContent className="p-6 text-sm text-muted-foreground">{t.loading}</CardContent></Card></div>;
   }
 
   if (error) {
-    return <Card className="border-destructive/30 bg-destructive/5 shadow-none"><CardContent className="p-6 text-sm text-destructive">{t.loadError}</CardContent></Card>;
+    return <div className="space-y-3">{closureStatus}<Card className="border-destructive/30 bg-destructive/5 shadow-none"><CardContent className="p-6 text-sm text-destructive">{t.loadError}</CardContent></Card></div>;
   }
 
   if (!current) {
     return (
-      <Card className="shadow-none">
+      <div className="space-y-3">{closureStatus}<Card className="shadow-none">
         <CardContent className="flex items-start gap-3 p-6">
           <CheckCircle2 className="mt-0.5 h-5 w-5" />
           <div>
@@ -365,7 +429,7 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
             <Button asChild variant="outline" className="mt-3"><Link href="/dashboard/mantenimiento/ordenes-trabajo">Ver mis órdenes cerradas</Link></Button>
           </div>
         </CardContent>
-      </Card>
+      </Card></div>
     );
   }
 
@@ -407,6 +471,7 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
+      {closureStatus}
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">{queue.length.toLocaleString(numberLocale)} OT{queue.length === 1 ? '' : 's'} pendiente{queue.length === 1 ? '' : 's'}</p>
         <div className="flex items-center gap-2">
@@ -627,7 +692,7 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
 
           <div className="flex flex-col gap-2 sm:flex-row">
             {inline && data?.canEdit && (current.next_action !== 'close_work_order' || closeAction !== 'view_only') ? (
-              <Button className="sm:min-w-48" onClick={() => void performNextAction()} disabled={saving || uploadingEvidence || (current.next_action === 'close_work_order' && (closeAction === 'loading' || closeAction === 'error')) || (current.next_action === 'record_fluid_closure' && !fluidClosureData?.canDeclare)}>
+              <Button className="sm:min-w-48" onClick={() => void performNextAction()} disabled={saving || uploadingEvidence || (current.next_action === 'close_work_order' && (closeAction === 'loading' || closeAction === 'error' || (pendingClose !== null && pendingClose.orderId !== current.work_order_id))) || (current.next_action === 'record_fluid_closure' && !fluidClosureData?.canDeclare)}>
                 {saving
                   ? t.actions.saving
                   : current.next_action === 'close_work_order'

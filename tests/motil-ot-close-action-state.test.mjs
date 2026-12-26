@@ -52,8 +52,10 @@ test('backend requires assigned mechanic or exact delegate, photo and a valid fl
   const route = read('app/api/maintenance/work-orders/[id]/close/route.ts');
   assert.match(route, /requireAssignedMaintenanceExecution/);
   assert.match(route, /!executionAccess\.ok && !delegated/);
-  assert.match(route, /isFluidClosureDeclarationCurrent/);
-  assert.match(route, /evidence_type', 'photo'/);
-  assert.match(route, /evidenceCount \|\| 0\) < 1/);
-  assert.match(route, /close_work_order_safely/);
+  const atomic=read('docs/production/sql/maintenance-close-atomic-v2.review.sql');
+  const preview=read('docs/production/sql/maintenance-close-preview-v1.review.sql');
+  assert.match(preview, /v_decl.payload->'evidence_signature' IS DISTINCT FROM v_signature/);
+  assert.match(atomic, /e.evidence_type='photo'/);
+  assert.match(atomic, /v_photo_count<1/);
+  assert.match(route, /executeAtomicClose/);
 });

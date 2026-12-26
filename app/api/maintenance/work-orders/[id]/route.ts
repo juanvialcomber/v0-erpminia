@@ -55,7 +55,12 @@ async function loadCostSummary(context: Awaited<ReturnType<typeof getOrganizatio
   const { data, error } = await context.supabase.rpc('get_work_order_cost_summary', { p_organization_id: context.organizationId, p_work_order_id: workOrderId });
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
-  return { parts: Number(row?.parts_cost || 0), labor: Number(row?.labor_cost || 0), external: Number(row?.external_cost || 0), total: Number(row?.total_cost || 0), pendingParts: Number(row?.pending_parts || 0), openLaborEntries: Number(row?.open_labor_entries || 0) };
+  const amount = (value: unknown) => {
+    if (value == null || value === '' || typeof value === 'boolean') return null;
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  };
+  return { parts: amount(row?.parts_cost), labor: amount(row?.labor_cost), external: amount(row?.external_cost), total: amount(row?.total_cost), pendingParts: Number(row?.pending_parts || 0), openLaborEntries: Number(row?.open_labor_entries || 0) };
 }
 
 async function loadCostCenters(context: Awaited<ReturnType<typeof getOrganizationContext>> & { ok: true }) {
@@ -192,6 +197,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!hasModuleWrite && !executionAccess.ok) return executionAccess.response;
 
     const body = (await request.json()) as WorkOrderPatchPayload;
+    if (body.status !== undefined) {
+      if (typeof body.status !== 'string') return NextResponse.json({ error: 'Estado de OT inválido.' }, { status: 400 });
+      body.status = body.status.trim().toLowerCase();
+      if (['completed', 'closed'].includes(body.status)) {
+        return NextResponse.json({ error: 'Completa la OT desde Cierre de órdenes de trabajo, con su evidencia y revisión.' }, { status: 409 });
+      }
+    }
     const { data: currentOrderState, error: currentOrderStateError } = await context.supabase
       .from('maintenance_work_orders')
       .select('*')
@@ -199,7 +211,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       .eq('organization_id', context.organizationId)
       .single();
     if (currentOrderStateError) throw currentOrderStateError;
-    const currentStatus = String(currentOrderState?.status || '').toLowerCase();
+    if (!currentOrderState) return NextResponse.json({ error: 'No se encontró la OT.' }, { status: 404 });
+    const currentStatus = String(currentOrderState.status || '').trim().toLowerCase();
     const currentWorkType = String(currentOrderState?.work_type || '').toLowerCase();
     if (['completed', 'closed', 'cancelled', 'canceled'].includes(currentStatus)) {
       return NextResponse.json({ error: 'La OT ya está cerrada o anulada y no se puede modificar.' }, { status: 409 });
@@ -251,15 +264,19 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         return NextResponse.json({ error: 'No puedes cambiar la unidad de una lectura ya registrada.' }, { status: 400 });
       }
     }
-    const scopedUpdate = (values: Record<string, unknown>) => context.supabase
-      .from('maintenance_work_orders').update(values).eq('id', id).eq('organization_id', context.organizationId);
+    const scopedUpdate = (values: Record<string, unknown>) => {
+      let update = context.supabase.from('maintenance_work_orders').update(values).eq('id', id).eq('organization_id', context.organizationId);
+      // Keep the observed state and assignment through the write; a concurrent close cannot be reopened here.
+      update = currentOrderState.status == null ? update.is('status', null) : update.eq('status', currentOrderState.status);
+      if (!hasModuleWrite && executionAccess.ok) update = update.eq('assigned_person_id', executionAccess.personId);
+      return update;
+    };
     function constrainMeterWrite(update: ReturnType<typeof scopedUpdate>) {
       if (!changesMeter) return update;
-      for (const field of ['status', 'canonical_asset_id', 'meter_unit', 'meter_reading', 'meter_exit_reading'] as const) {
+      for (const field of ['canonical_asset_id', 'meter_unit', 'meter_reading', 'meter_exit_reading'] as const) {
         const value = currentOrderState[field];
         update = value == null ? update.is(field, null) : update.eq(field, value);
       }
-      if (!hasModuleWrite && executionAccess.ok) update = update.eq('assigned_person_id', executionAccess.personId);
       return update;
     }
     if (body.status === 'in_progress') {
@@ -284,56 +301,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         }, { status: 409 });
       }
     }
-    if (body.status === 'completed') {
-      const { count: evidenceCount, error: evidenceError } = await context.supabase
-        .from('work_order_evidence_files')
-        .select('id', { head: true, count: 'exact' })
-        .eq('organization_id', context.organizationId)
-        .eq('work_order_id', id)
-        .eq('evidence_type', 'photo');
-      if (evidenceError) throw evidenceError;
-      if ((evidenceCount || 0) < 1) return NextResponse.json({ error: 'Agrega al menos una foto como evidencia antes de cerrar la OT.' }, { status: 409 });
-
-      const { data: completionOrder, error: completionOrderError } = await context.supabase
-        .from('maintenance_work_orders')
-        .select('work_type')
-        .eq('id', id)
-        .eq('organization_id', context.organizationId)
-        .single();
-      if (completionOrderError) throw completionOrderError;
-      const isGeneralWork = String(completionOrder?.work_type || '').toLowerCase() === 'general';
-      const rootCause = String(body.root_cause || '').trim();
-      const preventiveActions = String(body.preventive_actions || '').trim();
-      const actualHours = Number(body.actual_duration_hours);
-      if (!isGeneralWork && !rootCause) return NextResponse.json({ error: 'Registra la causa principal antes de completar la orden.' }, { status: 400 });
-      if (!isGeneralWork && !preventiveActions) return NextResponse.json({ error: 'Registra la acción preventiva antes de completar la orden.' }, { status: 400 });
-      if (!Number.isFinite(actualHours) || actualHours <= 0) return NextResponse.json({ error: 'Registra las horas reales utilizadas antes de completar la orden.' }, { status: 400 });
-      const costSummary = await loadCostSummary(context, id);
-      const blockers: string[] = [];
-      if (costSummary.pendingParts > 0) blockers.push(`${costSummary.pendingParts} repuesto${costSummary.pendingParts === 1 ? '' : 's'} pendiente${costSummary.pendingParts === 1 ? '' : 's'} de instalar o devolver`);
-      if (costSummary.openLaborEntries > 0) blockers.push(`${costSummary.openLaborEntries} registro${costSummary.openLaborEntries === 1 ? '' : 's'} de trabajo aún abierto${costSummary.openLaborEntries === 1 ? '' : 's'}`);
-      if (blockers.length > 0) return NextResponse.json({ error: `No se puede completar la orden: ${blockers.join(' y ')}.`, blockers, costSummary }, { status: 409 });
-      const closureData: Record<string, unknown> = { actual_duration_hours: actualHours, updated_at: new Date().toISOString() };
-      if (!isGeneralWork) {
-        closureData.root_cause = rootCause;
-        closureData.preventive_actions = preventiveActions;
-      }
-      if (body.meter_reading !== undefined) closureData.meter_reading = body.meter_reading;
-      if (body.meter_unit !== undefined) closureData.meter_unit = body.meter_unit;
-      if (body.meter_exit_reading !== undefined) closureData.meter_exit_reading = body.meter_exit_reading;
-      const { data: savedDetails, error: detailError } = await constrainMeterWrite(
-        scopedUpdate(closureData),
-      ).select('id').maybeSingle();
-      if (detailError) throw detailError;
-      if (!savedDetails) return NextResponse.json({ error: 'La OT cambió. Vuelve a abrirla antes de cerrarla.' }, { status: 409 });
-      const { error: closeError } = await context.supabase.rpc('close_work_order_safely', { p_work_order_id: id });
-      if (closeError) throw closeError;
-      const { data: closed, error: loadError } = await context.supabase.from('maintenance_work_orders').select('*').eq('id', id).eq('organization_id', context.organizationId).single();
-      if (loadError) throw loadError;
-      const asset = await loadCanonicalAsset(context, closed.canonical_asset_id || null);
-      return NextResponse.json({ data: mapWorkOrder(closed, asset, costSummary) });
-    }
-
     const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (body.status) updateData.status = body.status;
     if (hasModuleWrite && body.title !== undefined) {
@@ -378,11 +345,76 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       updateData.cost_center_id = nextCostCenterId;
     }
 
+    if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview') {
+      // The isolated context gate has already checked the target database.
+      // All closure-affecting fields and the audit event commit together.
+      const capability = await context.supabase.rpc('motil_lifecycle_preview_ready_v2');
+      if (capability.error || capability.data !== true) {
+        return NextResponse.json({ error: 'La edición transaccional no está habilitada en este preview aislado.' }, { status: 503 });
+      }
+      const expected = Object.fromEntries([
+        'status','updated_at','start_date','assigned_person_id','canonical_asset_id','meter_reading','meter_exit_reading','meter_unit',
+        'timer_status','timer_start_time','actual_duration_hours','support_people',
+      ].map(key => [key, currentOrderState[key] ?? null]));
+      const values = Object.fromEntries(Object.entries(updateData).filter(([key]) => key !== 'updated_at'));
+      const result = await context.supabase.rpc('motil_patch_work_order_preview_v2', {
+        p_org: context.organizationId, p_ot: id, p_expected: expected, p_values: values,
+      });
+      if (result.error) {
+        const messages: Record<string,string> = {
+          ASSIGNMENT_PREVIEW_UNAVAILABLE:'La asignación segura no está habilitada.',
+          ASSIGNMENT_ORDER_FROZEN:'La OT ya tiene ejecución o cierre y no admite reasignación.',
+          ASSIGNMENT_PERSON_INVALID:'El responsable no está disponible como persona operativa activa.',
+          ASSIGNMENT_SUPPORT_CONFLICT:'El responsable ya figura como apoyo o ese registro requiere revisión.',
+          ASSIGNMENT_RPC_REQUIRED:'Usa la asignación autorizada de la OT.',
+          ASSIGNMENT_PREIMAGE_CHANGED:'La asignación cambió. Actualiza antes de continuar.',
+          LIFECYCLE_INPUT_INVALID:'Revisa los datos de la orden.',
+          LIFECYCLE_ORDER_CHANGED:'La OT cambió. Vuelve a abrirla antes de guardar.',
+          LIFECYCLE_STATUS_INVALID:'El estado de la OT no es válido.',
+          LIFECYCLE_BACKWARD_TRANSITION:'Una OT en curso no puede volver a planificación. Usa el cierre o solicita revisión.',
+          LIFECYCLE_TIMER_ACTIVE:'Finaliza primero el cronómetro o los registros de trabajo abiertos.',
+          LIFECYCLE_SUPPLY_OPEN:'Concilia los materiales y órdenes de compra pendientes antes de anular o cambiar la imputación.',
+          LIFECYCLE_PLANNING_FROZEN:'No se puede cambiar la planificación de una OT en ejecución.',
+          LIFECYCLE_EMERGENCY_FIXED:'Una OTe conserva su tipo y prioridad crítica.',
+          LIFECYCLE_ASSIGNEE_INVALID:'El responsable no es válido o ya está registrado como apoyo.',
+          LIFECYCLE_COST_CENTER_INVALID:'Selecciona un centro de costo activo de esta organización.',
+          LIFECYCLE_DURATION_INVALID:'Indica horas reales válidas sin reducir el tiempo registrado por el cronómetro.',
+          LIFECYCLE_METER_INVALID:'Revisa las lecturas y la unidad del horómetro.',
+          CLOSE_ACTOR_DENIED:'No tienes autorización para modificar esta OT.',
+          CLOSE_WORKSHOP_DENIED:'La OT o el responsable está fuera de tu faena.',
+          CLOSE_ORDER_SCOPE_DENIED:'La OT no pertenece al registro operativo de esta organización.',
+          CLOSE_ORDER_NOT_IN_PROGRESS:'La OT ya no está disponible para modificaciones.',
+          CLOSE_ATOMIC_RPC_REQUIRED:'Completa la OT desde Cierre de órdenes de trabajo.',
+          START_OTHER_TIMER_RUNNING:'Primero pausa la otra OT e indica el motivo antes de iniciar.',
+          START_ASSET_REQUIRED:'Vincula un equipo antes de iniciar.',
+          START_ASSIGNEE_REQUIRED:'Asigna un responsable antes de iniciar.',
+          START_SCHEDULE_REQUIRED:'Programa la ejecución antes de iniciar.',
+        };
+        const code=String(result.error.message||'');
+        if(Object.hasOwn(messages,code))return NextResponse.json({error:messages[code],code},{status:code==='ASSIGNMENT_PREVIEW_UNAVAILABLE'?503:result.error.code==='42501'?403:result.error.code==='22023'?400:409});
+        return NextResponse.json({error:'No se pudo confirmar si la OT fue actualizada. Recarga antes de reintentar.'},{status:503});
+      }
+      const saved=result.data;
+      if(!saved || saved.id!==id)return NextResponse.json({error:'No se pudo confirmar si la OT fue actualizada. Recarga antes de reintentar.'},{status:503});
+      // The RPC result is proof of the committed mutation. A subsequent
+      // optional read must not misreport a successful write as failed.
+      try {
+        const [asset,costSummary]=await Promise.all([loadCanonicalAsset(context,saved.canonical_asset_id||null),loadCostSummary(context,id)]);
+        return NextResponse.json({data:mapWorkOrder(saved,asset,costSummary)});
+      } catch {
+        return NextResponse.json({data:mapWorkOrder(saved,null),warning:'OT actualizada; recarga para ver los indicadores.'});
+      }
+    }
+
     const { data, error } = await constrainMeterWrite(
       scopedUpdate(updateData),
     ).select('*').maybeSingle();
+    if (error?.code==='55000' && ['START_ASSET_REQUIRED','START_ASSIGNEE_REQUIRED','START_SCHEDULE_REQUIRED','START_OTHER_TIMER_RUNNING'].includes(error.message)) {
+      const message=error.message==='START_OTHER_TIMER_RUNNING'?'Primero pausa la otra OT e indica el motivo antes de iniciar.':'La OT cambió y ya no está preparada para ejecución. Actualiza antes de iniciar.';
+      return NextResponse.json({error:message},{status:409});
+    }
     if (error) throw error;
-    if (!data) return NextResponse.json({ error: 'La OT cambió. Vuelve a abrirla antes de guardar las lecturas.' }, { status: 409 });
+    if (!data) return NextResponse.json({ error: 'La OT cambió. Vuelve a abrirla antes de guardar.' }, { status: 409 });
     const changedFields = ['title','description','work_type','priority','scheduled_date','status']
       .filter((key) => updateData[key] !== undefined);
     if (changedFields.length > 0) {
@@ -418,14 +450,22 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, id);
     if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
 
+    if (typeof process !== 'undefined' && process.env.VERCEL_ENV === 'preview') {
+      return NextResponse.json({ error: 'La eliminación física no está habilitada: anula la OT para conservar su historial y vínculos.', code: 'LIFECYCLE_DELETE_DISABLED' }, { status: 409 });
+    }
+
     const { count, error: countError } = await context.supabase.from('work_order_events').select('*', { head: true, count: 'exact' }).eq('organization_id', context.organizationId).eq('work_order_id', id);
     if (countError) throw countError;
     if ((count || 0) > 1) return NextResponse.json({ error: 'La orden ya tiene historial y no puede eliminarse. Cancélala en su lugar.' }, { status: 409 });
-    const { error } = await context.supabase.from('maintenance_work_orders').delete().eq('id', id).eq('organization_id', context.organizationId);
+    const { data: deleted, error } = await context.supabase.from('maintenance_work_orders').delete().eq('id', id).eq('organization_id', context.organizationId)
+      .not('status','in','("completed","closed","cancelled","canceled")').select('id').maybeSingle();
     if (error) throw error;
+    if (!deleted) return NextResponse.json({ error: 'La OT cambió de estado y no se puede eliminar.' }, { status: 409 });
     return NextResponse.json({ success: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'No se pudo eliminar la orden de trabajo';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+

@@ -27,6 +27,6 @@ test('assignee lookup is scoped for workshop heads without inventing mine labels
 test('timer GET keeps module readers and assigned executors readable while preserving edit authority', () => {
   assert.match(timer, /const canReadModule = accessLevel === 'ED' \|\| accessLevel === 'LEC'/);
   assert.match(timer, /if \(!canReadModule && !assignedExecution\.ok\)/);
-  assert.match(timer, /canEdit: Boolean\(workOrder\.created_by\) && \(assignedExecution\.ok \|\| \(accessLevel === 'ED' && context\.role !== 'tecnico'\)\)/);
+  assert.match(timer, /canEdit: Boolean\(workOrder\.created_by\) && \['open','assigned','pending','planned','in_progress','paused'\]\.includes\(String\(workOrder\.status \|\| ''\)\.toLowerCase\(\)\) && \(assignedExecution\.ok \|\| \(accessLevel === 'ED' && context\.role !== 'tecnico'\)\)/);
   assert.match(timer, /total_timer_seconds/);
 });

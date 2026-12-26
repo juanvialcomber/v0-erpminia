@@ -121,6 +121,7 @@ export function WorkOrderEvidenceAndApproval({ workOrderId, status }: { workOrde
           fluids_used: fluidUsedChoice === 'yes',
           waste_status: fluidUsedChoice === 'no' ? 'not_applicable' : fluidWasteChoice,
           note: fluidDeclarationNote.trim() || null,
+          post_close_correction: status === 'completed',
         }),
       });
       const payload = await response.json().catch(() => null);
@@ -246,7 +247,8 @@ export function WorkOrderEvidenceAndApproval({ workOrderId, status }: { workOrde
                     ) : null}
                     {fluidUsedChoice === 'yes' ? (
                       <div className="space-y-3">
-                        <WorkOrderFluidUsagePanel workOrderId={workOrderId} />
+                        <WorkOrderFluidUsagePanel workOrderId={workOrderId} readOnly />
+                        <p className="text-xs text-muted-foreground">Los registros físicos de una OT cerrada no se reescriben desde esta declaración. Si falta un registro previo, solicita revisión.</p>
                         <p className="text-sm font-medium">¿Qué ocurrió con el residuo?</p>
                         <div className="flex flex-wrap gap-2">
                           <Button type="button" size="sm" variant={fluidWasteChoice === 'linked' ? 'default' : 'outline'} onClick={() => setFluidWasteChoice('linked')}>Recuperado y registrado</Button>

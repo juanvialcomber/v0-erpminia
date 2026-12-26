@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
@@ -61,6 +62,7 @@ export function WorkOrderList({ filters, limit = 10 }: WorkOrderListProps) {
   }, [filters.priority, filters.status, limit]);
 
   const handleStatusUpdate = async (orderId: string, newStatus: string) => {
+    if (['completed', 'closed'].includes(newStatus)) return;
     setUpdatingId(orderId);
     try {
       const res = await fetch(`/api/maintenance/work-orders/${orderId}`, {
@@ -172,7 +174,7 @@ export function WorkOrderList({ filters, limit = 10 }: WorkOrderListProps) {
             </div>
 
             <div className="flex items-center gap-2 border-t border-border/50 pt-3">
-              <Select
+              {!['completed','closed','cancelled','canceled'].includes(order.status) && <Select
                 value={order.status}
                 onValueChange={(newStatus) => handleStatusUpdate(order.id, newStatus)}
                 disabled={updatingId === order.id}
@@ -184,10 +186,9 @@ export function WorkOrderList({ filters, limit = 10 }: WorkOrderListProps) {
                   <SelectItem value="open">Abierta</SelectItem>
                   <SelectItem value="assigned">Asignada</SelectItem>
                   <SelectItem value="in_progress">En progreso</SelectItem>
-                  <SelectItem value="completed">Completada</SelectItem>
-                  <SelectItem value="closed">Cerrada</SelectItem>
                 </SelectContent>
-              </Select>
+              </Select>}
+              {order.status === 'in_progress' && <Link className="text-sm font-medium text-primary underline underline-offset-4" href={`/dashboard/mantenimiento/ordenes-trabajo/cierre?workOrderId=${encodeURIComponent(order.id)}`}>Continuar cierre</Link>}
               {updatingId === order.id && <span className="text-xs text-muted-foreground">Actualizando...</span>}
             </div>
           </CardContent>

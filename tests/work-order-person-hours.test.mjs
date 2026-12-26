@@ -58,10 +58,13 @@ test('report reads separate hours and writes only the guarded support roster, ne
   assert.match(route,/summarizeWorkOrderPersonHours/);
   assert.match(route,/body\.action === 'set_support_hours'/);
   const block=route.slice(route.indexOf("if (body.action === 'add_support'"),route.indexOf("if (body.action === 'install_part'"));
-  assert.match(block,/SUPPORT_LOCKED\.has/);
-  assert.match(block,/workshopHeadCanAccessOrder/);
-  assert.match(block,/count !== 0/);
-  assert.doesNotMatch(block,/update\(\{[^}]*actual_duration_hours/);
+  const atomic=readFileSync('docs/production/sql/maintenance-support-writers-v2.review.sql','utf8');
+  assert.match(block,/motil_change_work_order_support_preview_v2/);
+  assert.match(atomic,/motil_lock_execution_writer_v1/);
+  assert.match(atomic,/SUPPORT_HAS_CANONICAL_LABOR/);
+  assert.match(atomic,/SET support_people=next_roster/);
+  assert.doesNotMatch(atomic,/SET[^;]*actual_duration_hours/i);
+  assert.doesNotMatch(block,/\.update\(/);
   assert.match(panel,/Duración de la OT/);
   assert.match(panel,/Total horas-hombre/);
   assert.match(panel,/HH registradas \(parcial\)/);
