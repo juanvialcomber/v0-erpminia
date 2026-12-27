@@ -158,7 +158,7 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
         camera.updateProjectionMatrix();
         const visibleH = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
         const visibleW = visibleH * camera.aspect;
-        const fitScale = Math.min((0.82 * visibleW) / size.x, (0.82 * visibleH) / size.y);
+        const fitScale = Math.min((0.7 * visibleW) / size.x, (0.7 * visibleH) / size.y);
         normalizer.scale.setScalar(fitScale);
         renderer.setSize(w, h, false);
         renderer.domElement.style.width = '100%';

@@ -30,7 +30,7 @@ test('MOTIL hero frames the rock by Box3 silhouette extents so it fills the stag
   assert.match(hero, /Box3\(\)\.setFromObject\(model\)/);
   assert.match(hero, /getSize\(new THREE\.Vector3\(\)\)/);
   assert.match(hero, /normalizer\.scale\.setScalar/);
-  assert.match(hero, /0\.82 \* visibleW/);
+  assert.match(hero, /0\.7 \* visibleW/);
   assert.doesNotMatch(hero, /1\.16 \/ sphere\.radius/);
 });
 
