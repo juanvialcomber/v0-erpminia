@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
         .eq('organization_id', context.organizationId).order('id', { ascending: true }).range(start, end)),
       source ? readInventoryPages<InventoryFinancialRow>((start, end) => context.supabase
         .from('motil_finance_asset_stage')
-        .select('id,canonical_asset_id,net_book_value,economic_identity_conflict:source_payload->economic_identity_conflict', { count: 'exact' })
+        .select('id,canonical_asset_id,net_book_value,source_sheet,source_row,source_sha256,economic_identity_conflict:source_payload->economic_identity_conflict', { count: 'exact' })
         .eq('organization_id', context.organizationId).eq('import_id', source.id)
         .order('id', { ascending: true }).range(start, end)) : Promise.resolve([]),
     ]);
