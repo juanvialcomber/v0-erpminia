@@ -9,7 +9,7 @@ Estado: reemplaza a Rock Master v1 en la landing. Vista de control 360 disponibl
 - Tamaño exacto: **916.340 bytes** (< presupuesto de 1.000.000 bytes).
 - SHA-256: `1b3b78628860185df2f9a5ea44d53f35f9e1429a1ebebf5919805d2940c59a12`.
 - `public/motil-rock-master-v1.glb` se retira del repositorio para no mantener dos activos héroe distintos.
-- El dominio `*.supabase.co` ya está permitido en `connect-src` de `next.config.js` y en el header CSP publicado en `www.motil.app`. El almacenamiento responde con `content-type: model/gltf-binary`, `access-control-allow-origin: *` y `cache-control: public, max-age=31536000`, sin pasar por el proxy de locale/cookies de Next.
+- El dominio `*.supabase.co` está permitido en `connect-src` de `proxy.ts` y `next.config.js`. Además `connect-src` incluye `blob:` porque Three.js `GLTFLoader` usa `ImageBitmapLoader` (`fetch` a `blob:`) para las texturas embebidas; sin `blob:` el navegador bloquea esas texturas por CSP y la roca sale blanca. El almacenamiento responde con `content-type: model/gltf-binary`, `access-control-allow-origin: *` y `cache-control: public, max-age=31536000`, sin pasar por el proxy de locale/cookies de Next.
 
 ## Geología y materiales (inspiración en pórfidos cupríferos chilenos)
 
