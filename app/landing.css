@@ -418,6 +418,42 @@
   color: var(--ld-text-3);
 }
 
+/* Sponsor mark, secondary to MOTIL's primary wordmark. */
+.motil-landing .ld-n3uralia-attribution {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  max-width: 100%;
+  color: var(--ld-text-2);
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.14em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+.motil-landing .ld-n3uralia-attribution img {
+  display: block;
+  width: 138px;
+  max-width: 100%;
+  height: auto;
+}
+.motil-landing .ld-n3uralia-attribution:hover span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.motil-landing .ld-n3uralia-attribution:focus-visible {
+  outline: 1px solid var(--ld-text-2);
+  outline-offset: 5px;
+}
+.motil-landing .ld-footer-strip .ld-n3uralia-attribution {
+  flex-shrink: 0;
+  gap: 8px 12px;
+}
+.motil-landing .ld-footer-strip .ld-n3uralia-attribution img {
+  width: 116px;
+}
+
 /* Section 03 — LATAM + footer strip */
 .motil-landing .ld-footer-strip {
   position: absolute;
@@ -428,6 +464,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 24px;
   font-size: 11px;
   letter-spacing: 0.24em;
@@ -442,6 +479,7 @@
 }
 .motil-landing .ld-footer-strip nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
 }
 .motil-landing .ld-latam-meta {

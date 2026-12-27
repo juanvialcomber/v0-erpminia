@@ -142,3 +142,17 @@ test('landing preserves structured data for SEO', () => {
   assert.match(page, /SoftwareApplication/);
   assert.match(page, /MOTIL Mining OS/);
 });
+
+test('landing presents the verified N3uralia wordmark as secondary attribution', () => {
+  const canonical = fs.readFileSync('public/brand/n3uralia-wordmark.svg', 'utf8');
+  assert.match(canonical, /viewBox="0 0 358 94"/);
+  assert.match(canonical, /rgb\(115,150,148\)/);
+  assert.doesNotMatch(canonical, /<script|<foreignObject/i);
+  assert.match(page, /function N3uraliaAttribution/);
+  assert.match(page, /src="\/brand\/n3uralia-wordmark.svg"\s+alt="N3uralia"/);
+  assert.equal((page.match(/<N3uraliaAttribution label=\{dict\.landing\.footer\.by\} \/>/g) || []).length, 2);
+  assert.match(page, /logo: 'https:\/\/www\.motil\.app\/brand\/n3uralia-wordmark\.svg'/);
+  assert.match(dict, /by: 'Una solución de'/);
+  assert.match(dict, /by: 'A solution by'/);
+  assert.match(css, /\.ld-n3uralia-attribution img \{[\s\S]*?height: auto/);
+});

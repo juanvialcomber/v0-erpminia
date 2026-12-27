@@ -62,7 +62,7 @@ export const dictionaries = {
       footer: {
         areas: ['Personas', 'Activos', 'Operaciones', 'Impacto real'],
         areasAria: 'Áreas de impacto',
-        by: 'Una solución de N3URALIA',
+        by: 'Una solución de',
       },
       alts: {
         flow: 'Flujo operacional: personas, activos, trabajo, materiales, producción, costo, riesgo y decisiones conectados en una línea',
@@ -1374,7 +1374,7 @@ export const dictionaries = {
       footer: {
         areas: ['People', 'Assets', 'Operations', 'Real impact'],
         areasAria: 'Areas of impact',
-        by: 'A solution by N3URALIA',
+        by: 'A solution by',
       },
       alts: {
         flow: 'Operational flow: people, assets, work, materials, production, cost, risk and decisions connected in one line',
