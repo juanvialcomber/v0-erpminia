@@ -5,27 +5,36 @@ import test from 'node:test';
 const hero = await readFile(new URL('../app/landing-stone.tsx', import.meta.url), 'utf8');
 const css = await readFile(new URL('../app/landing.css', import.meta.url), 'utf8');
 
-test('MOTIL hero loads the supplied GLB rather than generating procedural geometry', () => {
+test('MOTIL hero loads the Rock Master v2 GLB rather than generating procedural geometry', () => {
   assert.match(hero, /GLTFLoader/);
-  assert.match(hero, /\/motil-rock-master-v1\.glb/);
+  assert.match(hero, /https:\/\/ttlptyheuqeotadtcbaw\.supabase\.co\/storage\/v1\/object\/public\/public-assets\/motil-rock-master-v2\.glb/);
   assert.match(hero, /loadAsync\(GLB_URL\)/);
+  assert.doesNotMatch(hero, /motil-rock-master-v1\.glb/);
   assert.doesNotMatch(hero, /new THREE\.IcosahedronGeometry/);
   assert.doesNotMatch(hero, /rockRadius\(/);
 });
 
-test('MOTIL hero preserves original GLB physical materials and normalizes framing', () => {
+test('MOTIL hero lights metallic sulfides with studio IBL and preserves GLB PBR materials', () => {
   assert.match(hero, /gltf\.scene/);
-  assert.match(hero, /Box3\(\)\.setFromObject\(model\)/);
-  assert.match(hero, /normalizer\.scale\.setScalar/);
+  assert.match(hero, /PMREMGenerator/);
+  assert.match(hero, /scene\.environment = studioEnvironment\.texture/);
+  assert.match(hero, /environmentIntensity/);
   assert.match(hero, /ACESFilmicToneMapping/);
   assert.match(hero, /SRGBColorSpace/);
   assert.doesNotMatch(hero, /material\.onBeforeCompile/);
   assert.doesNotMatch(hero, /material\.color\.setRGB/);
   assert.doesNotMatch(hero, /material\.clone\(\)/);
-  assert.match(hero, /1\.16 \/ sphere\.radius/);
 });
 
-test('MOTIL hero adapts quality and motion safely', () => {
+test('MOTIL hero frames the rock by Box3 silhouette extents so it fills the stage without cropping', () => {
+  assert.match(hero, /Box3\(\)\.setFromObject\(model\)/);
+  assert.match(hero, /getSize\(new THREE\.Vector3\(\)\)/);
+  assert.match(hero, /normalizer\.scale\.setScalar/);
+  assert.match(hero, /0\.82 \* visibleW/);
+  assert.doesNotMatch(hero, /1\.16 \/ sphere\.radius/);
+});
+
+test('MOTIL hero adapts quality and motion safely around the hero angle', () => {
   assert.match(hero, /lowPower \? 1\.35 : 1\.8/);
   assert.match(hero, /prefers-reduced-motion: reduce/);
   assert.match(hero, /IntersectionObserver/);
@@ -36,6 +45,17 @@ test('MOTIL hero adapts quality and motion safely', () => {
   assert.match(hero, /initialYawRad/);
   assert.match(hero, /Math\.exp\(-4\.2 \* delta\)/);
   assert.match(hero, /Math\.sin\(elapsed \* 0\.8\) \* 0\.035/);
+  assert.match(hero, /Math\.sin\(elapsed \* 0\.38\) \* 0\.28/);
+  assert.doesNotMatch(hero, /elapsed \* 0\.045/);
+});
+
+test('MOTIL hero supports keyboard rotation and falls back on WebGL context loss', () => {
+  assert.match(hero, /keydown/);
+  assert.match(hero, /ArrowLeft/);
+  assert.match(hero, /ArrowRight/);
+  assert.match(hero, /webglcontextlost/);
+  assert.match(hero, /ld-stone-ready/);
+  assert.match(css, /\.ld-stone-stage\.ld-stone-ready \{[\s\S]*?cursor: grab;/);
 });
 
 test('MOTIL hero retains accessible static fallback when WebGL or GLB loading fails', () => {
@@ -57,7 +77,7 @@ test('MOTIL hero renders Rock Master 3D by default, with a reversible static fal
   assert.match(hero, /useState\(true\)/);
   assert.match(hero, /const enabled = HERO_3D_ENABLED \|\| force3D/);
   assert.match(hero, /if \(!enabled\) return/);
-  assert.match(hero, /className={`ld-stone-stage\$\{enabled/);
+  assert.match(hero, /className=\{`ld-stone-stage\$\{enabled/);
   assert.match(hero, /touchAction: 'pan-y'/);
   assert.match(hero, /setFallback\(false\)/);
 });
