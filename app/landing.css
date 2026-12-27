@@ -253,6 +253,12 @@
   background: rgba(0, 0, 0, 0.68);
   filter: blur(18px);
 }
+.motil-landing .ld-stone-stage.ld-stone-ready {
+  cursor: grab;
+}
+.motil-landing .ld-stone-stage.ld-stone-ready:active {
+  cursor: grabbing;
+}
 .motil-landing .ld-stone-tilt {
   display: block;
   width: 100%;

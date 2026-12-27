@@ -4,13 +4,18 @@ import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import type * as THREEType from 'three';
 
-const GLB_URL = '/motil-rock-master-v1.glb';
-// MOTIL Rock Master v1 is approved for the landing; explicit 'disabled' remains a fast rollback.
+// Rock Master v2: sulfuros de cobre (calcosina, bornita, calcopirita) y vetas de cuarzo,
+// texturas PBR embebidas en el GLB servido desde Supabase Storage (permitido por connect-src).
+const GLB_URL = 'https://ttlptyheuqeotadtcbaw.supabase.co/storage/v1/object/public/public-assets/motil-rock-master-v2.glb';
+// MOTIL Rock Master v2 is approved for the landing; explicit 'disabled' remains a fast rollback.
 const HERO_3D_ENABLED = process.env.NEXT_PUBLIC_MOTIL_HERO_3D !== 'disabled';
+const CAMERA_Z = 4.8;
+const CAMERA_FOV = 32;
+const BASE_PITCH = 0.16;
 
 /**
  * The mineral's geometry and PBR materials come only from the supplied GLB.
- * The motion rig intentionally remains independent of mesh geometry.
+ * The motion rig and studio lighting remain independent of mesh geometry.
  */
 interface LandingStoneProps { force3D?: boolean; initialYaw?: number }
 
@@ -51,23 +56,59 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
       renderer.setClearColor(0x171715, 0);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.99;
-      renderer.domElement.setAttribute('aria-hidden', 'true');
+      renderer.toneMappingExposure = 1.28;
+
+      // Metallic sulfides need a studio environment to reflect; IBL comes from softbox panels, never shaders that repaint albedo.
+      const buildStudioEnvironment = () => {
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x2c2520);
+        const created: THREEType.Mesh[] = [];
+        const panel = (w: number, h: number, hex: number, intensity: number, pos: [number, number, number]) => {
+          const material = new THREE.MeshBasicMaterial({
+            color: new THREE.Color(hex).multiplyScalar(intensity),
+            side: THREE.DoubleSide,
+          });
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+          mesh.position.set(...pos);
+          mesh.lookAt(0, 0, 0);
+          envScene.add(mesh);
+          created.push(mesh);
+        };
+        panel(9, 7, 0xffe8cc, 6.5, [7, 8, 8]);
+        panel(8, 8, 0xdce6f0, 2.5, [-8, 4, 6]);
+        panel(9, 6, 0xffd6a8, 4.0, [6, 6, -9]);
+        panel(10, 10, 0xffd2a6, 2.2, [0, 11, 0]);
+        panel(12, 2.5, 0xff8f3d, 5.0, [0, 3, -10]);
+        panel(10, 2.2, 0xff9c4a, 4.0, [-9, 2, 2]);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const target = pmrem.fromScene(envScene, 0.03);
+        pmrem.dispose();
+        created.forEach((mesh) => {
+          mesh.geometry.dispose();
+          const material = mesh.material;
+          if (Array.isArray(material)) material.forEach((item) => item.dispose());
+          else material.dispose();
+        });
+        return target;
+      };
+      const studioEnvironment = buildStudioEnvironment();
 
       const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+      scene.environment = studioEnvironment.texture;
+      scene.environmentIntensity = 1.25;
+      const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 100);
       const orbit = new THREE.Group();
       scene.add(orbit);
 
-      // Neutral studio lights reveal the GLB's authored vertex colors; no hue painting in JS.
-      scene.add(new THREE.HemisphereLight(0xd8d3cb, 0x181615, 0.62));
-      const key = new THREE.DirectionalLight(0xf4ebdf, 2.05);
+      // Neutral studio fill lights complement the IBL without recoloring the GLB textures.
+      scene.add(new THREE.HemisphereLight(0xf2e6d8, 0x1a1612, 0.5));
+      const key = new THREE.DirectionalLight(0xffeedd, 2.5);
       key.position.set(3, 4.5, 5);
       scene.add(key);
-      const fill = new THREE.DirectionalLight(0xc7cbd0, 0.82);
+      const fill = new THREE.DirectionalLight(0xdde5ee, 0.75);
       fill.position.set(-4, -0.5, 3);
       scene.add(fill);
-      const rim = new THREE.DirectionalLight(0xe0d2c4, 1.25);
+      const rim = new THREE.DirectionalLight(0xff9c50, 1.8);
       rim.position.set(-1.5, 2.5, -4);
       scene.add(rim);
 
@@ -75,48 +116,57 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
       try {
         const gltf = await new GLTFLoader().loadAsync(GLB_URL);
         if (cancelled) {
+          studioEnvironment.dispose();
           renderer.dispose();
           return;
         }
         model = gltf.scene;
-        // Asset-first: glTF owns its geometry, vertex colors and PBR materials.
-        // Recoloring individual meshes here would invalidate the 360-degree master.
+        // Asset-first: glTF owns its geometry and baked PBR textures.
       } catch {
+        studioEnvironment.dispose();
         renderer.dispose();
         if (!cancelled) setFallback(true);
         return;
       }
 
-      // Fit arbitrary authoring coordinates to the existing hero composition.
+      // Fit by real silhouette extents (not the enclosing sphere) so the hero rock has presence without cropping.
       const bounds = new THREE.Box3().setFromObject(model);
       const center = bounds.getCenter(new THREE.Vector3());
-      const sphere = bounds.getBoundingSphere(new THREE.Sphere());
-      if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) {
+      const size = bounds.getSize(new THREE.Vector3());
+      if (![size.x, size.y, size.z].every((v) => Number.isFinite(v) && v > 0)) {
+        studioEnvironment.dispose();
         renderer.dispose();
         setFallback(true);
         return;
       }
       model.position.sub(center);
       const normalizer = new THREE.Group();
-      // Bound by the enclosing sphere, so quarter-turns never crop the silhouette.
-      normalizer.scale.setScalar(1.16 / sphere.radius);
       normalizer.add(model);
       orbit.add(normalizer);
-      orbit.rotation.y = (initialYaw * Math.PI) / 180;
 
-      camera.position.set(0, 0.05, 4.8);
+      const initialYawRad = (initialYaw * Math.PI) / 180;
+      camera.position.set(0, 0.05, CAMERA_Z);
+      orbit.rotation.set(BASE_PITCH, initialYawRad, 0);
+      renderer.domElement.setAttribute('aria-hidden', 'true');
       mount.appendChild(renderer.domElement);
 
+      let contextLost = false;
       const resize = () => {
         const w = Math.max(1, mount.clientWidth);
         const h = Math.max(1, mount.clientHeight);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        const visibleH = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
+        const visibleW = visibleH * camera.aspect;
+        const fitScale = Math.min((0.82 * visibleW) / size.x, (0.82 * visibleH) / size.y);
+        normalizer.scale.setScalar(fitScale);
         renderer.setSize(w, h, false);
         renderer.domElement.style.width = '100%';
         renderer.domElement.style.height = '100%';
-        renderer.render(scene, camera);
-        if (!cancelled) setFallback(false);
+        if (!contextLost) {
+          renderer.render(scene, camera);
+          if (!cancelled) setFallback(false);
+        }
       };
       const resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(mount);
@@ -136,29 +186,35 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
       let draggingId: number | null = null;
       let dragX = 0;
       let dragY = 0;
-      const initialYawRad = (initialYaw * Math.PI) / 180;
 
       const draw = (now: number) => {
         requestId = 0;
-        if (!visible || !active || reducedMotion) return;
+        if (!visible || !active || reducedMotion || contextLost) return;
         const delta = Math.min(0.05, (now - last) / 1000);
         last = now;
         if (draggingId === null) elapsed += delta;
         const ease = 1 - Math.exp(-4.2 * delta);
         rotationX += (pointerY * -0.11 - rotationX) * ease;
         rotationY += (pointerX * 0.16 - rotationY) * ease;
-        orbit.rotation.set(rotationX + dragPitch, initialYawRad + rotationY + dragYaw + elapsed * 0.045, 0);
+        // Bounded sway keeps the hero angle on screen instead of drifting away on an endless spin.
+        const sway = Math.sin(elapsed * 0.38) * 0.28;
+        orbit.rotation.set(BASE_PITCH + rotationX + dragPitch, initialYawRad + rotationY + dragYaw + sway, 0);
         orbit.position.y = Math.sin(elapsed * 0.8) * 0.035;
         renderer.render(scene, camera);
         requestId = requestAnimationFrame(draw);
       };
+      const renderStaticFrame = () => {
+        if (contextLost) return;
+        orbit.rotation.set(BASE_PITCH + dragPitch, initialYawRad + dragYaw, 0);
+        renderer.render(scene, camera);
+      };
       const start = () => {
-        if (requestId || !visible || !active || reducedMotion) return;
+        if (requestId || !visible || !active || reducedMotion || contextLost) return;
         last = performance.now();
         requestId = requestAnimationFrame(draw);
       };
       const onDown = (event: PointerEvent) => {
-        if (event.button !== 0 || !event.isPrimary) return;
+        if (contextLost || event.button !== 0 || !event.isPrimary) return;
         draggingId = event.pointerId;
         dragX = event.clientX;
         dragY = event.clientY;
@@ -173,10 +229,7 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
             dragPitch + ((event.clientY - dragY) / Math.max(1, rect.height)) * 0.9));
           dragX = event.clientX;
           dragY = event.clientY;
-          if (reducedMotion) {
-            orbit.rotation.set(dragPitch, initialYawRad + dragYaw, 0);
-            renderer.render(scene, camera);
-          }
+          if (reducedMotion) renderStaticFrame();
           return;
         }
         pointerX = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
@@ -188,6 +241,24 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
         if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
       };
       const onLeave = () => { pointerX = 0; pointerY = 0; };
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'ArrowLeft') dragYaw -= 0.16;
+        else if (event.key === 'ArrowRight') dragYaw += 0.16;
+        else if (event.key === 'ArrowUp') dragPitch = Math.max(-0.35, dragPitch - 0.08);
+        else if (event.key === 'ArrowDown') dragPitch = Math.min(0.35, dragPitch + 0.08);
+        else if (event.key === 'Home' || event.key === '0') { dragYaw = 0; dragPitch = 0; }
+        else return;
+        event.preventDefault();
+        if (reducedMotion) renderStaticFrame();
+        else start();
+      };
+      const onContextLost = (event: Event) => {
+        event.preventDefault();
+        contextLost = true;
+        cancelAnimationFrame(requestId);
+        requestId = 0;
+        if (!cancelled) setFallback(true);
+      };
       const onVisibility = () => {
         active = document.visibilityState === 'visible';
         if (active) start();
@@ -200,33 +271,48 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
       }, { rootMargin: '100px' });
       observer.observe(stage);
       document.addEventListener('visibilitychange', onVisibility);
+      renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+      stage.tabIndex = 0;
+      stage.addEventListener('keydown', onKeyDown);
       stage.addEventListener('pointerdown', onDown);
       stage.addEventListener('pointermove', onMove, { passive: true });
       stage.addEventListener('pointerup', onUp);
       stage.addEventListener('pointercancel', onUp);
       stage.addEventListener('pointerleave', onLeave);
-      start();
+      if (reducedMotion) renderStaticFrame();
+      else start();
       cleanup = () => {
         cancelAnimationFrame(requestId);
         resizeObserver.disconnect();
         observer.disconnect();
         document.removeEventListener('visibilitychange', onVisibility);
+        renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+        stage.removeEventListener('keydown', onKeyDown);
+        stage.removeAttribute('tabindex');
         stage.removeEventListener('pointerdown', onDown);
         stage.removeEventListener('pointermove', onMove);
         stage.removeEventListener('pointerup', onUp);
         stage.removeEventListener('pointercancel', onUp);
         stage.removeEventListener('pointerleave', onLeave);
+        scene.environment = null;
+        studioEnvironment.dispose();
         model.traverse((object) => {
           if (object instanceof THREE.Mesh) {
             object.geometry.dispose();
             const materials = Array.isArray(object.material) ? object.material : [object.material];
-            materials.forEach((material) => material.dispose());
+            materials.forEach((material) => {
+              Object.values(material).forEach((value) => {
+                if (value && typeof value === 'object' && 'isTexture' in value) {
+                  (value as THREEType.Texture).dispose();
+                }
+              });
+              material.dispose();
+            });
           }
         });
         renderer.dispose();
         renderer.domElement.remove();
       };
-      if (reducedMotion) renderer.render(scene, camera);
     }
 
     void init().catch(() => { if (!cancelled) setFallback(true); });
@@ -234,7 +320,13 @@ export default function LandingStone({ force3D = false, initialYaw = 0 }: Landin
   }, [enabled, initialYaw]);
 
   return (
-    <div ref={stageRef} role="img" aria-label="Roca mineral tridimensional de MOTIL" className={`ld-stone-stage${enabled ? ' ld-stone-interactive' : ''}`} style={enabled ? { touchAction: 'pan-y', cursor: 'grab' } : undefined}>
+    <div
+      ref={stageRef}
+      role="img"
+      aria-label="Roca mineral tridimensional de MOTIL. Arrastra o usa las flechas del teclado para rotar."
+      className={`ld-stone-stage${enabled ? ' ld-stone-interactive' : ''}${enabled && !fallback ? ' ld-stone-ready' : ''}`}
+      style={enabled ? { touchAction: 'pan-y' } : undefined}
+    >
       <span ref={mountRef} className="ld-stone-tilt">
         {fallback ? <Image src="/brand/hero-stone.png" alt="" width={1024} height={1024} className="ld-stone" priority /> : null}
       </span>

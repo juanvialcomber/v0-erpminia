@@ -20,11 +20,11 @@ export default async function RockMaster360({
     <main className="motil-landing min-h-screen bg-[#171715] text-[#e8e3d6]">
       <div className="mx-auto max-w-6xl px-6 py-12 md:px-12">
         <p className="mb-5 text-[11px] tracking-[0.32em] uppercase text-[#aaa69c]">MOTIL / Brand laboratory / Preview only</p>
-        <h1 className="font-light text-3xl md:text-4xl">Rock Master v1</h1>
+        <h1 className="font-light text-3xl md:text-4xl">Rock Master v2</h1>
         <p className="mt-4 max-w-2xl text-sm leading-7 text-[#aaa69c]">
-          Estudio mineral de sulfuros de cobre: bornita, calcopirita y calcosina oscura. Los tonos cobre-anaranjados, latón y pátina discreta viven dentro del GLB.
+          Estudio mineral de sulfuros de cobre: calcosina gris plomo oscura, bornita cobre-bronce y calcopirita dorada sobre vetas y lentes de cuarzo. Las texturas PBR embebidas en el GLB definen color, metalicidad, rugosidad y microrelieve.
           Arrastra la roca para rotarla libremente o inspecciona los cuatro ángulos fijos.
-          La iluminación es neutra y permite revisar el color real del archivo.
+          La iluminación de estudio (IBL + luces neutras) permite revisar el lustre metálico y los minerales sin recolorear el archivo.
         </p>
         <nav className="mt-8 flex flex-wrap gap-2" aria-label="Vista de la roca">
           {angles.map((angle) => (
@@ -44,7 +44,7 @@ export default async function RockMaster360({
           <LandingStone force3D initialYaw={selected} />
         </div>
         <p className="mt-7 text-xs leading-6 text-[#aaa69c]">
-          Modelo: /motil-rock-master-v1.glb · Fallback visual: /brand/hero-stone.png.
+          Modelo: Rock Master v2 GLB (Supabase Storage público de MOTIL) · Fallback visual: /brand/hero-stone.png.
           Revisión exclusiva en preview. La versión de producción y los datos operacionales permanecen intactos.
         </p>
       </div>

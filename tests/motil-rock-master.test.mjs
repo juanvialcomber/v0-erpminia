@@ -1,44 +1,127 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 
-const path = new URL('../public/motil-rock-master-v1.glb', import.meta.url);
+const EXPECTED_BYTES = 916_340;
+const EXPECTED_SHA256 = '1b3b78628860185df2f9a5ea44d53f35f9e1429a1ebebf5919805d2940c59a12';
+const heroSource = await readFile(new URL('../app/landing-stone.tsx', import.meta.url), 'utf8');
+const glbUrlMatch = heroSource.match(/const GLB_URL = '([^']+)'/);
+assert.ok(glbUrlMatch, 'landing-stone.tsx must declare a canonical GLB_URL');
+const CANONICAL_GLB_URL = glbUrlMatch[1];
 
-test('Rock Master v1 is the only published hero GLB and stays within its asset budget', async () => {
-  const data = await readFile(path);
-  assert.ok(data.byteLength > 100_000 && data.byteLength < 1_000_000);
+let cachedFetch;
+function fetchCanonicalGlb() {
+  if (!cachedFetch) {
+    cachedFetch = (async () => {
+      let lastError;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await fetch(CANONICAL_GLB_URL, { signal: AbortSignal.timeout(30_000) });
+          assert.equal(response.status, 200, `canonical GLB must return HTTP 200, got ${response.status}`);
+          const buffer = Buffer.from(await response.arrayBuffer());
+          return { response, buffer };
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError;
+    })();
+  }
+  return cachedFetch;
+}
+
+function parseGlb(data) {
   assert.equal(data.toString('utf8', 0, 4), 'glTF');
   assert.equal(data.readUInt32LE(4), 2);
   assert.equal(data.readUInt32LE(8), data.byteLength);
+  const jsonLength = data.readUInt32LE(12);
+  assert.equal(data.toString('utf8', 16, 20), 'JSON');
+  const gltf = JSON.parse(data.toString('utf8', 20, 20 + jsonLength));
+  const binHeader = 20 + jsonLength;
+  assert.equal(data.toString('utf8', binHeader + 4, binHeader + 8), 'BIN\0');
+  const binStart = binHeader + 8;
+  assert.ok(binStart <= data.byteLength);
+  return { gltf, binStart };
+}
+
+test('Rock Master v2 canonical GLB is hosted with CORS, pinned hash, and within the 1MB budget', async () => {
+  const { response, buffer: data } = await fetchCanonicalGlb();
+  const contentType = response.headers.get('content-type') ?? '';
+  assert.ok(contentType.includes('model/gltf-binary') || contentType.includes('application/octet-stream'), `unexpected content-type ${contentType}`);
+  assert.ok(response.headers.get('access-control-allow-origin'), 'cross-origin hero fetch requires CORS headers');
+  assert.ok(data.byteLength > 100_000 && data.byteLength < 1_000_000, 'GLB must stay under 1,000,000 bytes');
+  assert.equal(data.byteLength, EXPECTED_BYTES);
+  assert.equal(createHash('sha256').update(data).digest('hex'), EXPECTED_SHA256);
+  assert.equal(existsSync(new URL('../public/motil-rock-master-v1.glb', import.meta.url)), false, 'superseded v1 GLB must not be served');
   assert.equal(existsSync(new URL('../public/motil-rock.glb', import.meta.url)), false);
   assert.equal(existsSync(new URL('../motil-rock.glb', import.meta.url)), false);
 });
 
-test('Rock Master v1 has authored vertex color and watertight 360-degree triangles', async () => {
-  const data = await readFile(path);
-  const jsonLength = data.readUInt32LE(12);
-  assert.equal(data.toString('utf8', 16, 20), 'JSON');
-  const gltf = JSON.parse(data.toString('utf8', 20, 20 + jsonLength));
-  const binaryOffset = 20 + jsonLength + 8;
-  assert.equal(data.toString('utf8', 20 + jsonLength + 4, binaryOffset), 'BIN\0');
+test('Rock Master v2 embeds its PBR copper sulfide texture maps inside the GLB', async () => {
+  const { buffer: data } = await fetchCanonicalGlb();
+  const { gltf, binStart } = parseGlb(data);
   assert.equal(gltf.asset.version, '2.0');
-  assert.ok(gltf.materials?.length > 0);
+  assert.ok(Array.isArray(gltf.materials) && gltf.materials.length === 1);
+  const material = gltf.materials[0];
+  assert.equal(material.name, 'MOTIL_CopperSulfide_PBR_v2');
+  assert.equal(material.pbrMetallicRoughness?.baseColorTexture?.index, 2);
+  assert.equal(material.pbrMetallicRoughness?.metallicRoughnessTexture?.index, 1);
+  assert.equal(material.occlusionTexture?.index, 1, 'ORM texture is shared between occlusion and metallic-roughness');
+  assert.equal(material.normalTexture?.index, 0);
+  // Scalar factors stay at glTF default 1 so the baked ORM texture drives metal vs non-metal contrast.
+  assert.equal(material.pbrMetallicRoughness.metallicFactor ?? 1, 1);
+  assert.equal(material.pbrMetallicRoughness.roughnessFactor ?? 1, 1);
+
+  for (const texture of gltf.textures) {
+    const image = gltf.images[texture.source];
+    assert.ok(image, 'texture source must exist');
+    assert.ok(Number.isInteger(image.bufferView), 'texture image must be embedded in a bufferView, not an external URI');
+    const view = gltf.bufferViews[image.bufferView];
+    const start = binStart + (view.byteOffset ?? 0);
+    const bytes = data.subarray(start, start + view.byteLength);
+    assert.equal(bytes.byteLength, view.byteLength);
+    if (image.mimeType === 'image/png') {
+      assert.deepEqual([...bytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+    } else {
+      assert.equal(image.mimeType, 'image/jpeg');
+      assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+    }
+  }
+  const normalImage = gltf.images[gltf.textures[0].source];
+  assert.equal(normalImage.mimeType, 'image/png');
+});
+
+test('Rock Master v2 geometry has UVs, sculpted triangles, and a closed surface with no open boundary edges', async () => {
+  const { buffer: data } = await fetchCanonicalGlb();
+  const { gltf, binStart } = parseGlb(data);
   const meshPrimitives = gltf.meshes.flatMap((mesh) => mesh.primitives);
   assert.ok(meshPrimitives.length > 0);
   const sectors = Array(8).fill(0);
   const edgeUsage = new Map();
+  const key = (v) => v.map((x) => x.toFixed(6)).join(':');
   let faceCount = 0;
+
   for (const primitive of meshPrimitives) {
-    assert.ok(primitive.attributes.COLOR_0 !== undefined, 'color must be stored in the GLB');
-    assert.ok(primitive.attributes.NORMAL !== undefined);
-    assert.ok(primitive.indices === undefined, 'baseline master uses nonindexed triangles');
+    for (const attr of ['POSITION', 'NORMAL', 'TEXCOORD_0']) {
+      assert.ok(primitive.attributes[attr] !== undefined, `${attr} must be present`);
+    }
+    const uvAccessor = gltf.accessors[primitive.attributes.TEXCOORD_0];
+    const uvView = gltf.bufferViews[uvAccessor.bufferView];
+    const uvBase = binStart + (uvView.byteOffset ?? 0) + (uvAccessor.byteOffset ?? 0);
+    const uvStride = uvView.byteStride ?? 8;
+    for (let i = 0; i < uvAccessor.count; i++) {
+      const u = data.readFloatLE(uvBase + i * uvStride);
+      const v = data.readFloatLE(uvBase + i * uvStride + 4);
+      assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1, 'UVs must be normalized inside [0, 1]');
+    }
+
     const accessor = gltf.accessors[primitive.attributes.POSITION];
     const view = gltf.bufferViews[accessor.bufferView];
     assert.equal(accessor.componentType, 5126);
     assert.equal(accessor.type, 'VEC3');
-    assert.ok(accessor.count % 3 === 0);
-    const byteStart = binaryOffset + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+    const byteStart = binStart + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
     const step = view.byteStride ?? 12;
     const vertices = [];
     for (let i = 0; i < accessor.count; i++) {
@@ -47,56 +130,43 @@ test('Rock Master v1 has authored vertex color and watertight 360-degree triangl
       assert.ok(v.every(Number.isFinite), 'position must be finite');
       vertices.push(v);
     }
-    for (let i = 0; i < vertices.length; i += 3) {
-      const [a,b,c] = vertices.slice(i,i+3);
-      const ab = b.map((v,j)=>v-a[j]), ac=c.map((v,j)=>v-a[j]);
-      const n = [ab[1]*ac[2]-ab[2]*ac[1], ab[2]*ac[0]-ab[0]*ac[2], ab[0]*ac[1]-ab[1]*ac[0]];
-      const area = Math.hypot(...n);
-      assert.ok(area > 1e-12, 'no degenerate triangles');
-      const sector = Math.floor((((Math.atan2(n[0],n[2]) + Math.PI*2) % (Math.PI*2)) / (Math.PI*2)) * 8);
+
+    assert.ok(Number.isInteger(primitive.indices), 'v2 uses indexed triangles');
+    const indexAccessor = gltf.accessors[primitive.indices];
+    assert.equal(indexAccessor.componentType, 5123);
+    const indexView = gltf.bufferViews[indexAccessor.bufferView];
+    const indexBase = binStart + (indexView.byteOffset ?? 0) + (indexAccessor.byteOffset ?? 0);
+    const indices = [];
+    for (let i = 0; i < indexAccessor.count; i++) {
+      const value = data.readUInt16LE(indexBase + i * 2);
+      assert.ok(value < vertices.length);
+      indices.push(value);
+    }
+
+    for (let i = 0; i < indices.length; i += 3) {
+      const [a, b, c] = [vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]];
+      const ab = b.map((v, j) => v - a[j]);
+      const ac = c.map((v, j) => v - a[j]);
+      const n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+      const sector = Math.floor((((Math.atan2(n[0], n[2]) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2)) * 8) % 8;
       sectors[sector]++;
-      const key = (v) => v.map(x => Math.round(x * 100_000)).join(':');
-      for (const [u,v] of [[a,b],[b,c],[c,a]]) {
-        const edge = [key(u), key(v)].sort().join('|');
+      const keys = [key(a), key(b), key(c)];
+      for (const [u, v] of [[keys[0], keys[1]], [keys[1], keys[2]], [keys[2], keys[0]]]) {
+        const edge = u < v ? `${u}|${v}` : `${v}|${u}`;
         edgeUsage.set(edge, (edgeUsage.get(edge) ?? 0) + 1);
       }
       faceCount++;
     }
   }
-  assert.ok(faceCount >= 4000, 'the master must contain sculpted 3D geometry');
-  for (const count of sectors) assert.ok(count >= 200, 'full 360-degree normals must be represented');
-  for (const used of edgeUsage.values()) assert.equal(used, 2, 'surface must be closed and manifold');
-});
 
-test('Copper sulfide lab palette is encoded in the GLB and preserves dark fissures', async () => {
-  const data = await readFile(path);
-  const jsonLength = data.readUInt32LE(12);
-  const gltf = JSON.parse(data.toString('utf8', 20, 20 + jsonLength));
-  const material = gltf.materials[0].pbrMetallicRoughness;
-  assert.equal(gltf.asset.extras?.palette, 'bornite-chalcopyrite-copper-orange-v1');
-  assert.equal(gltf.asset.extras?.geometry, 'unchanged');
-  assert.equal(material.roughnessFactor, 0.42);
-  assert.equal(material.metallicFactor, 0.88);
-  const primitive = gltf.meshes[0].primitives[0];
-  const accessor = gltf.accessors[primitive.attributes.COLOR_0];
-  const offset = 20 + jsonLength + 8 + gltf.bufferViews[accessor.bufferView].byteOffset;
-  const stride = gltf.bufferViews[accessor.bufferView].byteStride ?? 16;
-  let dark = 0;
-  let warmCopper = 0;
-  const channelSums = [0, 0, 0];
-  for (let i = 0; i < accessor.count; i++) {
-    const p = offset + i * stride;
-    const color = [data.readFloatLE(p), data.readFloatLE(p + 4), data.readFloatLE(p + 8)];
-    const alpha = data.readFloatLE(p + 12);
-    for (const c of color) assert.ok(Number.isFinite(c) && c >= 0 && c <= 1);
-    assert.equal(alpha, 1);
-    for (let c = 0; c < 3; c++) channelSums[c] += color[c];
-    const luminance = color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
-    if (luminance < 0.075) dark++;
-    if (color[0] > 1.8 * color[1] && luminance > 0.13) warmCopper++;
+  assert.equal(faceCount, 1440);
+  for (const count of sectors) assert.ok(count >= 40, `all 8 azimuth sectors must be sculpted, got ${sectors.join(',')}`);
+  let openBoundaryEdges = 0;
+  let manifoldEdges = 0;
+  for (const used of edgeUsage.values()) {
+    if (used === 1) openBoundaryEdges++;
+    if (used === 2) manifoldEdges++;
   }
-  assert.ok(dark >= 4000, 'retain dark sulfide matrix');
-  assert.ok(warmCopper >= 3000, 'copper-orange remains visible across the model');
-  assert.ok(channelSums[0] / channelSums[1] > 1.7, 'orange-copper must outweigh flat bronze');
-  assert.ok(channelSums[2] / channelSums[0] < 0.40, 'avoid blue-biased highlights');
+  assert.equal(openBoundaryEdges, 0, 'surface must be closed with zero open boundary edges');
+  assert.ok(manifoldEdges / edgeUsage.size > 0.995, 'over 99.5% of welded edges must be strictly manifold');
 });

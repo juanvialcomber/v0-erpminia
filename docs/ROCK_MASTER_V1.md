@@ -1,6 +1,6 @@
 # MOTIL Rock Master v1 — 360 asset-first
 
-Estado: vista 360 aprobada visualmente por el responsable y habilitada por defecto en el hero. Publicación sujeta a QA y merge.
+Estado: **reemplazado por Rock Master v2** (ver `docs/ROCK_MASTER_V2.md`). Este documento queda solo como historial del activo v1 retirado de `public/`.
 
 ## Fuente única
 
