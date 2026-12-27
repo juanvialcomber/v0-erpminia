@@ -281,6 +281,19 @@ test('actual proxy response enforces CSP with object-src none and same-origin fr
   assert.match(csp, /(?:^|;)\s*default-src 'self'(?:;|$)/);
 });
 
+test('CSP connect-src allows same-origin blob fetches needed by GLTFLoader embedded textures without widening to data:', async () => {
+  const res = await proxyFixture(null).proxy(request('/setup'));
+  const proxyCsp = res.headers.get('content-security-policy');
+  const configCsp = (await configuredHeaders()).get('content-security-policy');
+  for (const csp of [proxyCsp, configCsp]) {
+    assert.ok(csp, 'CSP header must be present');
+    const directive = csp.split(';').map((part) => part.trim()).find((part) => part.startsWith('connect-src '));
+    assert.ok(directive, 'connect-src directive must exist');
+    assert.match(directive, /(?:^|\s)blob:(?:\s|$)/, 'connect-src must allow blob: for Three.js ImageBitmapLoader texture fetch');
+    assert.doesNotMatch(directive, /(?:^|\s)data:(?:\s|$)/, 'connect-src must not be widened to data:');
+  }
+});
+
 test('configured content type sniffing protection is nosniff', async () => {
   assert.equal((await configuredHeaders()).get('x-content-type-options'), 'nosniff');
 });
