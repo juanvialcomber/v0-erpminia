@@ -86,3 +86,19 @@ test('existing register exposes the live inventory panel without replacing its f
   assert.match(panel, /row\.bookValue !== null/);
   assert.match(panel, /No mostramos cifras parciales/);
 });
+
+
+test('label preparation checks codes across all identities without claiming physical verification', () => {
+ const q = buildAssetInventoryQuality([asset('a',{asset_code:' EQ-1 '}), asset('b',{asset_code:'eq-1',is_active:false}), asset('c',{asset_code:null}), asset('d',{asset_code:'EQ-2'})], [], false);
+ assert.deepEqual(q.labelPreparation,{uniqueCodes:1,missingCodes:1,ambiguousCodes:1,physicalVerification:'not_evaluated'});
+ assert.equal(q.rows[0].labelStatus,'ambiguous_code');
+ assert.equal(q.rows[1].labelStatus,'missing_code');
+ assert.equal(q.rows[2].labelStatus,'unique_code');
+});
+test('book value source requires exact linked nonconflicting amount and complete reference', () => {
+ const evidence={source_sheet:'Activos',source_row:7,source_sha256:'a'.repeat(64)};
+ const q=buildAssetInventoryQuality([asset('a'),asset('b'),asset('c'),asset('d')],[row(1,'a',{...evidence,net_book_value:0}),row(2,'b',{...evidence,economic_identity_conflict:true}),row(3,'c',{...evidence,source_row:0}),row(4,'d',{...evidence,net_book_value:null})],true);
+ assert.deepEqual(q.rows[0].bookValueSource,{sheet:'Activos',row:7,sha256:'a'.repeat(64)});
+ assert.equal(q.rows[1].bookValueSource,null); assert.equal(q.rows[2].bookValueSource,null); assert.equal(q.rows[3].bookValueSource,null);
+ assert.equal(q.rows[2].bookValue,100);
+});
