@@ -25,6 +25,7 @@ const labels: Record<string, string> = {
 const financeLabels: Record<string, string> = {
   single_source: 'Una fila vinculada', conflict: 'Conflicto', unlinked: 'Sin vínculo', source_unavailable: 'Fuente no disponible',
 };
+const labelStatusText = { unique_code: 'Código único en registro', missing_code: 'Sin código', ambiguous_code: 'Código repetido' };
 const format = (value: number) => value.toLocaleString('es-CL');
 const money = (value: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(value);
 const pageSize = 12;
@@ -67,6 +68,11 @@ export function InventoryQualityPanel() {
         </> : <p className="mt-1 text-muted-foreground">No existe una fuente de depreciación disponible; no se infiere ausencia de vínculo.</p>}
         <p className="mt-1 text-xs text-muted-foreground">Valor libro de la fuente no reemplaza costo de adquisición canónico. Vista de solo lectura.</p>
       </div>
+      <div className="rounded-md border bg-background p-3 text-sm">
+        <p className="font-medium">Preparación de etiquetado patrimonial</p>
+        <p className="mt-1">{format(data.labelPreparation.uniqueCodes)} códigos únicos · {format(data.labelPreparation.missingCodes)} sin código · {format(data.labelPreparation.ambiguousCodes)} repetidos.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Identidad registral únicamente. La presencia física, etiqueta instalada y valor IFRS definitivo no se certifican desde esta vista.</p>
+      </div>
       <div className="flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="inventory-quality-filter">Filtrar conciliación</label>
         <select id="inventory-quality-filter" className="rounded-md border bg-background px-3 py-2 text-sm" value={filter} onChange={(e) => { setFilter(e.target.value); setPage(1); }}>
@@ -86,8 +92,9 @@ export function InventoryQualityPanel() {
           <div className="min-w-0">
             <Link href={`/dashboard/mantenimiento/equipos/${encodeURIComponent(row.assetId)}/ficha`} className="font-medium text-primary hover:underline">{row.name || row.code || 'Activo sin nombre'}</Link>
             <p className="text-xs text-muted-foreground">{row.code || 'Sin código'} · {row.location || 'Sin ubicación'}</p>
+            <p className="text-xs text-muted-foreground">{labelStatusText[row.labelStatus]}</p>
           </div>
-          <div className="text-sm">{financeLabels[row.financeStatus] || 'No verificado'}{row.bookValue !== null ? <p className="text-xs text-muted-foreground">Valor libro fuente: {money(row.bookValue)}</p> : null}</div>
+          <div className="text-sm">{financeLabels[row.financeStatus] || 'No verificado'}{row.bookValue !== null ? <p className="text-xs text-muted-foreground">Valor libro fuente: {money(row.bookValue)}</p> : null}{row.bookValueSource ? <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">Ver respaldo del valor</summary><p className="break-all">{row.bookValueSource.sheet} · fila {row.bookValueSource.row}</p><p className="break-all">SHA-256 {row.bookValueSource.sha256}</p></details> : row.bookValue !== null ? <p className="text-xs text-muted-foreground">Referencia documental no disponible</p> : null}</div>
           <div className="flex flex-wrap items-start gap-1">{row.issues.map((issue) => <span key={issue} className="rounded border px-2 py-1 text-xs">{labels[issue] || issue}</span>)}{!row.issues.length ? <span className="text-xs text-muted-foreground">Sin pendientes detectados en esta revisión</span> : null}</div>
         </div>)}
         {!rows.length ? <StatePanel tone="neutral" title="No hay activos para este filtro" className="border-0" /> : null}
