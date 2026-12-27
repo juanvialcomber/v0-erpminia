@@ -85,3 +85,47 @@ test('the 14 minutes before the next cut cannot reserve the following task',()=>
  assert.equal(chooseHourlyBlock({...initial,now:new Date('2026-12-26T02:14:59Z')}).reason,'baseline_or_receipt_invalid');
  assert.equal(chooseHourlyBlock({...initial,now:new Date('2026-12-26T05:14:59Z')}).slot,night+'-01');
 });
+
+const latePlan={...plan,generatedAt:'2026-12-26T05:50:00Z'};
+const lateAudit={...audit,createdAt:'2026-12-26T05:46:17Z',reportGeneratedAt:'2026-12-26T05:49:28Z'};
+const recoveryAuthorization={ownerApproved:true,night,runId:plan.runId,baseSha:base,manifestDigest:plan.manifestDigest,expiresAt:'2026-12-26T07:00:00Z'};
+const late={...initial,plan:latePlan,audit:lateAudit,now:new Date('2026-12-26T06:00:00Z'),recoveryAuthorization};
+test('actual late receipt admits a new recovery slot only with exact approved scope and no backdated slot',()=>{
+  assert.equal(chooseHourlyBlock({...late,recoveryAuthorization:undefined}).reason,'baseline_or_receipt_invalid');
+  const r=chooseHourlyBlock(late);
+  assert.deepEqual([r.status,r.kind,r.slot,r.recovery,r.deadlineAt],['execute','create',night+'-03',true,'2026-12-26T07:00:00.000Z']);
+  for(const patch of [{ownerApproved:false},{baseSha:head},{night:'2026-12-24'},{runId:'124'},{manifestDigest:'bad'},{expiresAt:'2026-12-26T06:00:00Z'},{expiresAt:'2026-12-26T07:00:01Z'}])
+    assert.equal(chooseHourlyBlock({...late,recoveryAuthorization:{...recoveryAuthorization,...patch}}).status,'no_action');
+  for(const patch of [{attempt:2},{event:'workflow_dispatch'},{allTenChecksPassed:false},{planUploaded:false},{reportGeneratedAt:null},{reportGeneratedAt:'2026-12-26T06:01:00Z'},{reportGeneratedAt:'2026-12-26T05:45:00Z'},{createdAt:'2026-12-25T05:46:17Z'}])
+    assert.equal(chooseHourlyBlock({...late,audit:{...lateAudit,...patch}}).status,'no_action');
+  assert.equal(chooseHourlyBlock({...late,now:new Date('2026-12-26T07:00:00Z')}).status,'no_action');
+  // Report freshness applies independently of the 04:00 local cutoff.
+  const stale={...late,audit:{...lateAudit,createdAt:'2026-12-26T03:00:00Z',reportGeneratedAt:'2026-12-26T03:30:00Z'},plan:{...latePlan,generatedAt:'2026-12-26T03:35:00Z'}};
+  assert.equal(chooseHourlyBlock(stale).reason,'recovery_authorization_or_receipt_invalid');
+});
+test('single recovery slot preserves one draft, previous exact CI and no duplicate reservation',()=>{
+  const cont={...late,open:[protectedPR,pr],history:{...blankHistory,[tasks[0].id]:[pr]},branches:{...blankBranches,[tasks[0].id]:true},currentPR:pr,commits:[commit],ci};
+  const r=chooseHourlyBlock(cont);
+  assert.deepEqual([r.status,r.kind,r.slot,r.parentSha,r.deadlineAt],['execute','append',night+'-03',head,'2026-12-26T07:00:00.000Z']);
+  assert.equal(chooseHourlyBlock({...cont,ci:{...ci,allReleaseChecksPassed:false}}).reason,'prior_ci_not_green');
+  assert.equal(chooseHourlyBlock({...cont,commits:[]}).reason,'reservation_not_committed');
+  const recoveryPR={...pr,body:body+'\nMOTIL_VALUE_TASK='+tasks[1].id+'\nMOTIL_VALUE_SLOT='+night+'-03',head:{ref:branch,sha:head2}};
+  assert.equal(chooseHourlyBlock({...cont,currentPR:recoveryPR,open:[protectedPR,recoveryPR],commits:[commit,{sha:head2,parentSha:head,taskId:tasks[1].id,files:tasks[1].paths}],ci:{...ci,sha:head2}}).reason,'slot_used');
+  assert.equal(chooseHourlyBlock({...late,branches:{...blankBranches,[tasks[0].id]:true}}).reason,'orphan_branch');
+});
+test('normal slots unchanged and single recovery slot closes before PP window (including winter)',()=>{
+  const t=(s)=>new Date('2026-12-26T'+s+'Z');
+  assert.equal(chileSlot(t('05:15:00')),null);
+  assert.equal(chileSlot(t('05:59:59'),{includeRecovery:true}),null);
+  assert.equal(chileSlot(t('06:00:00'),{includeRecovery:true}).slot,night+'-03');
+  assert.equal(chileSlot(t('06:15:00'),{includeRecovery:true}).slot,night+'-03');
+  assert.equal(chileSlot(t('07:00:00'),{includeRecovery:true}),null);
+  assert.equal(chileSlot(new Date('2027-07-02T07:00:00Z'),{includeRecovery:true}).slot,'2027-07-01-03');
+  assert.equal(chileSlot(new Date('2027-07-02T08:00:00Z'),{includeRecovery:true}),null);
+});
+
+test('three normal blocks consume entire nightly capacity; recovery never creates a fourth',()=>{
+ const all={...pr,head:{ref:branch,sha:head3},body:body+'\nMOTIL_VALUE_TASK='+tasks[1].id+'\nMOTIL_VALUE_SLOT='+night+'-00\nMOTIL_VALUE_TASK='+tasks[2].id+'\nMOTIL_VALUE_SLOT='+night+'-01'};
+ const ctx={...late,currentPR:all,open:[protectedPR,all],history:{...blankHistory,[tasks[0].id]:[all]},branches:{...blankBranches,[tasks[0].id]:true},commits:[commit,{sha:head2,parentSha:head,taskId:tasks[1].id,files:tasks[1].paths},{sha:head3,parentSha:head2,taskId:tasks[2].id,files:tasks[2].paths}],ci:{...ci,sha:head3}};
+ assert.equal(chooseHourlyBlock(ctx).reason,'plan_complete');
+});

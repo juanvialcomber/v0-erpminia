@@ -10,3 +10,30 @@ Reporte por bloque: beneficio verificable, commit y tests focales, CI, costo ext
 
 El guard independiente `scripts/motil-nightly-hourly-block.mjs` recibe los metadatos REST comprobados y prueba la transición create → append → complete, la identidad de la noche al cruzar medianoche, reservas, CI previo y cadena de commits. Consultar su resultado antes de cada bloque; no reemplaza las comprobaciones de acceso ni los tests de la funcionalidad.
 
+
+## Recuperación acotada por recibo (requiere habilitación expresa)
+El productor #673 puede preparar un candidato de la misma noche hasta las
+04:00 Chile. El consumidor ahora soporta una sola ventana de recuperación,
+**03:00–04:00** Chile, únicamente si el ejecutor ha comprobado
+una decisión del dueño que habilita la recuperación y entrega
+`recoveryAuthorization` con `ownerApproved: true, night, runId, baseSha,
+manifestDigest, expiresAt` exactos. No deducir esta decisión de un QA verde,
+un plan candidato o una hora de inicio anterior. Sin esa decisión el contrato
+actual de tres horarios sigue intacto. El objeto es un insumo externo
+verificado, no una firma ni permiso que emita el selector.
+El recibo completo debe ser natural, intento 1, SHA actual y diez controles,
+artefactos presentes, y `audit.createdAt`, `audit.reportGeneratedAt`,
+`plan.generatedAt` deben corresponder a la misma ocurrencia, en orden,
+no futuros y con antigüedad del informe <= 90 min. Debe rechazarse el plazo
+de recuperación posterior a las 04:00 Chile. El selector retorna la hora real
+de ventana (`-03`) y `deadlineAt` (mínimo de fin de ventana/permiso);
+no declarar trabajados los slots que se perdieron. No superar tres tareas
+totales contando normales y recuperación, no recrear PR, rama ni reservas.
+La revisión y CI exacta previa siguen obligatorias. No iniciar si el trabajo no
+puede completarse antes de deadlineAt; el ejecutor revalida hora, main, estado
+PR y permiso antes de **cada efecto**, conserva el lease/branch CAS y no
+reintenta un efecto ambiguo. Esta PR cambia solo el selector puro, no configura
+crons ni activa la recuperación. La prueba de deduplicación cubre la secuencia
+de evidencia; no certifica transacciones atómicas en GitHub ni amplía mandatos.
+El próximo paso es una habilitación explícita y disparador de solo lectura
+que observe el recibo natural, respetando PP desde las 04:45 Chile.
