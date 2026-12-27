@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createReport,CHECKS} from '../scripts/motil-nightly-report.mjs';
-import {chooseValue,greenNight,validateManifest} from '../scripts/motil-nightly-value-plan.mjs';
+import {chooseValue,greenNight,validateManifest,auditNight} from '../scripts/motil-nightly-value-plan.mjs';
 
 const manifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
 const sha='a'.repeat(40);
@@ -102,14 +102,34 @@ test('keeps a single existing job/build and read-only planning; only on successf
 });
 
 
-test('late audit creates a plan for the prior evening only within the active MOTIL hours',async()=>{
+test('late audit creates a plan for the prior evening only within the bounded delayed window',async()=>{
  const late={...report,generatedAt:'2026-12-26T04:00:00Z'};
  const p=await choose({report:late,now:new Date('2026-12-26T04:10:00Z')});
  assert.equal(p.status,'candidate');assert.equal(p.night,'2026-12-25');
- assert.equal((await choose({report:late,now:new Date('2026-12-26T05:14:59Z')})).status,'candidate');
- assert.equal((await choose({report:late,now:new Date('2026-12-26T05:15:00Z')})).reason,'invalid_or_incomplete_night');
+ assert.equal((await choose({report:late,now:new Date('2026-12-26T05:15:00Z')})).status,'candidate');
+ const cutoffReport={...report,generatedAt:'2026-12-26T06:30:00Z'};
+ assert.equal((await choose({report:cutoffReport,now:new Date('2026-12-26T06:59:59Z')})).status,'candidate');
+ assert.equal((await choose({report:cutoffReport,now:new Date('2026-12-26T07:00:00Z')})).reason,'invalid_or_incomplete_night');
  const old={...late,generatedAt:'2026-12-25T04:00:00Z'};
  assert.equal((await choose({report:old,now:new Date('2026-12-26T04:10:00Z')})).reason,'invalid_or_incomplete_night');
+});
+
+test('a schedule audit delayed past 02:15 Chile to 05:46 UTC keeps its occurrence night and still rejects stale or manual receipts',async()=>{
+ assert.equal(auditNight('2026-12-27T05:46:17Z'),'2026-12-26');
+ assert.equal(auditNight('2026-12-27T06:59:59Z'),'2026-12-26');
+ assert.equal(auditNight('2026-12-27T07:00:00Z'),null);
+ assert.equal(auditNight('2026-12-27T00:16:59Z'),null);
+ const delayedRun={...run,sha:'c'.repeat(40),id:'52064658317',createdAt:'2026-12-27T05:46:17Z'};
+ const delayedReport={...report,commit:delayedRun.sha,runId:delayedRun.id,generatedAt:'2026-12-27T05:50:00Z'};
+ const delayedNow=new Date('2026-12-27T05:55:00Z');
+ assert.equal(greenNight(delayedReport,delayedRun,delayedNow),true);
+ const p=await choose({report:delayedReport,run:delayedRun,now:delayedNow,read:reader({main:async()=>delayedRun.sha})});
+ assert.equal(p.status,'candidate');assert.equal(p.night,'2026-12-26');
+ assert.equal((await choose({report:delayedReport,run:{...delayedRun,attempt:2},now:delayedNow,read:reader({main:async()=>delayedRun.sha})})).reason,'invalid_or_incomplete_night');
+ assert.equal((await choose({report:{...delayedReport,trigger:'workflow_dispatch'},run:{...delayedRun,event:'workflow_dispatch'},now:delayedNow,read:reader({main:async()=>delayedRun.sha})})).reason,'invalid_or_incomplete_night');
+ const earlyReport={...delayedReport,generatedAt:'2026-12-27T05:20:00Z'};
+ assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:01Z')),false);
+ assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:00Z')),true);
 });
 
 test('report cannot adopt a different UTC occurrence or be generated before the real run',()=>{

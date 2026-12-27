@@ -15,7 +15,9 @@ function chile(value){
   return {date:p.year+'-'+p.month+'-'+p.day,minute:Number(p.hour)*60+Number(p.minute)};
 }
 // Relate the scheduled audit to the prior Chile evening, even after midnight.
-// The producer and the hourly consumer still require the same exact SHA/run.
+// GitHub schedule runs can start hours late; accept the same 00:17 UTC occurrence up to 04:00 Chile local
+// (bounded [00:17 UTC, 07:00 UTC) window) so an intact delayed report is not discarded as wrong-night.
+// The producer and the hourly consumer still require the same exact SHA/run and <=90 min report freshness.
 export function auditNight(value){
   const d=new Date(value);
   if(!Number.isFinite(d.getTime()))return null;
@@ -23,7 +25,7 @@ export function auditNight(value){
   if(d.getTime()<Date.parse(day+'T00:17:00Z'))return null;
   const previous=new Date(day+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-1);
   const night=previous.toISOString().slice(0,10), l=chile(d);
-  return l.date===night || (l.date===day && l.minute<135) ? night : null;
+  return l.date===night || (l.date===day && l.minute<240) ? night : null;
 }
 export function validateManifest(m){
   if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||m.maxBlocksPerNight!==3||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
