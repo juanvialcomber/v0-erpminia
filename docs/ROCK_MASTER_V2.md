@@ -28,7 +28,7 @@ El color, la rugosidad y la metalicidad ya no dependen de colores por vértice (
 
 - La geometría y los materiales provienen solo del GLB; el visor no repinta albedo ni inyecta shaders.
 - Iluminación de estudio por imagen (IBL) generada con `PMREMGenerator` a partir de paneles softbox cálidos y neutros, complementada con luces direccionales suaves (`ACESFilmicToneMapping`, `SRGBColorSpace`).
-- Encuadre por dimensiones reales de la caja envolvente (`Box3.getSize`), no por la esfera envolvente: la roca ocupa ~82 % del ancho útil del escenario sin recortarse.
+- Encuadre por dimensiones reales de la caja envolvente (`Box3.getSize`), no por la esfera envolvente: la roca ocupa ~70 % del ancho útil del escenario sin recortarse (tamaño ajustado tras feedback visual).
 - Ángulo hero nativo horneado a `yaw = 0`, ligero pitch base (`0.16 rad`) y balanceo suave **acotado** (`±0.28 rad` alrededor del ángulo hero) en vez de rotación infinita que alejaba la composición del encuadre aprobado.
 - Interacción por arrastre (`pointerdown`/`pointermove` con captura de puntero) y teclado (`ArrowLeft`, `ArrowRight`, `ArrowUp`, `ArrowDown`, `Home`/`0` para recentrar).
 
