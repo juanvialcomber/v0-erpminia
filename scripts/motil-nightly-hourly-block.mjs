@@ -1,37 +1,52 @@
 import {createHash} from 'node:crypto';
-import {validateManifest} from './motil-nightly-value-plan.mjs';
+import {validateManifest,auditNight} from './motil-nightly-value-plan.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
 const marker=(body,key)=>String(body??'').split(/\r?\n/).filter(line=>line.startsWith(key+'=')).map(line=>line.slice(key.length+1));
 const stop=reason=>({status:'no_action',reason});
 
-export function chileSlot(now){
+export function chileSlot(now,{includeRecovery=false}={}){
   if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return null;
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(p=>[p.type,p.value]));
   const hour=Number(parts.hour), minute=Number(parts.minute), wall=hour*60+minute;
   // The schedule starts at :15, not at the top of the civil hour.
-  if(wall>=135&&wall<1395)return null;
-  const slotHour=(hour+(minute<15?23:0))%24;
-  if(![23,0,1].includes(slotHour))return null;
+  if(wall>=135&&wall<1395&&!(includeRecovery===true&&wall>=180&&wall<240))return null;
+  const recovery=includeRecovery===true&&wall>=180&&wall<240;
+  const slotHour=recovery?3:(hour+(minute<15?23:0))%24;
+  if(!(recovery?[3]:[23,0,1]).includes(slotHour))return null;
   let night=parts.year+'-'+parts.month+'-'+parts.day;
-  if(hour<3){
+  if(hour<4){
     const d=new Date(night+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);night=d.toISOString().slice(0,10);
   }
-  return {night,slot:night+'-'+String(slotHour).padStart(2,'0')};
+  return {night,slot:night+'-'+String(slotHour).padStart(2,'0'),...(recovery?{recovery:true,deadlineAt:new Date(now.getTime()+(240-wall)*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds()).toISOString()}:{})};
+}
+
+// Only the caller's already-verified owner decision can enable this bounded
+// recovery lane. The pure gate cannot authenticate that decision or reserve a
+// remote ref. Do not synthesize this object from a candidate or a QA result.
+function recoveryValid(auth,slot,plan,audit,now,currentMain){
+  const report=Date.parse(audit?.reportGeneratedAt),generated=Date.parse(plan?.generatedAt),created=Date.parse(audit?.createdAt),expires=Date.parse(auth?.expiresAt);
+  const n=now.getTime();
+  return auth?.ownerApproved===true&&auth.night===slot.night&&auth.runId===plan.runId&&auth.baseSha===currentMain&&
+    auth.manifestDigest===plan.manifestDigest&&Number.isFinite(expires)&&n<expires&&
+    auditNight(expires-1)===slot.night&&Number.isFinite(created)&&Number.isFinite(report)&&Number.isFinite(generated)&&
+    created<=report&&report<=generated&&generated<=n&&n-report<=90*60000&&
+    [created,report,generated,n].every(t=>auditNight(t)===slot.night);
 }
 
 // Inputs are independently verified REST metadata and exact local manifest bytes.
 // This pure function is a second fail-closed gate: no GitHub mutations or network.
-export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci}){
+export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization}){
   const manifest=JSON.parse(rawManifest);
   const tasks=validateManifest(manifest);
-  const slot=chileSlot(now);
+  const slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true});
   if(!slot||plan?.status!=='candidate'||plan.schemaVersion!==1||plan.repository!==manifest.repository||
      plan.night!==slot.night||plan.maxBlocks!==manifest.maxBlocksPerNight||!SHA.test(plan.commit)||plan.commit!==currentMain||
      plan.manifestDigest!==createHash('sha256').update(rawManifest).digest('hex')||
      audit?.sha!==currentMain||audit.id!==plan.runId||audit.attempt!==1||audit.event!=='schedule'||audit.night!==slot.night||
      audit.conclusion!=='success'||audit.reportUploaded!==true||audit.planUploaded!==true||audit.allTenChecksPassed!==true||plan.runAttempt!==1)
     return stop('baseline_or_receipt_invalid');
+  if(slot.recovery&&!recoveryValid(recoveryAuthorization,slot,plan,audit,now,currentMain))return stop('recovery_authorization_or_receipt_invalid');
   if(!Array.isArray(plan.tasks)||plan.tasks.length===0||plan.tasks.length>manifest.maxBlocksPerNight)return stop('plan_invalid');
   const ids=new Set(),paths=new Set();let priority=0;
   for(const t of plan.tasks){
@@ -58,9 +73,10 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
     if(branches?.[t.id]!==true&&branches?.[t.id]!==false)return stop('branch_inventory_invalid');
     if(branches[t.id]&&!list.length&&(!currentPR||plan.branch!=='codex/motil-value-'+t.id))return stop('orphan_branch');
   }
+  const recoveryEvidence=slot.recovery?{recovery:true,deadlineAt:new Date(Math.min(Date.parse(recoveryAuthorization.expiresAt),Date.parse(slot.deadlineAt))).toISOString()}:{};
   if(!currentPR){
     if(candidates.length||branches[plan.tasks[0].id]||plan.tasks.some(t=>old.has(t.id)))return stop('history_or_branch_changed');
-    return {status:'execute',kind:'create',slot:slot.slot,branch:plan.branch,parentSha:currentMain,task:plan.tasks[0]};
+    return {status:'execute',kind:'create',...recoveryEvidence,slot:slot.slot,branch:plan.branch,parentSha:currentMain,task:plan.tasks[0]};
   }
   if(currentPR.state!=='open'||currentPR.draft!==true||currentPR.base?.ref!=='main'||currentPR.head?.ref!==plan.branch||
       !SHA.test(currentPR.head?.sha)||!branches[plan.tasks[0].id]||
@@ -69,8 +85,10 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
       marker(currentPR.body,'MOTIL_VALUE_BASE').join()!==currentMain)return stop('draft_changed');
   const done=marker(currentPR.body,'MOTIL_VALUE_TASK'),slots=marker(currentPR.body,'MOTIL_VALUE_SLOT');
   if(done.length===0||done.length>plan.tasks.length||done.some((id,i)=>id!==plan.tasks[i].id)||
-      slots.length!==done.length||new Set(slots).size!==slots.length||slots.some(s=>!['23','00','01'].some(h=>s===slot.night+'-'+h)))return stop('reservation_invalid');
+      slots.length!==done.length||new Set(slots).size!==slots.length||slots.some(s=>!['23','00','01','03'].some(h=>s===slot.night+'-'+h)))return stop('reservation_invalid');
   if(slots.includes(slot.slot))return stop('slot_used');
+  const order=['23','00','01','03'].map(h=>slot.night+'-'+h);
+  if(slots.some((s,i)=>i>0&&order.indexOf(s)<=order.indexOf(slots[i-1]))||order.indexOf(slots.at(-1))>=order.indexOf(slot.slot))return stop('slot_order_invalid');
   // Every reserved task must have committed exactly its own allowed files,
   // in order, contiguous with main. Corrections may share the same task ID.
   let parent=currentMain,index=0,seen=new Set();
@@ -86,5 +104,5 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   const next=plan.tasks[done.length];
   if(old.has(next.id))return stop('task_already_retired');
   if(branches[next.id])return stop('unexpected_task_branch');
-  return {status:'execute',kind:'append',slot:slot.slot,branch:plan.branch,parentSha:parent,task:next};
+  return {status:'execute',kind:'append',...recoveryEvidence,slot:slot.slot,branch:plan.branch,parentSha:parent,task:next};
 }
