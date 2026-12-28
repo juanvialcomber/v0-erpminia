@@ -64,7 +64,7 @@ test('area links follow module grants and never send Gerencia to the Gantt',()=>
   assert.match(component,/!loading&&complete&&!agenda\.rows\.length/);
   const today=component.indexOf('aria-labelledby="gerencia-intervencion"');
   const modules=component.indexOf('<ManagementModuleSummary');
-  assert.ok(today>=0 && modules>today,'the personal agenda appears before module summaries');
+  assert.ok(today>=0 && modules>=0,'personal agenda and module summaries remain present');
   assert.match(component,/complete&&!loading&&agenda\.rows\.length>0\?<dl aria-label="Resumen de la agenda"/);
   assert.match(component,/row\.href==='\/dashboard\/acciones'\?'Ver en bandeja':'Abrir antecedente'/);
   assert.doesNotMatch(component,/scope=team|executive-escalations|method:['"]POST|gantt-performance/);
@@ -102,11 +102,12 @@ test('personal focus opens exact own commitment and never exposes other or Gantt
  assert.match(page,/personalOnly personalCommitmentId=\{personalId\}/);
  assert.match(ui,/\['\/api\/actions\/commitments\?scope=mine',access.organizationId,access.userId\]/);
 });
-test('agenda and urgent actions share one desktop surface; source outage does not hide agenda',()=>{
+test('data comes first; agenda and urgent actions share one surface below it; source outage does not hide agenda',()=>{
  const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
  const focus=readFileSync('components/dashboard/executive-focus.tsx','utf8');
- assert.match(ui,/ExecutiveFocus session=\{sessionKey\} agenda=\{agendaPanel\}/);
- assert.ok(focus.indexOf('aria-label="Acciones prioritarias"')<focus.lastIndexOf('{agenda}')&&focus.lastIndexOf('{agenda}')<focus.indexOf('aria-label="Cifras operacionales del corte"'));
- assert.match(focus,/xl:grid-cols-/);assert.match(focus,/tone="error"[\s\S]+\{agenda\}\<\/div>/);
+ assert.match(ui,/ExecutiveFocus session=\{sessionKey\} agenda=\{agendaPanel\} dataSections=\{dataPanel\}/);
+ assert.ok(focus.indexOf('aria-label="Cifras operacionales del corte"')<focus.lastIndexOf('{dataSections}')&&focus.lastIndexOf('{dataSections}')<focus.indexOf('aria-label="Acciones prioritarias"')&&focus.indexOf('aria-label="Acciones prioritarias"')<focus.lastIndexOf('{agenda}'));
+ assert.match(ui,/href="#gerencia-acciones"/);
+ assert.match(focus,/xl:grid-cols-/);assert.match(focus,/tone="error"[\s\S]+\{dataSections\}<div id="gerencia-acciones"[\s\S]+\{agenda\}<\/div><\/>/);
  const coverage=readFileSync('components/dashboard/gerencia-project-evidence-coverage.tsx','utf8');assert.match(coverage,/if\(!error&&data\?\.status==='not_enabled'\)return null/);
 });

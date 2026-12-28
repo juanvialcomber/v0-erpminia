@@ -21,14 +21,14 @@ function ReportedGradeRows({snapshot}:{snapshot:ReportedGradeDay}){
 function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
  return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-muted-foreground">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
-export function ExecutiveFocus({session,agenda}:{session:readonly [string,string]|null;agenda?:ReactNode}){
+export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [string,string]|null;agenda?:ReactNode;dataSections?:ReactNode}){
  const [areaFilter,setAreaFilter]=useState<string|null>(null);
  const [urgentOnly,setUrgentOnly]=useState(false);
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
  const columns=agenda?"grid items-start gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]":"space-y-3";
- if(!session)return <>{agenda}</>;
- if(focus.isLoading)return <div className={columns}><StatePanel tone="loading" title="Consultando prioridades de Gerencia"/>{agenda}</div>;
- if(focus.error||!focus.data)return <div className={columns}><StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>{agenda}</div>;
+ if(!session)return <>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
+ if(focus.isLoading)return <><StatePanel tone="loading" title="Consultando datos operacionales"/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
+ if(focus.error||!focus.data)return <><StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
  const {environment,metallurgy,budget,operations,generatedAt}=focus.data;
  const actions=executiveActions(focus.data);
  const groups=executiveActionGroups(actions);
@@ -51,29 +51,6 @@ export function ExecutiveFocus({session,agenda}:{session:readonly [string,string
       <div><p className="font-medium">Lectura parcial de fuentes</p><p className="mt-1 text-xs text-muted-foreground">{gaps.join(' · ')}. No implica ausencia de pendientes.</p></div>
       <button type="button" disabled={focus.isValidating} className="min-h-10 rounded-md border bg-card px-3 text-xs font-medium" onClick={()=>void focus.mutate()}>{focus.isValidating?'Consultando…':'Actualizar fuentes'}</button>
    </div>}
-   <div className={columns}>
-   <section aria-label="Acciones prioritarias" className="rounded-md border p-3">
-     <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
-     {actions.length>0&&<div className="mt-3 space-y-2">
-       <div className="flex flex-wrap gap-2" aria-label="Filtrar acciones por impacto">
-         <button type="button" aria-pressed={!urgentOnly&&!activeArea} onClick={()=>selectPriority(false)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(!urgentOnly&&!activeArea?'bg-muted':'')}>Todas · {actions.length}</button>
-         <button type="button" aria-pressed={urgentOnly} onClick={()=>selectPriority(true)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(urgentCount?'text-destructive ':'')+(urgentOnly?'bg-muted':'')}>Prioritarias · {urgentCount}</button>
-       </div>
-       <label className="flex flex-wrap items-center gap-2 text-xs font-medium">Área de seguimiento
-         <select aria-label="Filtrar por área de atención" value={activeArea??''} onChange={event=>selectArea(event.target.value)} className="min-h-10 max-w-full rounded-md border bg-background px-2 text-xs">
-           <option value="">Todas las áreas</option>
-           {groups.map(g=><option key={g.area} value={g.area}>{g.area} · {g.total}{g.urgent>0?` (${g.urgent} prior.)`:''}</option>)}
-         </select>
-       </label>
-       <p className="text-xs text-muted-foreground">No son asignaciones personales. Mostrando {visibleActions.length} de {actions.length}.</p>
-     </div>}
-     {visibleActions.length?<ul className="mt-2 divide-y">{visibleActions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.tone==='urgent'?'text-destructive':'text-foreground')}><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/><span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
-       {action.report?<button type="button" className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} prefetch={false} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
-     </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}
-   </section>
-   {agenda}
-   </div>
    <section aria-label="Cifras operacionales del corte" className="grid gap-2 sm:grid-cols-3">
      {tripSummary&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Viajes programados hoy</h3>
        {tripSummary.named.length?tripSummary.named.map(row=><p key={row.mine} className="mt-1 text-sm font-semibold tabular-nums">{row.mine}: {amount.format(row.trips)}</p>):<p className="mt-1 text-sm font-medium">Sin programación atribuida</p>}
@@ -154,5 +131,32 @@ export function ExecutiveFocus({session,agenda}:{session:readonly [string,string
      </div>
    </article>}
    </details>
+   {dataSections}
+   <div id="gerencia-acciones" className="scroll-mt-20 space-y-2 border-t pt-3">
+   <h2 className="text-lg font-semibold">Acciones y decisiones</h2>
+   <div className={columns}>
+   <section aria-label="Acciones prioritarias" className="rounded-md border p-3">
+     <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
+     {actions.length>0&&<div className="mt-3 space-y-2">
+       <div className="flex flex-wrap gap-2" aria-label="Filtrar acciones por impacto">
+         <button type="button" aria-pressed={!urgentOnly&&!activeArea} onClick={()=>selectPriority(false)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(!urgentOnly&&!activeArea?'bg-muted':'')}>Todas · {actions.length}</button>
+         <button type="button" aria-pressed={urgentOnly} onClick={()=>selectPriority(true)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(urgentCount?'text-destructive ':'')+(urgentOnly?'bg-muted':'')}>Prioritarias · {urgentCount}</button>
+       </div>
+       <label className="flex flex-wrap items-center gap-2 text-xs font-medium">Área de seguimiento
+         <select aria-label="Filtrar por área de atención" value={activeArea??''} onChange={event=>selectArea(event.target.value)} className="min-h-10 max-w-full rounded-md border bg-background px-2 text-xs">
+           <option value="">Todas las áreas</option>
+           {groups.map(g=><option key={g.area} value={g.area}>{g.area} · {g.total}{g.urgent>0?` (${g.urgent} prior.)`:''}</option>)}
+         </select>
+       </label>
+       <p className="text-xs text-muted-foreground">No son asignaciones personales. Mostrando {visibleActions.length} de {actions.length}.</p>
+     </div>}
+     {visibleActions.length?<ul className="mt-2 divide-y">{visibleActions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.tone==='urgent'?'text-destructive':'text-foreground')}><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/><span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
+       {action.report?<button type="button" className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} prefetch={false} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
+     </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}
+   </section>
+   {agenda}
+   </div>
+   </div>
  </section>;
 }
