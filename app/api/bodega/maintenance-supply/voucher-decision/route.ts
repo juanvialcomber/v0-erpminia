@@ -4,6 +4,7 @@ import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
 import {voucherContext} from '@/lib/bodega/voucher-context';
 import {uuid} from '@/lib/bodega/voucher-input.mjs';
 import {workOrderVoucherDecision} from '@/lib/bodega/work-order-voucher-decision.mjs';
+import {readReplenishmentEvidence} from '@/lib/bodega/replenishment-evidence';
 
 const headers={'Cache-Control':'private, no-store'};
 const fail=(status:number,error:string)=>NextResponse.json({error},{status,headers});
@@ -27,7 +28,7 @@ export async function GET(request:NextRequest){
   try{
     const [warehouse,requirement]=await Promise.all([
       db.from('warehouses').select('id').eq('organization_id',org).eq('code','002').maybeSingle(),
-      db.from('work_order_material_requirements').select('id,work_order_id,canonical_product_id,status,requested:quantity_required::text')
+      db.from('work_order_material_requirements').select('id,work_order_id,canonical_product_id,status,requested:quantity_required::text,shortage:quantity_shortage::text')
         .eq('organization_id',org).eq('id',requirementId).maybeSingle(),
     ]);
     if(warehouse.error||requirement.error||!warehouse.data)throw new Error('Source unavailable');
@@ -69,9 +70,13 @@ export async function GET(request:NextRequest){
     ]):[{data:[],error:null,count:0},{data:[],error:null,count:0}];
     const decision=workOrderVoucherDecision({requirement:req,order:order.data,product:product.data,selection:selected.data,stock:stock.data,
       vouchers,movements:complete(posted),pending:complete(pending),deliveryEnabled:settings.deliveries_enabled===true,now});
+    // Cross-read only the existing OT/material/requirement chain. Receipt evidence is never a stock posting or attribution to an individual voucher.
+    const receiptTrail=decision.values&&reqPeers.count===1 ? (await readReplenishmentEvidence(context,[{
+      id:req.id,workOrderId:ot,productId,orderStatus:order.data.status,status:req.status,shortage:req.shortage,unit:product.data.unit,
+    }],{includeTrace:true})).get(req.id)??null : null;
     return NextResponse.json({
       requirementId,workOrder:order.data.work_order_number,productId,productCode:product.data.product_code,productName:product.data.name,
-      decision,checkedAt:new Date(now).toISOString(),
+      decision,receiptTrail,checkedAt:new Date(now).toISOString(),
     },{headers});
   }catch{
     return fail(503,'No se pudo confirmar el saldo ni la entrega para esta OT y material. No se consultó otra bodega.');

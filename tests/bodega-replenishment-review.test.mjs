@@ -61,3 +61,50 @@ test('existing Bodega view reads bounded documented fulfillment without writing 
   assert.match(q,/accepted:quantity_accepted::text/);
   assert.doesNotMatch(p+q,/\.(insert|upsert|update|delete|rpc)\(/);
 });
+
+
+test('OT receipt trail verifies exact order, canonical unit and receipt identity without allocating stock',()=>{
+  const req={...need,unit:'unidad',status:'pending',shortage:null};
+  const purchase={...order,order:{...order.order,workOrderId:'ot'}};
+  const r={...receipt,receiptId:'receipt-header',rejected:'1',receipt:{id:'receipt-header',orderId:'o',number:'REC-001',receivedAt:'2026-12-18T15:00:00Z'}};
+  const read=(patch={})=>describeReplenishment(req,[line],[patch.order??purchase],patch.receipts??[r],{includeTrace:true});
+  const result=read();
+  assert.equal(result.state,'receipt_partial');
+  assert.equal(result.accepted,'2.000001');
+  assert.deepEqual(result.receiptLines,[{id:'receipt',receiptNumber:'REC-001',receivedAt:'2026-12-18T15:00:00Z',received:'3.000001',accepted:'2.000001',rejected:'1'}]);
+  assert.equal(read({order:{...purchase,order:{...purchase.order,workOrderId:'other'}}}).state,'review');
+  assert.equal(read({order:{...purchase,unit:'kg'}}).state,'review');
+  for(const row of [{...r,receiptId:'other'},{...r,rejected:'1.000001'},{...r,receipt:{...r.receipt,receivedAt:'bad'}}])assert.equal(read({receipts:[row]}).state,'review');
+  assert.equal(read({receipts:[r,r]}).state,'review');
+  assert.equal(describeReplenishment(req,[],[],[],{includeTrace:true}).state,'not_linked');
+  assert.equal(describeReplenishment(req,null,null,null,{includeTrace:true}).state,'unavailable');
+  assert.equal(describeReplenishment({...req,orderStatus:'closed'},[line],[purchase],[r],{includeTrace:true}),null);
+});
+
+test('receipt trail uses the protected exact requirement and presents only trace, never allocation',()=>{
+  const api=readFileSync('app/api/bodega/maintenance-supply/voucher-decision/route.ts','utf8');
+  const ui=readFileSync('components/bodega/work-order-voucher-decision-panel.tsx','utf8');
+  assert.match(api,/decision.values&&reqPeers.count===1/);
+  assert.match(api,/readReplenishmentEvidence\(context,\[\{/);
+  assert.match(api,/includeTrace:true/);
+  assert.match(ui,/com02CaseHref\(f.folio,linkedOrder\)/);
+  assert.match(ui,/access.canView\('fin_compras'\)/);
+  assert.match(ui,/No acreditan que la entrega provenga físicamente de esa recepción/);
+  assert.doesNotMatch(api,/\.(insert|update|delete|rpc)\(|function POST/);
+});
+
+test('partial receipt and same-OT voucher evidence remain independent, even when quantities coincide',async()=>{
+  const {workOrderVoucherDecision}=await import('../lib/bodega/work-order-voucher-decision.mjs');
+  const purchase={...order,order:{...order.order,workOrderId:'ot'}};
+  const r={...receipt,receiptId:'r1',rejected:'1',receipt:{id:'r1',orderId:'o',number:'REC-001',receivedAt:'2026-12-18T15:00:00Z'}};
+  const trail=describeReplenishment({...need,unit:'unidad'},[line],[purchase],[r],{includeTrace:true});
+  const voucher=workOrderVoucherDecision({requirement:{status:'procurement_needed',work_order_id:'ot',canonical_product_id:'p',requested:'5.000001'},
+    order:{id:'ot',created_by:'person',status:'in_progress'},product:{id:'p',unit:'unidad',is_active:true,validation_status:'valid'},selection:null,stock:null,
+    vouchers:[{id:'v',folio:'18',work_order_id:'ot',expires_at:'2026-12-19T00:00:00Z',status:'delivered',lines:[{id:'vl',canonical_product_id:'p',unit:'unidad',requested:'5.000001',delivered:'2.000001'}]}],
+    movements:[{stock_movement_id:'m',reference_id:'v',unit:'unidad',quantity:'1'}],pending:[{id:'q',voucher_id:'v',voucher_line_id:'vl',quantity:'1.000001',unit:'unidad'}],deliveryEnabled:true,now:Date.parse('2026-12-18T16:00:00Z')});
+  assert.equal(trail.accepted,'2.000001');
+  assert.equal(voucher.key,'reconcile');
+  assert.deepEqual(voucher.values.deliveryFolios,[{folio:'18',handed:'2.000001',posted:'1',pending:'1.000001',untracked:'0'}]);
+  assert.equal(voucher.values.remaining,null);
+  assert.equal(voucher.values.available,null);
+});

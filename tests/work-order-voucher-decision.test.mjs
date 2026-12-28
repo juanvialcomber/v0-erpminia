@@ -76,3 +76,22 @@ test('API requires both Bodega and voucher review permission and stays within Ce
   assert.match(card,/open&&session\?/);
   assert.match(card,/No modifica existencias, no abre compras/);
 });
+
+test('partial delivery keeps the exact folio, posted amount, queue and untracked remainder separate',()=>{
+  const delivered=one('approved');
+  const other={...one(),id:'v2',folio:'19',lines:[{...one().lines[0],id:'line2',delivered:'0.000001'}]};
+  const r=go({vouchers:[delivered,other],movements:[{...movement,quantity:'1.5'}],
+    pending:[{id:'q',voucher_id:'v',voucher_line_id:'line',unit:'u',quantity:'1.499999'}]});
+  assert.equal(r.key,'reconcile');
+  assert.deepEqual(r.values.deliveryFolios,[
+    {folio:'18',handed:'3',posted:'1.5',pending:'1.499999',untracked:'0.000001'},
+    {folio:'19',handed:'0.000001',posted:'0',pending:'0',untracked:'0.000001'}
+  ]);
+  assert.equal(r.values.available,null);
+  assert.equal(r.values.remaining,null);
+});
+test('folio detail cannot link a delivery to an ambiguous or unidentifiable voucher',()=>{
+  assert.equal(go({vouchers:[one(),{...one(),id:'other'}]}).key,'unverified');
+  assert.equal(go({vouchers:[{...one(),folio:'unknown'}]}).key,'unverified');
+  assert.deepEqual(go().values.deliveryFolios,[]);
+});
