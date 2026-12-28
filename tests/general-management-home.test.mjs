@@ -79,3 +79,12 @@ test('the separate personal agenda does not import Gantt reviews or Gantt-routed
   ]),own([commitment({source_reference:'gantt-review:test'})]));
   assert.deepEqual(a.rows.map(row=>row.id),['inbox:module-route']);
 });
+
+test('Gerencia distinguishes actual assignments from escalations and can combine them with urgency',()=>{
+ const agenda=build(inbox([task('mine'),task('escalation',{responsibility:'escalation',severity:'critical'})]),own([commitment()]));
+ assert.equal(agenda.rows.filter(r=>r.kind!=='escalation').length,2);
+ assert.equal(agenda.rows.filter(r=>r.kind==='escalation').length,1);
+ const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
+ assert.match(ui,/A mi cargo \/ asignados/);assert.match(ui,/Escalaciones para revisar/);
+ assert.match(ui,/responsibilityFilter==='own'\?row.kind!=='escalation':row.kind==='escalation'/);
+});

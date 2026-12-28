@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
+import {useState} from 'react';
 import {ArrowRight,AlertTriangle} from 'lucide-react';
-import {executiveActions,equipmentReportAnchor} from '@/lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups} from '@/lib/gerencia/executive-actions.mjs';
 import useSWR from 'swr';
 import {StatePanel} from '@/components/ui/state-panel';
 import type {ManagementFocus,ReportState,ReportedGradeDay,GradeDay} from '@/lib/gerencia/executive-focus.mjs';
@@ -21,13 +22,19 @@ function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
  return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-muted-foreground">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
 export function ExecutiveFocus({session}:{session:readonly [string,string]|null}){
+ const [areaFilter,setAreaFilter]=useState<string|null>(null);
+ const [urgentOnly,setUrgentOnly]=useState(false);
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
  if(!session)return null;
  if(focus.isLoading)return <StatePanel tone="loading" title="Consultando prioridades de Gerencia"/>;
  if(focus.error||!focus.data)return <StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>;
  const {environment,metallurgy,budget,operations,generatedAt}=focus.data;
  const actions=executiveActions(focus.data);
- const openReport=(id:string)=>{const element=document.getElementById(id);if(element instanceof HTMLDetailsElement){element.open=true;element.scrollIntoView({block:"start",behavior:"instant"});element.querySelector("summary")?.focus({preventScroll:true});}};
+ const groups=executiveActionGroups(actions);
+ const activeArea=groups.some(g=>g.area===areaFilter)?areaFilter:null;
+ const urgentCount=actions.filter(a=>a.tone==='urgent').length;
+ const visibleActions=actions.filter(a=>(!activeArea||a.area===activeArea)&&(!urgentOnly||a.tone==='urgent'));
+ const openReport=(id:string)=>{const element=document.getElementById(id);if(element instanceof HTMLDetailsElement){const outer=element.parentElement?.closest("details");if(outer)outer.open=true;element.open=true;element.scrollIntoView({block:"start",behavior:"instant"});element.querySelector("summary")?.focus({preventScroll:true});}};
  return <section aria-labelledby="executive-focus-title" className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
    <header className="flex flex-wrap items-start justify-between gap-2">
      <div><p className="text-xs font-medium text-primary">Prioridades · Evidencia operacional</p>
@@ -37,12 +44,24 @@ export function ExecutiveFocus({session}:{session:readonly [string,string]|null}
    </header>
    <section aria-label="Acciones prioritarias" className="rounded-md border p-3 sm:p-4">
      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
-     {actions.length?<ul className="mt-2 divide-y">{actions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.tone==='urgent'?'text-destructive':'text-foreground')}><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/><span>{action.title}</span></div><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
+     {actions.length>0&&<div className="mt-3 space-y-2">
+       <div className="flex flex-wrap gap-2" aria-label="Filtrar acciones por impacto">
+         <button type="button" aria-pressed={!urgentOnly} onClick={()=>setUrgentOnly(false)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(!urgentOnly?'bg-muted':'')}>Todas · {actions.length}</button>
+         <button type="button" aria-pressed={urgentOnly} onClick={()=>setUrgentOnly(true)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(urgentCount?'text-destructive ':'')+(urgentOnly?'bg-muted':'')}>Prioritarias · {urgentCount}</button>
+       </div>
+       <div className="flex flex-wrap items-center gap-2" aria-label="Filtrar por área de atención">
+         {groups.map(g=><button key={g.area} type="button" aria-pressed={activeArea===g.area} onClick={()=>setAreaFilter(activeArea===g.area?null:g.area)} className={'min-h-10 rounded-md border px-3 text-xs '+(activeArea===g.area?'bg-muted font-semibold':'')}>{g.area} · {g.total}{g.urgent>0&&<span className="ml-1 font-medium text-destructive">({g.urgent} prior.)</span>}</button>)}
+       </div>
+       <p className="text-xs text-muted-foreground">Área de seguimiento, no asignación personal. Mostrando {visibleActions.length} de {actions.length}.</p>
+     </div>}
+     {visibleActions.length?<ul className="mt-2 divide-y">{visibleActions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.tone==='urgent'?'text-destructive':'text-foreground')}><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/><span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
        {action.report?<button type="button" className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} prefetch={false} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
-     </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.</p>}
+     </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}
    </section>
-   <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+   <details className="rounded-md border p-3" open>
+   <summary className="cursor-pointer font-medium text-sm">Datos de respaldo operacional</summary>
+   <div className="mt-3 grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
     <article className="min-w-0 rounded-md border p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="font-medium">Piscinas, canaletas y relave</h3>
       {environment.status==='available'&&<span className="text-xs text-muted-foreground">Reportes de turno · no certifica inspección</span>}</div>
@@ -111,5 +130,6 @@ export function ExecutiveFocus({session}:{session:readonly [string,string]|null}
        <p className="mt-2 text-xs text-muted-foreground">Conteo de filas del último archivo recibido, no del resumen de Excel; no disponibilidad mecánica calculada ni cambios de estado del activo.</p>
      </div>
    </article>}
+   </details>
  </section>;
 }

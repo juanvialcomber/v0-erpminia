@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executiveActions,equipmentReportAnchor} from '../lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups} from '../lib/gerencia/executive-actions.mjs';
 import {equipmentReports} from '../lib/gerencia/executive-source-signals.mjs';
 const base={environment:{status:'not_enabled'},metallurgy:{status:'not_enabled'},budget:{status:'not_enabled'}};
 test('all priority actions carry a permitted direct destination and actual safety reports come first',()=>{
@@ -25,7 +25,7 @@ test('alert CTA paths resolve to real anchored sections and agenda counters filt
   'components/dashboard/executive-focus.tsx','components/dashboard/general-management-home.tsx',
   'components/production/plant-metallurgy-dashboard.tsx','app/dashboard/produccion/despachos/page.tsx'
  ].map(path=>readFile(path,'utf8')));
- assert.match(view,/actions\.map\(action=>/);
+ assert.match(view,/visibleActions\.map\(action=>/);
  assert.match(view,/onClick=\{\(\)=>openReport\(action\.report!\)\}/);
  assert.match(view,/href=\{action\.href\}/);
  assert.match(view,/element\.open=true/);
@@ -34,4 +34,16 @@ test('alert CTA paths resolve to real anchored sections and agenda counters filt
  assert.match(dispatch,/id="novedades-despacho"/);
  assert.match(agenda,/onClick=\{\(\)=>selectAgenda\('overdue'\)\}/);
  assert.match(agenda,/onClick=\{\(\)=>selectAgenda\('critical'\)\}/);
+});
+
+test('area focus reconciles all actions without asserting individual responsibility',()=>{
+ const actions=executiveActions({...base,operations:{status:'available',dispatch:{qualityRequest:{}},equipment:[{mine:'San Pedro',status:'reported',date:'2026-12-28',out:0,risks:['Fuga']},{mine:'Peumo',status:'ambiguous',date:'2026-12-28'}]}});
+ const groups=executiveActionGroups(actions);
+ assert.equal(groups.reduce((sum,g)=>sum+g.total,0),actions.length);
+ assert.equal(groups.reduce((sum,g)=>sum+g.urgent,0),actions.filter(a=>a.tone==='urgent').length);
+ assert.equal(actions[0].impact,'Seguridad');assert.equal(actions[0].area,'Minas / Mantenimiento');
+ assert.equal(actions.find(a=>a.id==='dispatch-quality').impact,'Continuidad de despacho');
+ assert.equal(actions.find(a=>a.tone==='review').impact,'Calidad del dato');
+ assert.ok(!JSON.stringify(actions).includes('assignee'));
+ assert.deepEqual(executiveActionGroups([]),[]);
 });
