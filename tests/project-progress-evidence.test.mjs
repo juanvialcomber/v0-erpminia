@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {projectProgressEvidence,projectChileDate,validProgressCut,PROJECT_EVIDENCE_HREF} from '../lib/project-control/progress-evidence.mjs';
+import {projectEvidenceQuery,projectEvidenceFocusHref,projectProgressEvidence,projectChileDate,validProgressCut,PROJECT_EVIDENCE_HREF} from '../lib/project-control/progress-evidence.mjs';
 
 const id = i => '00000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const today='2026-12-18',organizationId='organization',generatedAt='2026-12-18T19:00:00Z';
@@ -68,4 +68,19 @@ test('route reuses exact existing actor authorization and does not fetch bytes, 
   assert.match(ui,/row.percent===null\?'Avance no informado':pct\.format/);
   assert.match(ui,/No certifica el avance/);
   assert.equal(PROJECT_EVIDENCE_HREF,'/dashboard/proyectos/evidencia');
+});
+
+test('project coverage links preserve exact authorized date and state without expanding permissions',()=>{
+ assert.equal(projectEvidenceFocusHref(today,'review',true,today),'/dashboard/proyectos/evidencia?corte=2026-12-18&estado=review');
+ assert.equal(projectEvidenceFocusHref(today,'review',false,today),null);
+ assert.equal(projectEvidenceFocusHref('2026-12-19','review',true,today),null);
+ assert.equal(projectEvidenceFocusHref(today,'__proto__',true,today),null);
+ assert.deepEqual(projectEvidenceQuery({corte:today,estado:'missing'},today),{cut:today,filter:'missing'});
+ assert.deepEqual(projectEvidenceQuery({corte:['2026-12-17'],estado:'constructor'},today),{cut:null,filter:'all'});
+ assert.deepEqual(projectEvidenceQuery({corte:'2026-02-30',estado:['review']},today),{cut:null,filter:'all'});
+ const page=readFileSync('app/dashboard/proyectos/evidencia/page.tsx','utf8');
+ const ui=readFileSync('components/project-control/project-evidence-workspace.tsx','utf8');
+ assert.match(page,/projectEvidenceQuery\(await searchParams,projectChileDate\(\)\)/);
+ assert.match(ui,/useState<ProgressEvidenceState\|'all'>\(initial.filter\)/);
+ assert.match(ui,/access.canView\('prod_topografia'\)\|\|access.canView\('fin_finanzas'\)/);
 });

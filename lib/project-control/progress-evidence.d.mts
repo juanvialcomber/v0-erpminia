@@ -10,3 +10,5 @@ export const projectEvidenceLabels:Readonly<Record<ProgressEvidenceState,string>
 export function projectChileDate(now?:Date):string;
 export function validProgressCut(value:unknown,today:string):value is string;
 export function projectProgressEvidence(input:{portfolio:EvidencePortfolio;history:ProgressHistory[];documents:ProgressDocument[];organizationId:string;cut:string;today:string;generatedAt:string}):ProgressEvidenceSnapshot|null;
+export function projectEvidenceQuery(query:unknown,today:string):{cut:string|null;filter:ProgressEvidenceState|'all'};
+export function projectEvidenceFocusHref(cut:string,state:ProgressEvidenceState,canOpen:boolean,today:string):string|null;

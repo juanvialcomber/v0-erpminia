@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps} from '../lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary} from '../lib/gerencia/executive-actions.mjs';
 import {equipmentReports} from '../lib/gerencia/executive-source-signals.mjs';
 const base={environment:{status:'not_enabled'},metallurgy:{status:'not_enabled'},budget:{status:'not_enabled'}};
 test('all priority actions carry a permitted direct destination and actual safety reports come first',()=>{
@@ -59,7 +59,14 @@ test('source coverage distinguishes missing, partial, denied and verified empty 
 });
 test('compact focus keeps source gaps and critical filters actionable without opening the evidence by default',async()=>{
  const {readFile}=await import('node:fs/promises');const ui=await readFile('components/dashboard/executive-focus.tsx','utf8');
- assert.match(ui,/setUrgentOnly\(urgent\);setAreaFilter\(null\)/);assert.match(ui,/setAreaFilter\(activeArea===area\?null:area\);setUrgentOnly\(false\)/);assert.match(ui,/Actualizar fuentes/);
+ assert.match(ui,/setUrgentOnly\(urgent\);setAreaFilter\(null\)/);assert.match(ui,/setAreaFilter\(area\|\|null\);setUrgentOnly\(false\)/);assert.match(ui,/Actualizar fuentes/);
  assert.match(ui,/aria-label="Cifras operacionales del corte"/); assert.match(ui,/no certifica inspección/);
  assert.match(ui,/<details className="rounded-md border p-3">/);assert.match(ui,/if\(outer\)outer.open=true;element.open=true/);
+});
+
+test('attributed and unattributed trip reports are never summed as distinct trips',()=>{
+ assert.deepEqual(executiveTripPlanSummary([{mine:'Peumo',trips:8},{mine:null,trips:5}]),{named:[{mine:'Peumo',trips:8}],unattributed:5});
+ assert.deepEqual(executiveTripPlanSummary([{mine:null,trips:5}]),{named:[],unattributed:5});
+ assert.deepEqual(executiveTripPlanSummary([]),{named:[],unattributed:0});
+ assert.equal(executiveTripPlanSummary(null),null);assert.equal(executiveTripPlanSummary([{mine:'Peumo',trips:-1}]),null);
 });

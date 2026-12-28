@@ -85,3 +85,14 @@ test('protected summary projections stay inside module boundaries',()=>{
   assert.match(card,/!error\?readManagementMetric/);
   assert.match(card,/aria-hidden="true" className="flex h-2.5/);
 });
+
+test('compact Gerencia cards keep actionable nonzero attention and hide only optional detail',()=>{
+  const ui=readFileSync('components/dashboard/management-module-summary.tsx','utf8');
+  assert.match(ui,/attention=metric\?\.detail\.filter\(item=>item.tone==='attention'&&item.count>0\)/);
+  assert.match(ui,/attention\.map\(item=><Link key=\{item.label\} href=\{item.href\?\?destination\}/);
+  assert.match(ui,/Desglose y alcance/);assert.doesNotMatch(ui,/min-h-64/);
+  const coverage=readFileSync('components/dashboard/gerencia-project-evidence-coverage.tsx','utf8');
+  assert.match(coverage,/projectEvidenceFocusHref\(snapshot.cut,row.key,canOpen,projectChileDate\(\)\)/);
+  assert.match(coverage,/Tu cuenta tiene acceso al resumen, no al expediente/);
+  assert.match(coverage,/Actualizar cobertura/);
+});
