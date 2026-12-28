@@ -42,22 +42,23 @@ async function exercise(browser,viewport,js,assets,cssLinks){
  });
  try{
   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(origin+'/',{waitUntil:'load'});
-  await page.getByRole('heading',{name:'Conciliación de ensayes',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Cotejar por grano exacto (13)',exact:true}).waitFor();
-  await page.getByText('1–10 de 13',{exact:true}).waitFor();
+  const verify=async(code,action)=>{try{return await action();}catch{throw Error('LAB_FIXTURE_'+code);}};
+  await verify('NAVIGATION',()=>page.goto(origin+'/',{waitUntil:'load'}));
+  await verify('HEADING',()=>page.getByRole('heading',{name:'Conciliación de ensayes',exact:true}).waitFor());
+  await verify('PRIORITY_COUNT',()=>page.getByRole('button',{name:'Cotejar por grano exacto (13)',exact:true}).waitFor());
+  await verify('FIRST_PAGE',()=>page.getByText('1–10 de 13',{exact:true}).waitFor());
   assert.equal(await page.getByRole('link',{name:'Original',exact:true}).count(),9,'LAB_FIXTURE_EVIDENCE_LINK_COUNT');
-  await page.getByText('Sin contraparte en la fuente canónica disponible',{exact:false}).first().waitFor();
-  await page.getByText('Valor reportado: 0',{exact:false}).first().waitFor();
-  await page.getByRole('button',{name:'Siguiente',exact:true}).click();
-  await page.getByText('11–13 de 13',{exact:true}).waitFor();
+  await verify('NO_COUNTERPART',()=>page.locator('article').filter({hasText:'Sin contraparte en la fuente canónica disponible'}).first().waitFor());
+  await verify('LITERAL_ZERO',()=>page.locator('article').filter({hasText:/Valor reportado:\s*0\s*·/}).first().waitFor());
+  await verify('NEXT_BUTTON',()=>page.getByRole('button',{name:'Siguiente',exact:true}).click());
+  await verify('SECOND_PAGE',()=>page.getByText('11–13 de 13',{exact:true}).waitFor());
   const filter=page.getByRole('button',{name:'Errores de fórmula (7)',exact:true});
-  await filter.click();
-  await page.getByText('1–7 de 7',{exact:true}).waitFor();
+  await verify('FORMULA_FILTER',()=>filter.click());
+  await verify('FORMULA_PAGE',()=>page.getByText('1–7 de 7',{exact:true}).waitFor());
   assert.equal(await filter.getAttribute('aria-pressed'),'true','LAB_FIXTURE_FILTER_SELECTION');
-  await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
-  await page.getByText('Celdas originales · 1',{exact:true}).click();
-  await page.getByText('#DIV/0!',{exact:true}).first().waitFor();
+  await verify('REVIEW_BUTTON',()=>page.getByRole('button',{name:'Revisar',exact:true}).first().click());
+  await verify('ORIGINAL_CELLS',()=>page.getByText('Celdas originales · 1',{exact:true}).click());
+  await verify('FORMULA_LITERAL',()=>page.getByText('#DIV/0!',{exact:true}).first().waitFor());
   const geometry=await page.evaluate(()=>{
    const root=document.querySelector('[aria-label="Cola de conciliación de ensayes"]');
    const filter=root.querySelector('[aria-label="Filtrar cola de revisión"]');
@@ -65,9 +66,9 @@ async function exercise(browser,viewport,js,assets,cssLinks){
    return {overflow:document.documentElement.scrollWidth>innerWidth+1,filterOverflow:filter.scrollWidth>filter.clientWidth+1,smallTarget:controls.some(el=>el.getBoundingClientRect().height<44),width:root.getBoundingClientRect().width};
   });
   assert(!geometry.overflow&&!geometry.filterOverflow&&!geometry.smallTarget&&geometry.width>0,'LAB_FIXTURE_VIEWPORT_OR_TAP_TARGET');
-  mode='error';await page.reload();await page.getByText('No se pudo verificar la cola',{exact:true}).waitFor();
+  mode='error';await page.reload();await verify('ERROR_STATE',()=>page.getByText('No se pudo verificar la cola',{exact:true}).waitFor());
   assert.equal(await page.getByText('Filas para revisar',{exact:true}).count(),0,'LAB_FIXTURE_ERROR_SHOWS_COUNTS');
-  mode='unavailable';await page.reload();await page.getByText('Fuentes no disponibles',{exact:true}).waitFor();
+  mode='unavailable';await page.reload();await verify('UNAVAILABLE_STATE',()=>page.getByText('Fuentes no disponibles',{exact:true}).waitFor());
   assert.equal(await page.getByText('Filas para revisar',{exact:true}).count(),0,'LAB_FIXTURE_UNAVAILABLE_SHOWS_COUNTS');
   assert.deepEqual(writes,[],'LAB_FIXTURE_MUTATED_DATA');assert.deepEqual(invalid,[],'LAB_FIXTURE_UNEXPECTED_NETWORK');assert.deepEqual(errors,[],'LAB_FIXTURE_PAGE_ERROR');
   console.log('PASS actual laboratory review browser fixture '+viewport.width+'×'+viewport.height+' (priority, filters, source errors, exact evidence, compact layout, no mutations)');
