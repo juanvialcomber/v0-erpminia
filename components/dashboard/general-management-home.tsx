@@ -64,6 +64,7 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const inbox=useSWR<GeneralManagementInbox>(mode&&sessionKey&&access.cargoId?['/api/actions/inbox',...sessionKey]:null,fetcher,{revalidateOnFocus:true,shouldRetryOnError:false});
   const commitments=useSWR<GeneralManagementCommitments>(mode&&sessionKey?['/api/actions/commitments',...sessionKey]:null,fetcher,{revalidateOnFocus:true,shouldRetryOnError:false});
   const [showMore,setShowMore]=useState(false);
+  const [agendaFilter,setAgendaFilter]=useState<'all'|'overdue'|'critical'>('all');
   const now=new Date();
   const agenda=buildGeneralManagementAgenda({inbox:inbox.error?null:inbox.data??null,commitments:commitments.error?null:commitments.data??null,
     cargoId:access.cargoId,userId:access.userId,day:chileDay.format(now),now:now.getTime()});
@@ -75,6 +76,8 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const refreshing=inbox.isValidating||commitments.isValidating;
   const overdueCount=agenda.rows.filter(row=>row.overdue).length;
   const criticalCount=agenda.rows.filter(row=>row.severity==='critical').length;
+  const visibleRows=agenda.rows.filter(row=>agendaFilter==='all'||(agendaFilter==='overdue'?row.overdue:row.severity==='critical'));
+  const selectAgenda=(value:'all'|'overdue'|'critical')=>{setAgendaFilter(value);setShowMore(false);};
 
   return <main className="mx-auto w-full max-w-6xl space-y-6" aria-label="Gerencia General">
     <header className="flex flex-col gap-4 rounded-lg bg-muted/40 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
@@ -104,17 +107,19 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
         </div>
       </div>
       {complete&&!loading&&agenda.rows.length>0?<dl aria-label="Resumen de la agenda" className="grid grid-cols-3 gap-2">
-        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Pendientes</dt><dd className="text-lg font-semibold tabular-nums">{agenda.rows.length}</dd></div>
-        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Vencidos</dt><dd className={'text-lg font-semibold tabular-nums '+(overdueCount?'text-destructive':'')}>{overdueCount}</dd></div>
-        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Críticos</dt><dd className={'text-lg font-semibold tabular-nums '+(criticalCount?'text-destructive':'')}>{criticalCount}</dd></div>
+        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Pendientes</dt><dd className="text-lg font-semibold tabular-nums">{agenda.rows.length}</dd><button type="button" aria-pressed={agendaFilter==='all'} onClick={()=>selectAgenda('all')} className="mt-1 text-xs font-medium underline">Ver todos</button></div>
+        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Vencidos</dt><dd className={'text-lg font-semibold tabular-nums '+(overdueCount?'text-destructive':'')}>{overdueCount}</dd>{overdueCount>0&&<button type="button" aria-pressed={agendaFilter==='overdue'} onClick={()=>selectAgenda('overdue')} className="mt-1 min-h-9 text-xs font-medium underline">Revisar vencidos</button>}</div>
+        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Críticos</dt><dd className={'text-lg font-semibold tabular-nums '+(criticalCount?'text-destructive':'')}>{criticalCount}</dd>{criticalCount>0&&<button type="button" aria-pressed={agendaFilter==='critical'} onClick={()=>selectAgenda('critical')} className="mt-1 min-h-9 text-xs font-medium underline">Revisar críticos</button>}</div>
       </dl>:null}
       {alerts.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Lectura incompleta: {alerts.join(' y ')}. Solo se muestran antecedentes comprobados; no significa que no haya pendientes.</p>:null}
       {loading&&!agenda.rows.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Consultando la agenda…</p>:null}
       {!loading&&complete&&!agenda.rows.length?<p className="rounded-md bg-card p-3 text-sm">No hay pendientes directos ni escalados en tu agenda actual.</p>:null}
-      {agenda.rows.length>0&&<ul className="space-y-2">{agenda.rows.slice(0,showMore?12:3).map(row=><DecisionCard key={row.id} row={row}/>)}</ul>}
-      {showMore&&agenda.rows.length>12?<p className="text-xs text-muted-foreground">Mostrando 12 prioridades. El resto sigue en la bandeja de acciones.</p>:null}
+      {agendaFilter!=='all'&&<p className="text-sm">{agendaFilter==='overdue'?'Compromisos vencidos':'Prioridades críticas'} · {visibleRows.length}</p>}
+      {visibleRows.length>0&&<ul className="space-y-2">{visibleRows.slice(0,showMore?12:3).map(row=><DecisionCard key={row.id} row={row}/>)}</ul>}
+      {agendaFilter!=='all'&&!visibleRows.length&&<p className="text-sm text-muted-foreground">Sin resultados en este filtro.</p>}
+      {showMore&&visibleRows.length>12?<p className="text-xs text-muted-foreground">Mostrando 12 prioridades. El resto sigue en la bandeja de acciones.</p>:null}
       <div className="flex flex-wrap items-center gap-4 text-sm">
-        {agenda.rows.length>3?<button type="button" aria-expanded={showMore} className="min-h-9 text-primary underline underline-offset-4" onClick={()=>setShowMore(!showMore)}>
+        {visibleRows.length>3?<button type="button" aria-expanded={showMore} className="min-h-9 text-primary underline underline-offset-4" onClick={()=>setShowMore(!showMore)}>
           {showMore?'Volver a las tres prioridades':'Ver más pendientes'}
         </button>:null}
         <Link href="/dashboard/acciones" className="inline-flex min-h-9 items-center gap-1 font-medium underline underline-offset-4">Abrir bandeja de acciones <ArrowRight aria-hidden="true" className="h-4 w-4"/></Link>

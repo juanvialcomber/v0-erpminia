@@ -1,5 +1,7 @@
 'use client';
 import Link from 'next/link';
+import {ArrowRight,AlertTriangle} from 'lucide-react';
+import {executiveActions,equipmentReportAnchor} from '@/lib/gerencia/executive-actions.mjs';
 import useSWR from 'swr';
 import {StatePanel} from '@/components/ui/state-panel';
 import type {ManagementFocus,ReportState,ReportedGradeDay,GradeDay} from '@/lib/gerencia/executive-focus.mjs';
@@ -16,21 +18,30 @@ function ReportedGradeRows({snapshot}:{snapshot:ReportedGradeDay}){
  return <><p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))}</p>{snapshot.shifts.map(row=><p key={row.shift} className="mt-1 text-sm">Turno {row.shift} · {row.state==='reported'&&row.headGradePct!==null?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>:row.state==='conflict'?'Lecturas en conflicto':'Sin medición atribuible'}</p>)}</>;
 }
 function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
- return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-destructive">Hay turnos ambiguos; no se agregaron.</p>}</>;
+ return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-muted-foreground">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
 export function ExecutiveFocus({session}:{session:readonly [string,string]|null}){
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
  if(!session)return null;
  if(focus.isLoading)return <StatePanel tone="loading" title="Consultando prioridades de Gerencia"/>;
- if(focus.error||!focus.data)return <StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas."/>;
+ if(focus.error||!focus.data)return <StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>;
  const {environment,metallurgy,budget,operations,generatedAt}=focus.data;
+ const actions=executiveActions(focus.data);
+ const openReport=(id:string)=>{const element=document.getElementById(id);if(element instanceof HTMLDetailsElement){element.open=true;element.scrollIntoView({block:"start",behavior:"instant"});element.querySelector("summary")?.focus({preventScroll:true});}};
  return <section aria-labelledby="executive-focus-title" className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
    <header className="flex flex-wrap items-start justify-between gap-2">
      <div><p className="text-xs font-medium text-primary">Prioridades · Evidencia operacional</p>
-     <h2 id="executive-focus-title" className="mt-1 text-lg font-semibold">Qué necesita atención hoy</h2>
-     <p className="mt-1 text-sm text-muted-foreground">Estado de instalaciones, última ley y presupuesto. Separados por origen y fecha.</p></div>
+     <h2 id="executive-focus-title" className="mt-1 text-lg font-semibold">Prioridades y estado operacional</h2>
+     <p className="mt-1 text-sm text-muted-foreground">Primero las acciones; después, las cifras y su respaldo.</p></div>
      <p className="text-xs text-muted-foreground">Consulta: {clock.format(new Date(generatedAt))}</p>
    </header>
+   <section aria-label="Acciones prioritarias" className="rounded-md border p-3 sm:p-4">
+     <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
+     {actions.length?<ul className="mt-2 divide-y">{actions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.tone==='urgent'?'text-destructive':'text-foreground')}><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/><span>{action.title}</span></div><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
+       {action.report?<button type="button" className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} prefetch={false} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
+     </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.</p>}
+   </section>
    <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
     <article className="min-w-0 rounded-md border p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="font-medium">Piscinas, canaletas y relave</h3>
@@ -39,7 +50,7 @@ export function ExecutiveFocus({session}:{session:readonly [string,string]|null}
         <><dl className="mt-3 divide-y">
           {environment.items.map(item=><div key={item.key} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2 text-sm">
             <dt className="min-w-0 font-medium">{item.label}</dt><dd className="text-left sm:text-right">
-              <span className={item.state==='unknown'||item.state==='in_progress'||item.stale?'font-medium text-destructive':'text-muted-foreground'}>{labels[item.state]}</span>
+              <span className={item.state==='unknown'||item.state==='in_progress'||item.stale?'font-medium':'text-muted-foreground'}>{labels[item.state]}</span>
               {item.reportedAt&&<span className="block text-xs text-muted-foreground">{item.stale?'Reporte antiguo · ':''}{clock.format(new Date(item.reportedAt))}</span>}
             </dd></div>)}</dl>
           {environment.truncated&&<p className="mt-2 text-xs text-muted-foreground">Muestra acotada. Sin respaldo identificado no implica ausencia de actividad.</p>}
@@ -79,13 +90,24 @@ export function ExecutiveFocus({session}:{session:readonly [string,string]|null}
        </div>
        <div><p className="text-xs font-medium text-primary">Despacho de concentrado</p>
          {operations.dispatch?.trucks&&<p className="mt-1 text-sm"><strong>{operations.dispatch.trucks.count}</strong> camiones solicitados para hoy · no confirma carga.</p>}
-         {operations.dispatch?.qualityRequest&&<p className="mt-1 text-sm font-medium text-destructive">Solicitan leyes y humedad{operations.dispatch.qualityRequest.reference?' del '+operations.dispatch.qualityRequest.reference:''}. <span className="text-xs text-muted-foreground">{clock.format(new Date(operations.dispatch.qualityRequest.reportedAt))}</span></p>}
+         {operations.dispatch?.qualityRequest&&<p className="mt-1 text-sm font-medium">Solicitan leyes y humedad{operations.dispatch.qualityRequest.reference?' del '+operations.dispatch.qualityRequest.reference:''}. <span className="text-xs text-muted-foreground">{clock.format(new Date(operations.dispatch.qualityRequest.reportedAt))}</span></p>}
          {!operations.dispatch?.trucks&&!operations.dispatch?.qualityRequest&&<p className="mt-1 text-sm text-muted-foreground">{operations.dispatch===null?'Fuente no disponible':'Sin solicitud identificada al corte'}</p>}
          <Link href="/dashboard/produccion/despachos" prefetch={false} className="mt-2 inline-block text-xs underline underline-offset-4">Abrir Despachos</Link>
        </div>
      </div>
      <div className="mt-4 border-t pt-3"><p className="text-xs font-medium text-primary">Último reporte de equipos por faena</p>
-       {operations.equipment?<ul className="mt-2 grid gap-2 sm:grid-cols-2">{operations.equipment.map(r=><li key={r.mine} className="rounded-md border p-2 text-xs"><span className="font-medium">{r.mine}</span>{r.status==='reported'?<><span className="ml-2 text-muted-foreground">{day.format(new Date(r.date+'T12:00:00Z'))}</span><p className="mt-1">{r.operational} operativos · {r.observation} con observaciones · <strong className={r.out?'text-destructive':''}>{r.out} fuera de servicio</strong>{r.standby?' · '+r.standby+' standby':''}{r.unknown?' · '+r.unknown+' sin estado':''}</p>{r.versions>1&&<p className="mt-1 text-muted-foreground">{r.versions} versiones del mismo día · última recibida</p>}{r.risks.length>0&&<p className="mt-1 font-medium text-destructive">Avisos del reporte: {r.risks.join(' · ')}</p>}</>:<p className="mt-1 text-muted-foreground">{r.status==='ambiguous'?'Versiones o filas ambiguas':'Sin reporte reciente disponible'}</p>}</li>)}</ul>:<p className="mt-1 text-sm text-muted-foreground">Fuente de correo no disponible.</p>}
+       {operations.equipment?<ul className="mt-2 grid gap-2 sm:grid-cols-2">{operations.equipment.map(r=><li key={r.mine} className="rounded-md border p-2 text-xs">
+         <details id={equipmentReportAnchor(r.mine)??undefined} className="scroll-mt-20">
+           <summary className="cursor-pointer rounded-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">{r.mine}{r.status==='reported'?<span className="ml-2 font-normal text-muted-foreground">{day.format(new Date(r.date+'T12:00:00Z'))} · {r.out} fuera de servicio</span>:null}</summary>
+           {r.status==='reported'?<div className="mt-2 space-y-2">
+             <p>{r.operational} operativos · {r.observation} con observaciones · {r.out} fuera de servicio{r.standby?' · '+r.standby+' standby':''}{r.unknown?' · '+r.unknown+' sin estado':''}</p>
+             {r.versions>1&&<p className="text-muted-foreground">{r.versions} versiones del mismo día · última recibida</p>}
+             {r.attentionRows?.length>0?<ul className="divide-y rounded-md border px-2">{r.attentionRows.map(row=><li key={String(row.sheet)+':'+row.row} className="py-2"><p className="font-medium">{row.state}</p><p className="text-muted-foreground">{row.sheet??'Hoja informada'} · fila {row.row}</p>{row.risks.length>0&&<p>{row.risks.join(' · ')}</p>}</li>)}</ul>:null}
+             {r.risks.length>0&&<p>Avisos reportados: {r.risks.join(' · ')}</p>}
+             {r.out>0||r.risks.length>0?<p className="text-muted-foreground">Siguiente acción: contrastar las filas del reporte de {r.mine} del {r.date} con el responsable y confirmar el estado vigente antes de considerarlos resueltos.</p>:null}
+           </div>:<p className="mt-2 text-muted-foreground">{r.status==='ambiguous'?'Versiones o filas ambiguas: contrastar el original con fecha '+r.date+'.':'Sin reporte reciente disponible'}</p>}
+         </details>
+       </li>)}</ul>:<p className="mt-1 text-sm text-muted-foreground">Fuente de correo no disponible.</p>}
        <p className="mt-2 text-xs text-muted-foreground">Conteo de filas del último archivo recibido, no del resumen de Excel; no disponibilidad mecánica calculada ni cambios de estado del activo.</p>
      </div>
    </article>}
