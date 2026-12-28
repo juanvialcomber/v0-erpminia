@@ -4,7 +4,9 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {chooseHourlyBlock,chileSlot} from '../scripts/motil-nightly-hourly-block.mjs';
 
-const rawManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
+const liveManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
+// Historical 3-slot suite, before the separately delivered daytime task.
+const {daytimeCompleted,...historical}=JSON.parse(liveManifest),rawManifest=JSON.stringify(historical);
 const manifest=JSON.parse(rawManifest),tasks=manifest.tasks.slice(0,manifest.maxBlocksPerNight);
 const base='a'.repeat(40),head='b'.repeat(40),head2='c'.repeat(40),head3='d'.repeat(40);
 const night='2026-12-25',branch='codex/motil-value-'+tasks[0].id;
@@ -195,4 +197,8 @@ test('manual receipt does not itself extend execution to the authorized 03:00 re
  const result=chooseHourlyBlock({...ctx,recoveryAuthorization:manualAuthorization});
  assert.deepEqual([result.status,result.slot,result.deadlineAt,result.manualRecovery,result.recovery],
   ['execute',night+'-03','2026-12-26T07:00:00.000Z',true,true]);
+});
+
+test('current manifest rejects a plan that tries to repeat the delivered daytime Minas task',()=>{
+ assert.equal(chooseHourlyBlock({...initial,rawManifest:liveManifest,plan:{...plan,manifestDigest:createHash('sha256').update(liveManifest).digest('hex')}}).reason,'task_already_retired');
 });

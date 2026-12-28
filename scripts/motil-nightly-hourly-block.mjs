@@ -98,6 +98,7 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   if(lane)return stop(lane);
   if(!Array.isArray(plan.tasks)||plan.tasks.length===0||plan.tasks.length>manifest.maxBlocksPerNight)return stop('plan_invalid');
   const ids=new Set(),paths=new Set();let priority=0;
+  if(plan.tasks.some(t=>(manifest.daytimeCompleted??[]).some(c=>c.taskId===t.id)))return stop('task_already_retired');
   for(const t of plan.tasks){
     const listed=tasks.find(x=>x.id===t.id);
     if(!listed||JSON.stringify(listed)!==JSON.stringify(t)||ids.has(t.id)||t.priority<=priority||t.paths.some(p=>paths.has(p)))return stop('plan_invalid');
