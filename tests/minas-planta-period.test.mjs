@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {buildMinasPlantaPeriod,EXTRACTION_METRICS,minasPlantaBounds} from '../lib/production/minas-planta-period.mjs';
+import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds} from '../lib/production/minas-planta-period.mjs';
 
 const start='2026-12-01',through='2026-12-02',month='2026-12';
 const sheet='Fixture extracción';
@@ -107,4 +107,26 @@ test('TMS delta compares unrounded totals and rounds exact decimal halves away f
   assert.equal(exactly('1','1.000500000000000001').difference,.001);
   assert.equal(exactly('999999999.1234567','999999998.1239567','1').difference,.001);
   assert.equal(exactly(0,5e-7).difference,0);
+});
+
+const plan=(index,value,reported_unit,cutoff=through)=>({record_type:EXTRACTION_PLAN_METRICS[index],source_sheet:sheet,source_row:10+index%2,normalized_values:{role:index<2?'plan':'month_plan',unit:'t',value,cutoff,...(reported_unit?{reported_unit}:{})}});
+test('reference at cutoff and full month stay separate; no ratio with missing basis',()=>{
+ const r=report({records:[...records,plan(0,140),plan(1,250),plan(2,600),plan(3,800)]});
+ assert.deepEqual(r.extraction.expected,{amount:390,unit:null});assert.deepEqual(r.extraction.target,{amount:1400,unit:null});
+ assert.deepEqual(r.extraction.mines.map(x=>x.compliance),[null,null]);
+ assert.equal(r.extraction.value,300);assert.equal(r.difference,10.4);
+});
+test('only explicitly matched reported mass basis and exact cut can produce comparison',()=>{
+ const ok=report({records:[...records,plan(0,125,'TMS'),plan(1,250,'TMS')]});
+ assert.deepEqual(ok.extraction.mines.map(x=>x.compliance),[80,80]);
+ const invalid=report({records:[...records,plan(0,125,'TMH'),plan(1,250,'TMS','2026-12-03')]});
+ assert.deepEqual(invalid.extraction.mines.map(x=>x.compliance),[null,null]);assert.equal(invalid.extraction.expected,null);
+ assert.equal(report({records:[...records,plan(0,125,'TMS'),plan(0,126,'TMS'),plan(1,250,'TMS')]}).extraction.expected,null);
+});
+test('verified empty treatment source is not zero production; UI leads to dated coverage',()=>{
+ const empty=report({plantRows:[]});assert.equal(empty.plant.sourceRows,0);assert.equal(empty.plant.value,null);assert.equal(empty.difference,null);
+ assert.equal(report({plantAvailable:false}).plant.sourceRows,null);
+ const ui=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
+ assert.match(ui,/base sin confirmar/);assert.match(ui,/cobertura=1#brechas-turnos/);assert.match(ui,/id="brechas-turnos"/);assert.match(ui,/Sin registros de tratamiento seco/);
+ const page=readFileSync(new URL('../app/dashboard/produccion/minas-planta/page.tsx',import.meta.url),'utf8');assert.match(page,/minasPlantaBounds\(mes,currentChileDate\(\)\)/);
 });

@@ -1,17 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,Mountain} from 'lucide-react';
 import useSWR from 'swr';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
-import {MINAS_PLANTA_API,MINAS_PLANTA_PATH,type MinasPlantaPeriod,type ShiftCoverageState} from '@/lib/production/minas-planta-period.mjs';
+import {MINAS_PLANTA_API,MINAS_PLANTA_PATH,type MinasPlantaPeriod,type ShiftCoverageState,type ExtractionReference} from '@/lib/production/minas-planta-period.mjs';
 
 const format=new Intl.NumberFormat('es-CL',{maximumFractionDigits:3});
 const date=new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',dateStyle:'medium'});
 const day=(value:string)=>date.format(new Date(value+'T12:00:00Z'));
 const figure=(n:number|null,unit:string)=>n===null?'No verificable':format.format(n)+' '+unit;
+const referenceFigure=(row:ExtractionReference|null|undefined)=>row?format.format(row.amount)+' '+(row.unit??'t · base sin confirmar'):'Sin referencia';
 const reasons={extraction_unverified:'No hay un corte de extracción con las dos minas verificadas.',unit_unverified:'La extracción no tiene base seca confirmada. No se resta de las toneladas secas de Planta.',plant_incomplete:'Faltan turnos con tonelaje seco verificable o hay registros ambiguos en el mismo período.'};
 const shiftLabels:Record<ShiftCoverageState,string>={missing:'sin registro',duplicate:'registros duplicados',invalid_dry_tons:'tonelaje seco no verificable',verified:'verificado'};
 const get=async ([url]:readonly [string,string,string]):Promise<MinasPlantaPeriod>=>{
@@ -20,13 +21,15 @@ const get=async ([url]:readonly [string,string,string]):Promise<MinasPlantaPerio
   return r.json();
 };
 
-export function MinasPlantaBoard({workspace=false}:{workspace?:boolean}){
+export function MinasPlantaBoard({workspace=false,initialMonth='',focusGaps=false}:{workspace?:boolean;initialMonth?:string;focusGaps?:boolean}){
   const a=useModuleAccess();
   const allowed=a.ready&&a.canView('prod_operaciones')&&a.organizationId&&a.userId;
-  const [selected,setSelected]=useState('');
-  const [input,setInput]=useState('');
+  const [selected,setSelected]=useState(initialMonth);
+  const [input,setInput]=useState(initialMonth);
+  const gapRef=useRef<HTMLDetailsElement>(null);
   const key=allowed?[MINAS_PLANTA_API+(selected?'?mes='+encodeURIComponent(selected):''),a.organizationId!,a.userId!] as const:null;
   const {data,error,isLoading,mutate}=useSWR(key,get,{revalidateOnFocus:true,shouldRetryOnError:false});
+  useEffect(()=>{if(workspace&&focusGaps&&!error&&data?.plant.gaps.length&&gapRef.current){gapRef.current.open=true;gapRef.current.scrollIntoView({block:'start'});}},[workspace,focusGaps,error,data?.month,data?.plant.gaps.length]);
   if(!a.ready)return workspace?<p role="status">Verificando acceso a Producción…</p>:null;
   if(!allowed)return workspace?<p role="status">Se requiere acceso al módulo de Producción.</p>:null;
   const report=!error&&data&&(!selected||data.month===selected)?data:null;
@@ -48,20 +51,22 @@ export function MinasPlantaBoard({workspace=false}:{workspace?:boolean}){
         <p className="text-xs text-muted-foreground">Período: {day(report.start)} al {day(report.through)} · Chile</p>
         <div className="grid gap-2 sm:grid-cols-2">
           <section aria-label="Extracción en Minas" className="space-y-2 rounded-md bg-background/50 p-3">
-            <h3 className="text-sm font-medium">Extracción reportada</h3>
+            <h3 className="text-sm font-medium">Extracción y referencia de plan</h3>
             <p className="text-2xl font-semibold tabular-nums">{figure(report.extraction.value,report.extraction.unit??'t')}</p>
             {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-amber-600 dark:bg-amber-300/75" style={{width:((report.extraction.value??0)*100/max)+'%'}}/>}
             <dl className="space-y-1 text-xs">{report.extraction.mines.map(row=><div key={row.mine} className="flex justify-between gap-2">
-              <dt>{row.mine}</dt><dd className="font-medium tabular-nums">{figure(row.value,row.unit??'t')}</dd>
+              <dt>{row.mine}<span className="mt-0.5 block text-muted-foreground">Ref. al corte: {referenceFigure(row.expected)}</span></dt><dd className="text-right font-medium tabular-nums">{figure(row.value,row.unit??'t')}{row.compliance!==null&&row.compliance!==undefined&&<span className="block text-muted-foreground">{format.format(row.compliance)}% de referencia</span>}</dd>
             </div>)}</dl>
+            {(report.extraction.expected||report.extraction.target)&&<div className="space-y-1 border-t pt-2 text-xs"><p>Referencia al corte: <strong>{referenceFigure(report.extraction.expected)}</strong></p><p>Referencia del mes: <strong>{referenceFigure(report.extraction.target)}</strong></p>{report.extraction.mines.some(row=>row.compliance===null||row.compliance===undefined)&&<p className="text-muted-foreground">Sin porcentaje comparable si la base de masa no coincide o no está confirmada.</p>}</div>}
             {report.extraction.source&&<p className="break-words text-xs text-muted-foreground">Fuente: {report.extraction.source}</p>}
           </section>
           <section aria-label="Tratamiento en Planta" className="space-y-2 rounded-md bg-background/50 p-3">
             <h3 className="text-sm font-medium">Tratado en Planta</h3>
             <p className="text-2xl font-semibold tabular-nums">{figure(report.plant.value,'TMS')}</p>
             {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-emerald-700 dark:bg-emerald-300/75" style={{width:((report.plant.value??0)*100/max)+'%'}}/>}
-            <p className="text-xs text-muted-foreground">{report.plant.state==='unavailable'?'Cobertura de turnos no verificada.':`${report.plant.coveredDays} de ${report.plant.expectedDays} días con ambos turnos y base seca verificada.`}</p>
+            <p className="text-xs text-muted-foreground">{report.plant.state==='unavailable'?'Cobertura de turnos no verificada.':report.plant.sourceRows===0?'Sin registros de tratamiento seco en la fuente para el corte.':`${report.plant.coveredDays} de ${report.plant.expectedDays} días con ambos turnos y base seca verificada.`}</p>
             {report.plant.value===null&&report.plant.observedSubtotal!==null&&<p className="text-xs">Subtotal de días completos: {figure(report.plant.observedSubtotal,'TMS')}. No representa todo el período.</p>}
+            {!workspace&&report.plant.value===null&&report.plant.state!=='unavailable'&&report.plant.gaps.length>0&&<Link href={MINAS_PLANTA_PATH+'?mes='+encodeURIComponent(report.month)+'&cobertura=1#brechas-turnos'} prefetch={false} className="inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Revisar {report.plant.gaps.length} días sin cobertura completa <ArrowRight aria-hidden="true" className="size-3"/></Link>}
           </section>
         </div>
         <div className="rounded-md bg-background/40 p-3 text-sm">
@@ -71,7 +76,7 @@ export function MinasPlantaBoard({workspace=false}:{workspace?:boolean}){
               <p className="text-xs text-muted-foreground">Comparación del período, no una conciliación de stock ni una explicación de la diferencia.</p></>:
             <p className="mt-1 text-muted-foreground">{report.reason?reasons[report.reason]:'La comparación no se pudo verificar.'}</p>}
         </div>
-        {workspace&&report.plant.state!=='unavailable'&&report.plant.gaps.length>0&&<details className="rounded-md bg-background/40 p-3 text-sm">
+        {workspace&&report.plant.state!=='unavailable'&&report.plant.gaps.length>0&&<details id="brechas-turnos" ref={gapRef} className="scroll-mt-20 rounded-md bg-background/40 p-3 text-sm">
           <summary className="cursor-pointer font-medium">Ver qué falta por turno en Planta ({report.plant.gaps.length} días)</summary>
           <ul className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
             {report.plant.gapDetails?.length?report.plant.gapDetails.map(gap=><li key={gap.day} className="rounded-md bg-background/50 p-2">
