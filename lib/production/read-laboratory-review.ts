@@ -48,7 +48,7 @@ export async function readLaboratoryReview(ctx:OrganizationSuccessContext,filter
  const messageIds=[...new Set(all.map(r=>labMessageKey(r.message_id)!))];
  const [attachments,messages]=await Promise.all([
   Promise.all(chunks(attachmentIds).map(async ids=>{
-   const r=await db.from('motil_whatsapp_attachments').select('id,organization_id,message_id,group_id,mime_type,download_status,storage_path')
+   const r=await db.from('motil_whatsapp_attachments').select('id,organization_id,message_id,group_id,mime_type,download_status,storage_path,sha256')
       .eq('organization_id',org).in('id',ids).limit(101);
    if(r.error||!r.data||r.data.length>ids.length)throw Error('LAB_EVIDENCE_QUERY_FAILED');return r.data;
   })),
@@ -69,7 +69,7 @@ export async function readLaboratoryReview(ctx:OrganizationSuccessContext,filter
   // Restrict lab source rows to the exact, already-authorized Planta and Mina groups.
   // No new group allowlist and no storage locator returned to the client.
   if(!mode)continue;
-  sources.set(file.id,{messageId:labMessageKey(row.message_id)!,mode,
+  sources.set(file.id,{messageId:labMessageKey(row.message_id)!,mode,sha256:file.sha256??null,
    available:file.download_status==='stored'&&MIME.has(file.mime_type||'')&&Boolean(file.storage_path?.startsWith(org+'/'))});
  }
  // Re-check enabled/group routing after source reads, as the existing document

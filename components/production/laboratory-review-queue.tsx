@@ -96,10 +96,22 @@ export function LaboratoryReviewQueue({session}:{session:readonly [string,string
     <h3 className="text-sm font-semibold">Ley cabeza · revisión por día y turno</h3>
     <p className="mt-1 text-lg font-semibold tabular-nums">{n(grains.turns)} turnos documentales <span className="text-sm font-normal text-muted-foreground">· {n(grains.candidateRows)} filas · {n(grains.days)} días</span></p>
     <p className="mt-1 text-xs text-muted-foreground">{data.canonicalAvailable?<>{n(grains.missingCounterpart)} sin contraparte · {n(grains.comparable)} cotejables · {n(grains.pending)} por verificar</>:'Fuente canónica no disponible; no se afirma ninguna ausencia.'} No son turnos oficiales ni promedios de ley.</p>
+    {grains.originals&&<div className="mt-3 border-t pt-2">
+      <p className="text-sm font-medium">{n(grains.originals.count)} originales por huella · {n(grains.originals.attachmentCount)} adjuntos</p>
+      <p className="mt-1 text-xs text-muted-foreground">{n(grains.originals.conflictTurns)} turnos con lecturas contradictorias del mismo original.{grains.originals.unverifiedRows?' '+n(grains.originals.unverifiedRows)+' filas sin huella verificable; no se cuentan como originales.':''} Una repetición del archivo no confirma otra medición.</p>
+      {grains.originals.items.length>0&&<details className="mt-1 text-sm">
+       <summary className="min-h-10 cursor-pointer font-medium">Ver originales ({n(grains.originals.count)})</summary>
+       <ul className="divide-y" aria-label="Originales únicos de ley cabeza">{grains.originals.items.map(o=><li key={o.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <div className="min-w-0"><p className="font-medium">Original {o.number} · {date(o.firstDate)} al {date(o.lastDate)}</p><p className="text-xs text-muted-foreground">{n(o.turns)} turnos · {n(o.rows)} filas · {n(o.attachmentCount)} adjuntos</p>
+        {o.conflictGrains.length>0&&<p className="mt-1 break-words text-xs">Verificar visualmente: {o.conflictGrains.map(g=>date(g.date)+' '+g.shift).join(' · ')}</p>}</div>
+        {o.href?<Button asChild variant="outline" size="sm" className="min-h-11"><a href={o.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label={'Abrir original único '+o.number}>Abrir original</a></Button>:<span className="text-xs text-muted-foreground">Respaldo no disponible</span>}
+       </li>)}</ul>
+      </details>}
+    </div>}
     <details className="mt-2 text-sm">
       <summary className="min-h-10 cursor-pointer font-medium">Ver fechas y turnos</summary>
       <ul className="divide-y" aria-label="Turnos documentales">{grains.groups.map(g=><li key={g.date+'|'+g.shift} className="flex flex-wrap items-center justify-between gap-2 py-2">
-       <div className="min-w-0"><p className="font-medium">{date(g.date)} · Turno {g.shift}</p><p className="text-xs text-muted-foreground">{n(g.candidateRows)} filas · {n(g.reportedVariants)} valores distintos{g.missingValues?' · '+n(g.missingValues)+' sin valor válido':''} · {comparisonLabels[g.state]}</p></div>
+       <div className="min-w-0"><p className="font-medium">{date(g.date)} · Turno {g.shift}</p><p className="text-xs text-muted-foreground">{n(g.candidateRows)} filas · {typeof g.originalCount==='number'?n(g.originalCount)+' originales · ':''}{n(g.reportedVariants)} valores distintos{g.sameOriginalConflict?' · Revisar original: lecturas contradictorias':''}{g.missingValues?' · '+n(g.missingValues)+' sin valor válido':''} · {comparisonLabels[g.state]}</p></div>
        <Button type="button" variant="outline" size="sm" className="min-h-11" aria-label={'Ver candidatos '+date(g.date)+' turno '+g.shift} onClick={()=>focusGrain(g.date,g.shift)}>Ver candidatos</Button>
       </li>)}</ul>
     </details>

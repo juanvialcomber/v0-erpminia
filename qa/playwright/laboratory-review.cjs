@@ -16,7 +16,7 @@ function synthetic(){
   priority.push({...ids,...flags,document_sample_date:'2026-01-01',whatsapp_sent_date_cl:'2026-01-02',canonical_cutoff_date:'2026-01-03',matching_content_rows:1,content_fingerprint:'synthetic-'+i,headers:['Valor'],source_cells:[formula?'#DIV/0!':0],review_queue:formula?'review_excel_formula_errors':'validate_against_canonical_by_grain',approved_for_canonical_import:false});
   gates.push({...ids,...flags,resolved_sample_date:'2026-01-01',date_resolution:'document',next_action:formula?'review_formula_error':'awaiting_canonical_source_validation',approved_for_canonical_import:false});
   if(i!==20)facts.push({...ids,sample_date_candidate:'2026-01-01',measurement_kind:family==='planta_turno'?'ley_cabeza_pct':'valor_concentrado_sin_unidad_confirmada',sample_context:family==='planta_turno'?'A':'fixture',raw_measurement:formula?'#DIV/0!':'0',original_value:formula?'#DIV/0!':'0',validated_for_official_use:false});
-  sources.set(ids.attachment_id,{messageId:String(i),mode:i%2?'plant':'mine',available:i!==1});
+  sources.set(ids.attachment_id,{messageId:String(i),mode:i%2?'plant':'mine',available:i!==1,sha256:i<=6?'a'.repeat(64):i<=12?'b'.repeat(64):'c'.repeat(64)});
  }
  return {organizationId,priority,gates,facts,sources};
 }
@@ -76,6 +76,11 @@ async function exercise(browser,viewport,js,assets,cssLinks){
    return {overflow:document.documentElement.scrollWidth>innerWidth+1,filterOverflow:filter.scrollWidth>filter.clientWidth+1,smallTarget:controls.some(el=>el.getBoundingClientRect().height<44),width:root.getBoundingClientRect().width};
   });
   assert(!geometry.overflow&&!geometry.filterOverflow&&!geometry.smallTarget&&geometry.width>0,'LAB_FIXTURE_VIEWPORT_OR_TAP_TARGET');
+  await verify('ORIGINALS_COUNTS',()=>page.getByText('2 originales por huella · 12 adjuntos',{exact:true}).waitFor());
+  await verify('ORIGINALS_DISCLOSURE',()=>page.getByText('Ver originales (2)',{exact:true}).click());
+  const originals=page.getByRole('list',{name:'Originales únicos de ley cabeza'});
+  assert.equal(await originals.getByRole('link',{name:/Abrir original único/}).count(),2,'LAB_FIXTURE_DEDUP_ORIGINALS');
+  await verify('ORIGINALS_COLLAPSE',()=>page.getByText('Ver originales (2)',{exact:true}).click());
   await verify('GRAIN_GROUP',()=>page.getByText('Ver fechas y turnos',{exact:true}).click());
   await verify('GRAIN_CANDIDATES',()=>page.getByRole('button',{name:'Ver candidatos 01/01/2026 turno A'}).click());
   await verify('GRAIN_EXACT_FILTER',()=>page.getByText('Filtro exacto: 01/01/2026 · Turno A',{exact:true}).waitFor());
