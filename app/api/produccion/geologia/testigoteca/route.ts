@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import {catalogBoxEvidence,reportedBoxCounts} from '@/lib/geology-ai/testigoteca-reported-counts.mjs';
-import { boxCode, TESTIGOTECA_UUID, testigotecaAction } from '@/lib/geology-ai/testigoteca-input.mjs';
+import { boxCode, holeSearch, TESTIGOTECA_UUID, testigotecaAction } from '@/lib/geology-ai/testigoteca-input.mjs';
 
 export const dynamic = 'force-dynamic';
 const BOX_FIELDS = 'id,drill_hole_id,box_code,box_number,from_m,to_m,storage_location,received_at,version';
@@ -29,16 +29,17 @@ export async function GET(request: NextRequest) {
     if (boxId !== null && (!holeId || !TESTIGOTECA_UUID.test(boxId))) return response({ error: 'Identificador de caja inválido.' }, 400);
     const needle = query.get('q')?.trim() || '';
     if (holeId !== null && !TESTIGOTECA_UUID.test(holeId)) return response({ error: 'Identificador de sondaje inválido.' }, 400);
-    if (needle && !boxCode(needle)) return response({ error: 'Busca por código de sondaje o caja.' }, 400);
+    if (needle && !holeSearch(needle)) return response({ error: 'Busca por código de sondaje o caja.' }, 400);
     const canWrite = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.PROD_GEOLOGIA) === 'ED';
     if (!holeId && query.get('history') === 'box') return response({ error: 'Selecciona un sondaje.' }, 400);
     if (!holeId) {
+      const exactBoxCode = boxCode(needle);
       let holeQuery = supabase.from('production_drill_holes').select(HOLE_FIELDS).eq('organization_id', organizationId);
       if (needle) holeQuery = holeQuery.ilike('hole_code', '%' + needle.replace(/_/g, '\\_') + '%');
       const [holes, physical, reported] = await Promise.all([
         holeQuery.order('hole_code').order('id').limit(41),
-        needle
-          ? supabase.from('production_geology_core_boxes').select(BOX_FIELDS).eq('organization_id', organizationId).eq('box_code', boxCode(needle)).maybeSingle()
+        exactBoxCode
+          ? supabase.from('production_geology_core_boxes').select(BOX_FIELDS).eq('organization_id', organizationId).eq('box_code', exactBoxCode).maybeSingle()
           : supabase.from('production_geology_core_boxes').select('id',{head:true,count:'exact'}).eq('organization_id', organizationId),
         needle ? null : supabase.from('production_drilling_source_reports')
           .select('operation_date',{count:'exact'}).eq('organization_id',organizationId)
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
       ]);
       if (holes.error || (physical.error && !migrationMissing(physical.error))) return response({ error: 'No se pudo consultar la testigoteca.' }, 500);
       return response({ holes: (holes.data || []).slice(0, 40), more: (holes.data || []).length > 40,
-        boxMatch: needle ? physical.data : null, inventoryReady: !physical.error, canWrite,
+        boxMatch: exactBoxCode ? physical.data : null, inventoryReady: !physical.error, canWrite,
         boxEvidence: needle ? null : catalogBoxEvidence(physical,reported) });
     }
 
