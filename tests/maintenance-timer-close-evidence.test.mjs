@@ -22,9 +22,15 @@ test('OT timer keeps second precision in database and APIs', () => {
 
 test('mobile and desktop timers visibly tick every second', () => {
   assert.match(mobile, /setInterval\(\(\) => setNowMs\(Date\.now\(\)\), 1000\)/);
-  assert.match(mobile, /runningSeconds/);
-  assert.match(mobile, /duration\(displaySeconds\)/);
-  assert.match(desktop, /liveSeconds/);
+  assert.match(mobile, /workOrderTimerPresentation\(baseSeconds, timerStatus, timerStartTime, nowMs\)/);
+  assert.match(mobile, /duration\(timerView\.runningSeconds\)/);
+  assert.match(mobile, /duration\(timerView\.displaySeconds\)/);
+  assert.match(desktop, /setInterval\(\(\) => setNowMs\(Date\.now\(\)\), 1000\)/);
+  assert.match(desktop, /workOrderTimerPresentation\(totalSeconds, timerStatus, startTime, nowMs\)/);
+  assert.match(desktop, /formatDuration\(timerView\.runningSeconds\)/);
+  assert.match(desktop, /formatDuration\(timerView\.displaySeconds\)/);
+  assert.match(mobile, /no está sumado al total consolidado/);
+  assert.match(desktop, /no está sumado al total consolidado/);
   assert.match(desktop, /String\(seconds\)\.padStart\(2, '0'\)/);
 });
 

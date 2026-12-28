@@ -166,10 +166,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const totalSeconds = Math.max(Number(workOrder.total_timer_seconds || 0), Number(workOrder.total_timer_minutes || 0) * 60);
   const totalMinutes = Math.floor(totalSeconds / 60);
+  const operationalActive = Boolean(workOrder.created_by) && ['open','assigned','pending','planned','in_progress','paused'].includes(String(workOrder.status || '').toLowerCase());
   return NextResponse.json({
     ok: true,
     directCloseEnabled: process.env.VERCEL_ENV === 'production',
-    canEdit: Boolean(workOrder.created_by) && ['open','assigned','pending','planned','in_progress','paused'].includes(String(workOrder.status || '').toLowerCase()) && (assignedExecution.ok || (accessLevel === 'ED' && context.role !== 'tecnico')),
+    canEdit: operationalActive && (assignedExecution.ok || (accessLevel === 'ED' && context.role !== 'tecnico')),
+    // Do not use the broader editing grant as proof of production execution.
+    // POST rechecks this same assigned-person guard and the writer checks it under lock.
+    canExecuteAssignedTimer: operationalActive && assignedExecution.ok,
     record_scope: workOrder.created_by ? 'operational' : 'historical',
     current: {
       timer_status: workOrder.timer_status || 'idle',

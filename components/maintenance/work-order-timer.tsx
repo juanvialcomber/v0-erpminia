@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { StaleTimerRecovery } from '@/components/maintenance/stale-timer-recovery';
 import { isStaleWorkOrderTimer } from '@/lib/maintenance/work-order-terrain-input.mjs';
+import { workOrderTimerPresentation } from '@/lib/maintenance/work-order-timer-presentation.mjs';
 
 interface WorkOrderTimerProps {
   workOrderId: string;
@@ -13,7 +14,8 @@ interface WorkOrderTimerProps {
   onActionComplete?: (action: string, totalMinutes: number) => void;
 }
 
-function formatDuration(totalSeconds: number) {
+function formatDuration(totalSeconds: number | null) {
+  if (totalSeconds === null) return 'No disponible';
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(safe / 3600);
   const minutes = Math.floor((safe % 3600) / 60);
@@ -37,20 +39,25 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
   const [startTime, setStartTime] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [timerAccess, setTimerAccess] = useState<{ workOrderId: string; directCloseEnabled: boolean; canExecuteAssignedTimer: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
   const [pauseReason, setPauseReason] = useState('');
   const [pauseDetail, setPauseDetail] = useState('');
   const [lastPauseReason, setLastPauseReason] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [reviewMessage, setReviewMessage] = useState<string | null>(null);
+  const productionTimer = timerAccess?.directCloseEnabled === true;
+  const canOperate = timerAccess?.workOrderId === workOrderId && (productionTimer ? timerAccess.canExecuteAssignedTimer : canEdit);
 
   const fetchTimer = useCallback(async () => {
       try {
         const res = await fetch(`/api/maintenance/work-orders/${workOrderId}/timer`, { credentials: 'include' });
-        if (!res.ok) return;
+        if (!res.ok) { setTimerAccess(null); return; }
         const data = await res.json();
         setTimerStatus(data.current.timer_status);
         setCanEdit(data.canEdit === true);
+        setTimerAccess({ workOrderId, directCloseEnabled: data.directCloseEnabled === true, canExecuteAssignedTimer: data.canExecuteAssignedTimer === true });
         setTotalSeconds(Number(data.current.total_seconds ?? Number(data.current.total_minutes || 0) * 60));
         setStartTime(data.current.timer_start_time || null);
         setLastPauseReason(
@@ -60,6 +67,7 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
         );
         setNowMs(Date.now());
       } catch (err) {
+        setTimerAccess(null);
         console.error('[maintenance] Failed to fetch timer:', err);
       }
   }, [workOrderId]);
@@ -76,8 +84,10 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
     action: 'play' | 'pause' | 'resume' | 'terminate',
     notes?: string,
   ) => {
+    if (!canOperate) return;
     setLoading(true);
     setMessage(null);
+    setReviewMessage(null);
     try {
       const res = await fetch(`/api/maintenance/work-orders/${workOrderId}/timer`, {
         method: 'POST',
@@ -94,6 +104,7 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
       setTotalSeconds(Number(payload.total_seconds ?? Number(payload.total_minutes || 0) * 60));
       setStartTime(payload.timer_start_time || null);
       setNowMs(Date.now());
+      if (payload.time_review_required) setReviewMessage('Cronómetro detenido; el tramo prolongado quedó pendiente de revisión.');
       if (action === 'pause') {
         setLastPauseReason(notes || null);
         setPauseOpen(false);
@@ -109,25 +120,22 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
     } finally {
       setLoading(false);
     }
-  }, [workOrderId, onActionComplete]);
+  }, [workOrderId, onActionComplete, canOperate]);
 
   const pauseWork = useCallback(async () => {
-    if (!pauseReason) {
+    if (!productionTimer && !pauseReason) {
       setMessage('Selecciona el motivo de la pausa.');
       return;
     }
-    if (pauseReason === 'Otro' && !pauseDetail.trim()) {
+    if (!productionTimer && pauseReason === 'Otro' && !pauseDetail.trim()) {
       setMessage('Describe el motivo de la pausa.');
       return;
     }
-    const notes = pauseDetail.trim() ? `${pauseReason} — ${pauseDetail.trim()}` : pauseReason;
+    const notes = [pauseReason, pauseDetail.trim()].filter(Boolean).join(' — ');
     await handleAction('pause', notes);
-  }, [handleAction, pauseDetail, pauseReason]);
+  }, [handleAction, pauseDetail, pauseReason, productionTimer]);
 
-  const liveSeconds = timerStatus === 'running' && startTime
-    ? Math.max(0, Math.floor((nowMs - Date.parse(startTime)) / 1000))
-    : 0;
-  const displaySeconds = totalSeconds + liveSeconds;
+  const timerView = workOrderTimerPresentation(totalSeconds, timerStatus, startTime, nowMs);
   const stale = timerStatus === 'running' && isStaleWorkOrderTimer(startTime, nowMs);
 
   return (
@@ -138,19 +146,26 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
       </div>
 
       <div className="text-center">
-        <div className="font-mono text-4xl font-bold tabular-nums text-primary">{formatDuration(displaySeconds)}</div>
+        <p className="text-xs text-muted-foreground">{timerView.liveEstimate ? 'Tiempo en curso (estimado)' : 'Tiempo consolidado'}</p>
+        <div className="font-mono text-4xl font-bold tabular-nums text-primary">{formatDuration(timerView.displaySeconds)}</div>
+        {timerView.liveEstimate ? <p className="mt-1 text-xs text-muted-foreground">Consolidado: {formatDuration(timerView.consolidatedSeconds)} · Tramo activo: {formatDuration(timerView.runningSeconds)}</p> : null}
+        {timerView.pendingReview ? <div className="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
+          <p className="font-medium">Tramo pendiente de revisión: {formatDuration(timerView.runningSeconds)}</p>
+          <p className="text-xs">Tiempo transcurrido sin confirmar; no está sumado al total consolidado.</p>
+        </div> : null}
         <p className="mt-2 text-xs text-muted-foreground">
           Estado: {timerStatus === 'running' ? 'En curso' : timerStatus === 'paused' ? 'Pausado' : 'Listo para continuar'}
         </p>
       </div>
 
-      {stale && startTime ? (
-        canEdit ? <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={startTime} onRecovered={fetchTimer} />
-          : <p className="text-sm text-muted-foreground">Este cronómetro requiere confirmar la pausa real por una persona autorizada.</p>
+      {!canOperate ? (
+        <p className="text-sm text-muted-foreground">{timerAccess?.workOrderId !== workOrderId ? 'Permiso de ejecución no verificado.' : 'Solo la persona autorizada puede cambiar este cronómetro.'}</p>
+      ) : stale && startTime && !productionTimer ? (
+        <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={startTime} onRecovered={fetchTimer} />
       ) : timerStatus === 'running' && pauseOpen ? (
         <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
           <div>
-            <label htmlFor={`pause-reason-${workOrderId}`} className="text-xs font-medium">Motivo de la pausa</label>
+            <label htmlFor={`pause-reason-${workOrderId}`} className="text-xs font-medium">Motivo de la pausa{productionTimer ? ' (opcional)' : ''}</label>
             <select
               id={`pause-reason-${workOrderId}`}
               value={pauseReason}
@@ -172,7 +187,7 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
           />
           <div className="grid grid-cols-2 gap-2">
             <Button variant="ghost" size="sm" disabled={loading} onClick={() => { setPauseOpen(false); setMessage(null); }}>Cancelar</Button>
-            <Button size="sm" disabled={loading || !pauseReason} onClick={() => void pauseWork()}>
+            <Button size="sm" disabled={loading || (!productionTimer && !pauseReason)} onClick={() => void pauseWork()}>
               <Pause className="mr-2 h-4 w-4" />
               Confirmar pausa
             </Button>
@@ -194,24 +209,26 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
               </Button>
               <Button onClick={() => void handleAction('terminate')} disabled={loading} className="flex-1 gap-2" variant="outline" size="sm">
                 <StopCircle className="h-4 w-4" />
-                Terminar
+                Detener cronómetro
               </Button>
             </>
           )}
           {timerStatus === 'paused' && (
             <Button onClick={() => void handleAction('terminate')} disabled={loading} className="w-full gap-2" variant="outline" size="sm">
               <StopCircle className="h-4 w-4" />
-              Terminar
+              Detener cronómetro
             </Button>
           )}
         </div>
       )}
+      {productionTimer && canOperate && (timerStatus === 'running' || timerStatus === 'paused') ? <p className="text-xs text-muted-foreground">Detener el cronómetro no cierra la OT.</p> : null}
       {timerStatus === 'paused' && lastPauseReason ? (
         <div className="rounded-md border bg-muted/20 p-2 text-xs">
           <span className="text-muted-foreground">Motivo pausa: </span>
           <span className="font-medium">{lastPauseReason}</span>
         </div>
       ) : null}
+      {reviewMessage ? <p role="status" className="text-xs text-muted-foreground">{reviewMessage}</p> : null}
       {message ? <p className="text-xs text-destructive">{message}</p> : null}
     </Card>
   );
