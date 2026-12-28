@@ -70,3 +70,13 @@ test('attributed and unattributed trip reports are never summed as distinct trip
  assert.deepEqual(executiveTripPlanSummary([]),{named:[],unattributed:0});
  assert.equal(executiveTripPlanSummary(null),null);assert.equal(executiveTripPlanSummary([{mine:'Peumo',trips:-1}]),null);
 });
+
+test('data-first equipment and dispatch summaries retain dates, uncertainty and actionable alerts',async()=>{
+ const {readFile}=await import('node:fs/promises');const ui=await readFile('components/dashboard/executive-focus.tsx','utf8');
+ assert.ok(ui.indexOf('Equipos reportados por faena')<ui.indexOf('aria-label="Acciones prioritarias"'));
+ assert.match(ui,/r.out>0&&anchor\?<button[\s\S]+onClick=\{\(\)=>openReport\(anchor\)\}/);
+ assert.match(ui,/Ver aviso de seguridad · /);assert.match(ui,/No se suman cortes de fechas diferentes/);
+ assert.match(ui,/r.status==='missing'\?'Sin reporte reciente'/);
+ assert.match(ui,/Camiones solicitados hoy/);assert.match(ui,/no acredita carga/);
+ assert.match(ui,/\/dashboard\/produccion\/despachos#novedades-despacho/);
+});
