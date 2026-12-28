@@ -6,6 +6,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
 const { checkCriticalAccess } = require('./critical-access.cjs');
 const { checkAssignedWorkBrowser } = require('./maintenance-mis-ot.cjs');
+const { checkLaboratoryBrowser } = require('./laboratory-review.cjs');
 
 const origin = 'http://127.0.0.1:3100';
 
@@ -132,6 +133,7 @@ async function checkLogin(browser, viewport) {
       await checkLogin(browser,viewport);
     }
     await checkAssignedWorkBrowser(browser);
+    await checkLaboratoryBrowser(browser);
   } finally {
     try { if (browser) await browser.close(); }
     finally {

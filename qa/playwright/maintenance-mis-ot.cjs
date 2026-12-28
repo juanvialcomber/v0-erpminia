@@ -15,7 +15,7 @@ async function allCss(dir) {
   return nested.flat().sort();
 }
 
-async function makeBundle(temp) {
+async function makeBundle(temp, surface='assigned-work') {
   // The candidate component and actual UI primitives are bundled, not imitated.
   // Next navigation is the sole local adapter: links remain real hrefs but do not
   // enter an authenticated product route when clicked in this fixture.
@@ -24,7 +24,9 @@ async function makeBundle(temp) {
   const link = path.join(temp, 'link.tsx');
   await fs.writeFile(loader, `const ts=require(${JSON.stringify(require.resolve('typescript'))});module.exports=function(source){return ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;};`);
   await fs.writeFile(link, `import React from 'react'; export default React.forwardRef(function Link({href,children,...props},ref){return <a href={href} ref={ref} {...props}>{children}</a>});`);
-  await fs.writeFile(entry, `import React from 'react'; import { createRoot } from 'react-dom/client'; import { MobileTerrainPanel } from ${JSON.stringify(path.join(repo,'components/maintenance/mobile-terrain-panel.tsx'))}; createRoot(document.getElementById('fixture-root')).render(<MobileTerrainPanel canCreateEmergencyWorkOrder={false}/>);`);
+  assert(['assigned-work','laboratory'].includes(surface),'INVALID_FIXTURE_SURFACE');
+  if(surface==='laboratory')await fs.writeFile(entry, `import React from 'react'; import { createRoot } from 'react-dom/client'; import { LaboratoryReviewQueue } from ${JSON.stringify(path.join(repo,'components/production/laboratory-review-queue.tsx'))}; createRoot(document.getElementById('fixture-root')).render(<LaboratoryReviewQueue/>);`);
+  else await fs.writeFile(entry, `import React from 'react'; import { createRoot } from 'react-dom/client'; import { MobileTerrainPanel } from ${JSON.stringify(path.join(repo,'components/maintenance/mobile-terrain-panel.tsx'))}; createRoot(document.getElementById('fixture-root')).render(<MobileTerrainPanel canCreateEmergencyWorkOrder={false}/>);`);
   const compiler = webpack({
     mode:'production', target:'web', context:repo, entry, devtool:false,
     output:{path:temp,filename:'fixture.js'},
@@ -139,4 +141,4 @@ async function checkAssignedWorkBrowser(browser) {
     for(const viewport of [{width:1440,height:900},{width:390,height:844}])await exercise(browser,viewport,js,assets,cssLinks);
   } finally {await fs.rm(temp,{recursive:true,force:true});}
 }
-module.exports={checkAssignedWorkBrowser};
+module.exports={checkAssignedWorkBrowser,makeBundle,allCss};

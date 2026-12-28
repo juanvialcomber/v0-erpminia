@@ -4,14 +4,30 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 
+import { parseLabReviewFilters } from '@/lib/production/laboratory-review.mjs';
+import { readLaboratoryReview } from '@/lib/production/read-laboratory-review';
 import { summarizeProcessAssays } from '@/lib/production/process-assay-coverage.mjs';
 
 export async function GET(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.PROD_QUIMICA);
   if (!access.authorized) return access.response;
 
+  const laboratory=request.nextUrl.searchParams.get('review')==='laboratory';
+  const filters=laboratory?parseLabReviewFilters(request.nextUrl.searchParams):null;
+  const noStore={'Cache-Control':'private, no-store'};
+  if(laboratory&&!filters)return NextResponse.json({error:'Filtro de ensayes inválido'},{status:400,headers:noStore});
+  // Same dual-module source guard as the existing Chemistry document-review flow.
+  const operational=laboratory?await requireModuleAccess(request,MODULE_KEYS.PROD_OPERACIONES):null;
+  if(laboratory&&operational&&!operational.authorized)return operational.response;
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  if(laboratory&&filters){
+    if(!operational?.authorized||access.organizationId!==context.organizationId||access.user.id!==context.userId||
+      operational.organizationId!==context.organizationId||operational.user.id!==context.userId)
+      return NextResponse.json({error:'Organización o identidad no verificable'},{status:403,headers:noStore});
+    try{return NextResponse.json(await readLaboratoryReview(context,filters),{headers:noStore});}
+    catch{return NextResponse.json({error:'No se pudo verificar la cola de ensayes. No se muestran conteos incompletos.'},{status:503,headers:noStore});}
+  }
 
   const [latest, chemistryQuality, sourceSectors, mineIntel, lineageQuality] = await Promise.all([
     context.supabase.from('production_metallurgy_deterministic_v2').select('operation_date').eq('organization_id', context.organizationId).order('operation_date', { ascending: false }).limit(1).maybeSingle(),

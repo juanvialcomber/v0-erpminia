@@ -1,0 +1,22 @@
+export type LabSource={messageId:string;mode:'plant'|'mine';available:boolean};
+export type LabFilters={queue:string;family:string;page:number};
+export const LAB_QUEUES:string[];
+export const LAB_FAMILIES:string[];
+export const LAB_PAGE_SIZE:number;
+export function parseLabReviewFilters(params:URLSearchParams):LabFilters|null;
+export function labMessageKey(value:unknown):string|null;
+export function labRowKey(value:unknown):string|null;
+export type LabReviewRow={
+ key:string;messageId:string;attachmentId:string;tableIndex:number;rowIndex:number;
+ sourceFamily:string;sourceArea:'plant'|'mine';documentDate:string|null;sentDate:string|null;cutoffDate:string|null;
+ queue:string;gateAction:string|null;gateConsistent:boolean;gateDateResolution:string|null;matchingRows:number|null;fingerprint:string|null;
+ flags:{formula:boolean;structure:boolean;dateGap:boolean};approved:boolean;
+ sampleContext:string|null;measurementKind:string|null;reportedValue:string|null;originalValue:string|null;evidenceHref:string|null;
+ comparison:{state:string;canonical:null|{date:string|null;shift:string|null;state:string|null;headGrade:number|null;sourceFile:string|null;sourceRow:number|null};delta:number|null};
+ cells:Array<{column:number;header:string|null;value:string|null}>;
+};
+export type LabReviewData={sourceAvailable:boolean;canonicalAvailable:boolean;summary:{rows:number;approved:number;structuredCandidates:number;structuredValidated:number;gateMismatch:number};queues:Array<{key:string;count:number}>;families:Array<{key:string;count:number}>;filteredCount:number;page:number;pages:number;pageSize:number;rows:LabReviewRow[]};
+type Inputs={priority:any[];gates:any[];facts:any[];organizationId:string;sources:Map<string,LabSource>};
+export function eligiblePlantGrains(input:Inputs):Array<{date:string;shift:string}>;
+export function projectLabReview(input:Inputs&{canonicalRows?:any[];canonicalAvailable?:boolean;sourceAvailable?:boolean;filters:LabFilters}):LabReviewData;
+export function attachLabPageDetails(result:LabReviewData,details:any[],organizationId:string):LabReviewData;
