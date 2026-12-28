@@ -1,3 +1,5 @@
+import { buildMinasExceptionCsv, downloadMinasExceptionCsv } from '@/lib/production/minas-stock-period-exception-export.mjs';
+
 export type MinasStockPeriodSummary={
  start:string;end:string;source:string|null;sourceCutoff:string;expectedDays:number;balancedDays:number;
  peumoTons:number|null;donJaimeTons:number|null;transportTons:number|null;consumptionTons:number|null;
@@ -11,6 +13,7 @@ const signed=(amount:number)=>amount>0?'+'+tons(amount):tons(amount);
 
 export function MinasStockPeriod({period,availableDates,onChooseDate}:{period:MinasStockPeriodSummary;availableDates:string[];onChooseDate:(date:string)=>void}){
  const dates=new Set(availableDates);
+ const canExport=buildMinasExceptionCsv(period)!==null;
  return <section aria-label="Conciliación del período en Minas" className="min-w-0 space-y-4 border-t pt-5">
   <div><h2 className="text-lg font-semibold">Conciliación del período en Minas</h2>
    <p className="mt-1 text-sm">Desde <time dateTime={period.start}>{period.start}</time> hasta el cierre elegido <time dateTime={period.end}>{period.end}</time>.</p>
@@ -24,6 +27,10 @@ export function MinasStockPeriod({period,availableDates,onChooseDate}:{period:Mi
     ['Stock final informado',period.closingTons],['Diferencia residual',period.residualTons],
    ] as const).map(([label,amount])=><div key={label} className="min-w-0 rounded-md bg-muted/35 p-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm font-semibold tabular-nums">{tons(amount)}</dd></div>)}
   </dl>
+  <div className="flex flex-wrap items-center gap-2">
+   <button type="button" className="min-h-10 rounded-md border px-3 text-sm disabled:opacity-50" disabled={!canExport} onClick={()=>downloadMinasExceptionCsv(period)}>Descargar excepciones CSV</button>
+   {!canExport&&<p className="text-xs text-muted-foreground" role="status">{period.exceptions.length?'El período no tiene evidencia suficiente para descargar.':'Sin excepciones del período para descargar.'}</p>}
+  </div>
   {period.exceptions.length>0&&<details className="rounded-md bg-muted/35 px-3 py-2">
    <summary className="cursor-pointer py-1 text-sm font-medium">Días por revisar ({period.exceptions.length})</summary>
    <ul className="divide-y">
