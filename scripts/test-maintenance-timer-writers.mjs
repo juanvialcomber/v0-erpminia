@@ -83,15 +83,14 @@ test('MB-11 timer/switch/recovery SQL on disposable actual PostgreSQL only',asyn
    const stopped=await actionFor(stale.order,'pause');assert.equal(stopped.rows[0].data.time_review_required,true);assert.equal(stopped.rows[0].data.total_seconds,120);
    async function actionFor(ot,type){return c.query('SELECT public.motil_assigned_timer_action_v1($1,$2,$3,$4,NULL,NULL) AS data',[org,ot,type,actor]);}
   });
-  await t.test('linked application identity can operate its uniquely assigned timer',async()=>{
-   const alias=id(),auth=id(),{order}=await seed(c,{timerState:'paused'});
+  await t.test('linked application identity can close its uniquely assigned order',async()=>{
+   const alias=id(),auth=id(),{order}=await seed(c,{timerState:'idle'});
    await c.query("INSERT INTO profiles(id,organization_id,role,status) VALUES($1,$2,'tecnico','active')",[alias,org]);
    await c.query('INSERT INTO auth_profile_identity_links(auth_user_id,profile_id) VALUES($1,$2),($1,$3)',[auth,actor,alias]);
    await c.query('UPDATE people SET profile_id=$1 WHERE id=$2',[alias,person]);
    try {
-    const resumed=await c.query('SELECT public.motil_assigned_timer_action_v1($1,$2,$3,$4,NULL,NULL) AS data',[org,order,'resume',actor]);
-    assert.equal(resumed.rows[0].data.timer_status,'running');
-    await c.query('SELECT public.motil_assigned_timer_action_v1($1,$2,$3,$4,NULL,NULL)',[org,order,'pause',actor]);
+    const closed=await c.query('SELECT public.motil_assigned_technical_close_v1($1,$2,$3,$4) AS data',[org,order,actor,id()]);
+    assert.equal(closed.rows[0].data.order_id,order);
    } finally {
     await c.query('UPDATE people SET profile_id=$1 WHERE id=$2',[actor,person]);
     await c.query('DELETE FROM auth_profile_identity_links WHERE auth_user_id=$1',[auth]);
