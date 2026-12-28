@@ -4,7 +4,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
 import { chileTodayISO } from '@/lib/production/source-age.mjs';
-import {summarizeStockPeriod} from '@/lib/production/stock-reconciliation.mjs';
+import {summarizeStockPeriod,summarizeMinasMonthToDate} from '@/lib/production/stock-reconciliation.mjs';
 import {readMinasStockSource} from '@/lib/production/minas-stock-source';
 
 // This is a partial, source-reported snapshot of mine extraction and mineral
@@ -101,7 +101,7 @@ export async function GET(request:NextRequest){
       cutoff:stockDoc?.period_end||null,source:stockDoc?.source_file||null,
       plantStockTons:summary.closingTons,
       totalMineralStockTons,transportedWeekTons,
-      daily,summary,closureRevision:stockSource.revision,
+      daily,summary,monthToDate:stockDoc?.period_end?summarizeMinasMonthToDate(stock,stockDoc,stockDoc.period_end):null,closureRevision:stockSource.revision,
     },
     coverage:'partial_source_reported',
     note:'Extracción minera y stock informados; no equivalen a tratamiento real, ley, recuperación ni turnos ensayados.',

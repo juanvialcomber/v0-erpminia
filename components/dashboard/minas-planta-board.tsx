@@ -33,7 +33,7 @@ const getStock=async ([url]:readonly [string,string,string]):Promise<ReportedSto
 function ReportedStock({organizationId,userId}:{organizationId:string;userId:string}){
   const {data,error,isLoading}=useSWR([REPORTED_STOCK_API,organizationId,userId] as const,getStock,{revalidateOnFocus:true,shouldRetryOnError:false});
   const stock=error?null:data;
-  return <section aria-label="Stock de mineral informado" className="rounded-md bg-background/50 p-3">
+  return <section aria-label="Stock de mineral informado" className="border-t pt-3">
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
       <h3 className="text-sm font-medium">Stock de mineral informado</h3>
       {stock&&<p className="text-xs text-muted-foreground">Corte: {day(stock.cutoff)} · {stock.age===0?'hoy':stock.age+' días de antigüedad'}</p>}
@@ -43,6 +43,15 @@ function ReportedStock({organizationId,userId}:{organizationId:string;userId:str
         <div><dt className="text-xs text-muted-foreground">Stock en Planta</dt><dd className="mt-0.5 text-lg font-semibold tabular-nums">{stockFigure(stock.plant)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Stock mineral total</dt><dd className="mt-0.5 text-lg font-semibold tabular-nums">{stockFigure(stock.total)}</dd></div>
       </dl>
+      {stock.monthFlow&&<div className="mt-2 border-t pt-2 text-xs">
+        <p className="font-medium">Flujo de stock del {day(stock.monthFlow.start)} al {day(stock.monthFlow.through)}</p>
+        <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3">
+          <div><dt className="text-muted-foreground">Saldo inicial</dt><dd className="font-medium tabular-nums">{stockFigure(stock.monthFlow.opening)}</dd></div>
+          <div><dt className="text-muted-foreground">Transporte informado</dt><dd className="font-medium tabular-nums">{stockFigure(stock.monthFlow.transport)}</dd></div>
+          <div><dt className="text-muted-foreground">Consumo informado</dt><dd className="font-medium tabular-nums">{stockFigure(stock.monthFlow.consumption)}</dd></div>
+        </dl>
+        <p className="mt-1 text-muted-foreground">{stock.monthFlow.balancedDays} de {stock.monthFlow.expectedDays} días cuadran con planilla. Ajustes: {stockFigure(stock.monthFlow.adjustments)} · residual: {stockFigure(stock.monthFlow.residual)}. Sin acreditar recepción física ni equivalencia t/TMS.</p>
+      </div>}
       <p className="mt-2 text-xs text-muted-foreground">Fuente: {stock.source}. Saldos informados, no se suman ni equivalen a tratamiento.</p>
       <Link href={'/dashboard/produccion/minas?date='+encodeURIComponent(stock.cutoff)} prefetch={false} className="inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Ver cierre de stock <ArrowRight aria-hidden="true" className="size-3"/></Link>
     </>}
@@ -63,10 +72,10 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
   if(!allowed)return workspace?<p role="status">Se requiere acceso al módulo de Producción.</p>:null;
   const report=!error&&data&&(!selected||data.month===selected)&&(!selectedCut||data.through===selectedCut)?data:null;
   const max=report&&report.difference!==null?Math.max(report.extraction.value??0,report.plant.value??0):0;
-  return <section aria-labelledby="minas-planta-corte" className="space-y-4 rounded-lg bg-muted/55 p-4 sm:p-5">
+  return <section aria-labelledby="minas-planta-corte" className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
     <div>
-      <h2 id="minas-planta-corte" className="flex items-center gap-2 font-heading text-xl font-light"><Mountain aria-hidden="true" className="size-4 text-primary"/> Minas y Planta · mineral extraído y tratado</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Extracción reportada por mina y tratamiento total de Planta. No se asigna el mineral tratado a una mina sin evidencia.</p>
+      <h2 id="minas-planta-corte" className="flex items-center gap-2 font-heading text-xl font-light"><Mountain aria-hidden="true" className="size-4 text-primary"/> Minas y Planta · cierre del período</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Extracción, tratamiento y stock de mineral con sus respectivos cortes.</p>
     </div>
     {workspace&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();if(input===selected&&!selectedCut)void mutate();else if(input){setSelectedCut(null);setSelected(input);}}}>
       <label className="grid gap-1 text-sm">Mes
@@ -79,27 +88,35 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
     {!report?<p role="status" className="text-sm text-muted-foreground">{isLoading?'Consultando las fuentes…':'No se pudo verificar el corte de Minas y Planta.'}</p>:
       <>
         <p className="text-xs text-muted-foreground">Período: {day(report.start)} al {day(report.through)} · Chile</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <section aria-label="Extracción en Minas" className="space-y-2 rounded-md bg-background/50 p-3">
+        <div className="grid divide-y overflow-hidden rounded-md border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          <section aria-label="Extracción en Minas" className="min-w-0 space-y-2 p-3 sm:p-4">
             <h3 className="text-sm font-medium">Extracción y referencia de plan</h3>
             <p className="text-2xl font-semibold tabular-nums">{figure(report.extraction.value,report.extraction.unit??'t')}</p>
-            {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-amber-600 dark:bg-amber-300/75" style={{width:((report.extraction.value??0)*100/max)+'%'}}/>}
+            {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-primary/80" style={{width:((report.extraction.value??0)*100/max)+'%'}}/>}
             <dl className="space-y-1 text-xs">{report.extraction.mines.map(row=><div key={row.mine} className="flex justify-between gap-2">
               <dt>{row.mine}<span className="mt-0.5 block text-muted-foreground">Ref. al corte: {referenceFigure(row.expected)}</span></dt><dd className="text-right font-medium tabular-nums">{figure(row.value,row.unit??'t')}{row.compliance!==null&&row.compliance!==undefined&&<span className="block text-muted-foreground">{format.format(row.compliance)}% de referencia</span>}</dd>
             </div>)}</dl>
             {(report.extraction.expected||report.extraction.target)&&<div className="space-y-1 border-t pt-2 text-xs"><p>Referencia al corte: <strong>{referenceFigure(report.extraction.expected)}</strong></p><p>Referencia del mes: <strong>{referenceFigure(report.extraction.target)}</strong></p>{report.extraction.mines.some(row=>row.compliance===null||row.compliance===undefined)&&<p className="text-muted-foreground">Sin porcentaje comparable si la base de masa no coincide o no está confirmada.</p>}</div>}
             {report.extraction.source&&<p className="break-words text-xs text-muted-foreground">Fuente: {report.extraction.source}</p>}
           </section>
-          <section aria-label="Tratamiento en Planta" className="space-y-2 rounded-md bg-background/50 p-3">
+          <section aria-label="Tratamiento en Planta" className="min-w-0 space-y-2 p-3 sm:p-4">
             <h3 className="text-sm font-medium">Tratado en Planta</h3>
             <p className="text-2xl font-semibold tabular-nums">{figure(report.plant.value,'TMS')}</p>
-            {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-emerald-700 dark:bg-emerald-300/75" style={{width:((report.plant.value??0)*100/max)+'%'}}/>}
+            {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-secondary/80" style={{width:((report.plant.value??0)*100/max)+'%'}}/>}
             <p className="text-xs text-muted-foreground">{report.plant.state==='unavailable'?'Cobertura de turnos no verificada.':report.plant.sourceRows===0?'Sin registros de tratamiento seco en la fuente para el corte.':`${report.plant.coveredDays} de ${report.plant.expectedDays} días con ambos turnos y base seca verificada.`}</p>
+            {report.metallurgy&&report.plant.value!==null&&<div className="border-t pt-2">
+              <dl aria-label="Indicadores metalúrgicos del mismo corte" className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-3">
+                <div><dt className="text-muted-foreground">Ley cabeza ponderada</dt><dd className="mt-0.5 font-semibold tabular-nums">{figure(report.metallurgy.headGradePct,'%')}</dd></div>
+                <div><dt className="text-muted-foreground">Recuperación ponderada</dt><dd className="mt-0.5 font-semibold tabular-nums">{figure(report.metallurgy.recoveryPct,'%')}</dd></div>
+                <div><dt className="text-muted-foreground">Cobre fino calculado</dt><dd className="mt-0.5 font-semibold tabular-nums">{figure(report.metallurgy.recoveredFineTons,'t Cu')}</dd></div>
+              </dl>
+              <p className="mt-2 text-xs text-muted-foreground">{report.metallurgy.coveredShifts??'—'} de {report.metallurgy.expectedShifts} turnos con cálculo completo. Ley ponderada por TMS, recuperación por cobre contenido; fino calculado, no despacho ni producción pesada.</p>
+            </div>}
             {report.plant.value===null&&report.plant.observedSubtotal!==null&&<p className="text-xs">Subtotal de días completos: {figure(report.plant.observedSubtotal,'TMS')}. No representa todo el período.</p>}
             {!workspace&&report.plant.value===null&&report.plant.state!=='unavailable'&&report.plant.gaps.length>0&&<Link href={MINAS_PLANTA_PATH+'?mes='+encodeURIComponent(report.month)+'&corte='+encodeURIComponent(report.through)+'&cobertura=1#brechas-turnos'} prefetch={false} className="inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Revisar {report.plant.gaps.length} días sin cobertura completa <ArrowRight aria-hidden="true" className="size-3"/></Link>}
           </section>
         </div>
-        <div className="rounded-md bg-background/40 p-3 text-sm">
+        <div className="rounded-md bg-muted/40 p-3 text-sm">
           <p className="font-medium">Diferencia: tratado menos extraído</p>
           {report.difference!==null?
             <><p className="mt-1 text-lg font-semibold tabular-nums">{report.difference>0?'+':''}{figure(report.difference,'TMS')}</p>

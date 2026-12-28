@@ -38,7 +38,7 @@ export async function GET(request:NextRequest){
       doc?db.from('production_source_normalized_records').select('record_type,source_sheet,source_row,normalized_values',{count:'exact'})
         .eq('organization_id',org).eq('source_file_sha256',doc.source_file_sha256).eq('semantic_status','source_reported')
         .in('record_type',[...EXTRACTION_METRICS,...EXTRACTION_PLAN_METRICS]).limit(13):Promise.resolve({data:[],count:0,error:null}),
-      db.from('production_fine_copper_v1').select('plant_shift_id,operation_date,shift_code,mineral_dry_metric_tons,source_file',{count:'exact'})
+      db.from('production_fine_copper_v1').select('plant_shift_id,operation_date,shift_code,mineral_dry_metric_tons,source_file,head_grade_pct,recovery_pct,contained_feed_cu_metric_tons,recovered_fine_cu_metric_tons,fine_state',{count:'exact'})
         .eq('organization_id',org).gte('operation_date',window.start).lte('operation_date',through)
         .order('operation_date').order('plant_shift_id').limit(limit+1),
     ]);

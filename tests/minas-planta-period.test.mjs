@@ -142,3 +142,35 @@ test('coverage link pins the displayed cut; later same-month workbook is not sub
  const ui=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
  assert.match(ui,/corte='\+encodeURIComponent\(report.through\)/);assert.match(ui,/data.through===selectedCut/);
 });
+
+const assayed=(day,code,tms,grade,recovery,extra={})=>{
+ const feed=tms*grade/100;
+ return {...shift(day,code,tms),head_grade_pct:grade,recovery_pct:recovery,contained_feed_cu_metric_tons:feed,recovered_fine_cu_metric_tons:feed*recovery/100,fine_state:'deterministic',...extra};
+};
+test('metal recovery uses contained copper, not the arithmetic mean of shift percentages',()=>{
+ const r=report({plantRows:[assayed(start,'A',100,1,50),assayed(start,'B',200,2,75),assayed(through,'A',100,3,100),assayed(through,'B',200,1,50)]});
+ assert.deepEqual(r.metallurgy,{coveredShifts:4,expectedShifts:4,headGradePct:1.667,recoveryPct:75,recoveredFineTons:7.5});
+});
+test('incomplete assay coverage leaves period metal KPIs null without hiding verified treatment',()=>{
+ const a=[assayed(start,'A',100,1,50),assayed(start,'B',200,2,75),assayed(through,'A',100,3,100),shift(through,'B',200)];
+ const r=report({plantRows:a});assert.equal(r.plant.value,600);
+ assert.deepEqual(r.metallurgy,{coveredShifts:3,expectedShifts:4,headGradePct:null,recoveryPct:null,recoveredFineTons:null});
+ assert.equal(report({plantRows:a.slice(0,3)}).metallurgy.recoveredFineTons,null);
+});
+test('out-of-range or inconsistent fine metrics fail closed; no false totals from duplicate shifts',()=>{
+ const a=[assayed(start,'A',100,1,50),assayed(start,'B',200,2,75),assayed(through,'A',100,3,100),assayed(through,'B',200,1,50)];
+ for(const bad of [{recovery_pct:101},{head_grade_pct:-1},{contained_feed_cu_metric_tons:100},{recovered_fine_cu_metric_tons:0.001},{fine_state:'no_assay'}]){
+  const r=report({plantRows:[...a.slice(0,3),{...a[3],...bad}]});assert.equal(r.metallurgy.coveredShifts,3);assert.equal(r.metallurgy.recoveredFineTons,null);
+ }
+ const duplicate=report({plantRows:[...a,a[3]]});assert.equal(duplicate.metallurgy.coveredShifts,null);assert.equal(duplicate.metallurgy.headGradePct,null);
+});
+test('zero production with explicit assay zero is not a divide-by-zero KPI',()=>{
+ const a=[assayed(start,'A',0,0,0),assayed(start,'B',0,0,0),assayed(through,'A',0,0,0),assayed(through,'B',0,0,0)];
+ const r=report({plantRows:a});assert.deepEqual(r.metallurgy,{coveredShifts:4,expectedShifts:4,headGradePct:null,recoveryPct:null,recoveredFineTons:0});
+});
+test('metal indicators are obtained from the exact same authorized fine-copper rows',()=>{
+ const route=readFileSync(new URL('../app/api/produccion/minas-planta/route.ts',import.meta.url),'utf8');
+ assert.match(route,/head_grade_pct,recovery_pct,contained_feed_cu_metric_tons,recovered_fine_cu_metric_tons,fine_state/);
+ const ui=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
+ assert.match(ui,/Indicadores metalúrgicos del mismo corte/);assert.match(ui,/fino calculado, no despacho/);
+});
