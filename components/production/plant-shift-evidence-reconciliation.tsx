@@ -1,6 +1,7 @@
 
 'use client';
 import { OperationLinks } from '@/components/production/operation-links';
+import { filterByReason } from '@/lib/production/plant-evidence-reason-filter.mjs';
 import useSWR from 'swr';
 import { operationDay, shiftCases } from '@/lib/production/operation-day.mjs';
 import { useEffect, useState } from 'react';
@@ -101,7 +102,9 @@ export function PlantShiftEvidenceReconciliation(){
     url.searchParams.set('date', date);
     window.history.replaceState(window.history.state, '', url);
   }
-  const cases = shiftCases(data?.items ?? [], selected, scope);
+  const [reason, setReason] = useState('all');
+  const scoped = shiftCases(data?.items ?? [], selected, scope);
+  const cases: Case[] = filterByReason(scoped, reason);
   return <section id="turnos-revision" className="scroll-mt-20 min-w-0 rounded-lg border bg-card" aria-label="Turnos pendientes de conciliación">
     <div className="border-b p-4"><h2 className="font-medium">Turnos por revisar</h2>
       <p className="mt-1 text-xs text-muted-foreground">Evidencia de balances recibida por WhatsApp. Sin cambios en la producción oficial.</p>
@@ -138,7 +141,18 @@ export function PlantShiftEvidenceReconciliation(){
             {label}
           </button>
         )}
-        <span role="status">{cases.length} de {data.items.length} casos</span>
+        <label className="flex flex-wrap items-center gap-2">Motivo
+          <select value={reason} onChange={event=>setReason(event.target.value)}
+            className="min-h-10 max-w-full rounded-md border bg-background px-2">
+            <option value="all">Todos</option>
+            <option value="conflicting_sources">Conflictos</option>
+            <option value="missing_measurements">Mediciones faltantes</option>
+            <option value="ocr_disagreement">OCR</option>
+            <option value="source_formula_error">Fórmula</option>
+            <option value="structure_review">Columnas</option>
+          </select>
+        </label>
+        <span role="status">{cases.length} de {scoped.length} casos del alcance · {data.items.length} en total</span>
       </div>
       {!cases.length && <p className="px-4 pb-4 text-sm">Sin evidencias para esta selección.</p>}
       <div className="overflow-x-auto">
@@ -166,14 +180,15 @@ export function PlantShiftEvidenceReconciliation(){
               <details className="mt-2">
                 <summary className="cursor-pointer underline underline-offset-2">Revisar evidencias</summary>
                 <div className="mt-2 space-y-2">
-                  {r.sourceRefs.map((e,i)=><div key={e.attachmentId+'-'+e.rowIndex+'-'+i}
+                  {!r.sourceRefs?.length && <p>Fuente no disponible.</p>}
+                  {r.sourceRefs?.map((e,i)=><div key={e.attachmentId+'-'+e.rowIndex+'-'+i}
                     className="rounded border p-2">
                     <p>Mensaje #{e.messageId} · Fila {e.rowIndex+1}</p>
                     <p>TMS: {e.treatedTmsRaw||'Sin dato'} · Ley: {e.headGradeRaw||'Sin dato'} · Recup.: {e.recoveryRaw||'Sin dato'}</p>
-                    <a href={'/api/produccion/whatsapp-evidence/'+encodeURIComponent(e.attachmentId)+'?mode=overview'}
+                    {e.attachmentId ? <a href={'/api/produccion/whatsapp-evidence/'+encodeURIComponent(e.attachmentId)+'?mode=overview'}
                       target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
                       Ver imagen original
-                    </a>
+                    </a> : <span>Fuente no disponible.</span>}
                   </div>)}
                   {r.conflictingFields.length>0?<p>Fuentes distintas: {fieldNames(r.conflictingFields)}.</p>:null}
                   {r.ocrDisagreementFields.length>0?<p>La misma foto tuvo OCR divergente: {fieldNames(r.ocrDisagreementFields)}.</p>:null}
