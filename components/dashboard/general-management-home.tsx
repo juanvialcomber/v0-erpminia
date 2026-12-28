@@ -41,7 +41,7 @@ function DecisionCard({row}:{row:GeneralManagementCard}) {
         {deadline?(row.overdue?'Vencida desde ':'Plazo: ')+deadline:'Sin plazo registrado'}
       </p>
       <Link href={row.href} prefetch={false} aria-label={'Abrir: '+row.title} className="inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {row.href==='/dashboard/acciones'?'Ver en bandeja':'Abrir antecedente'} <ArrowRight aria-hidden="true" className="h-4 w-4"/>
+        {row.kind==='commitment'?'Abrir compromiso':row.href==='/dashboard/acciones'?'Ver en bandeja':'Abrir antecedente'} <ArrowRight aria-hidden="true" className="h-4 w-4"/>
       </Link>
     </div>
   </li>;
@@ -83,27 +83,11 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const selectResponsibility=(value:'all'|'own'|'escalation')=>{setResponsibilityFilter(value);setShowMore(false);};
   const selectAgenda=(value:'all'|'overdue'|'critical')=>{setAgendaFilter(value);setResponsibilityFilter('all');setShowMore(false);};
 
-  return <main className="mx-auto w-full max-w-6xl space-y-4" aria-label="Gerencia General">
-    <header className="flex flex-col gap-2 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p className="text-xs font-medium text-primary">MOTIL · Dirección</p>
-        <h1 className="mt-0.5 font-heading text-2xl font-light tracking-tight">Gerencia General</h1>
-        <p className="mt-1 max-w-xl text-xs text-muted-foreground">Prioridades y decisiones pendientes.</p>
-        {mode==='admin_review'&&<p className="mt-2 text-xs text-muted-foreground">Vista de administración: la agenda corresponde a tu cuenta. No representa los pendientes de otro cargo.</p>}
-      </div>
-      <nav aria-label="Accesos de Gerencia" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
-        <Link href="#gerencia-intervencion" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Ir a mi agenda</Link>
-        <Link href={MANAGEMENT_PROFILE_HREF} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded bg-muted px-3 text-sm font-medium hover:bg-muted/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <UserRound aria-hidden="true" className="size-4"/> Perfil y accesos
-        </Link>
-      </nav>
-    </header>
-
-    {mode==='general_manager'&&<ExecutiveFocus session={sessionKey}/>}
-    <section aria-labelledby="gerencia-intervencion" className="space-y-3 border-b pb-4">
+  const agendaPanel=(
+    <section aria-labelledby="gerencia-intervencion" className="min-w-0 space-y-3 rounded-md border p-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
-        <div><h2 id="gerencia-intervencion" tabIndex={-1} className="scroll-mt-20 text-lg font-semibold">{mode==='admin_review'?'Hoy · Agenda de mi cuenta':'Hoy · Requiere mi intervención'}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Asignaciones y escalaciones a tu cargo.</p></div>
+        <div><h2 id="gerencia-intervencion" tabIndex={-1} className="scroll-mt-20 text-base font-semibold">{mode==='admin_review'?'Hoy · Agenda de mi cuenta':'Mi agenda de decisiones'}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Asignaciones y escalaciones a tu cargo.</p></div>
         <div className="flex flex-wrap items-center gap-3">
       <Button size="sm" variant="outline" type="button" onClick={()=>void Promise.all([inbox.mutate(),commitments.mutate()])} disabled={refreshing} className="self-start">
         <RefreshCw aria-hidden="true" className="h-4 w-4"/> {refreshing?'Actualizando…':'Actualizar agenda'}
@@ -129,10 +113,30 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
         {visibleRows.length>3?<button type="button" aria-expanded={showMore} className="min-h-9 text-primary underline underline-offset-4" onClick={()=>setShowMore(!showMore)}>
           {showMore?'Volver a las tres prioridades':'Ver más pendientes'}
         </button>:null}
-        <Link href="/dashboard/acciones" className="inline-flex min-h-9 items-center gap-1 font-medium underline underline-offset-4">Abrir bandeja de acciones <ArrowRight aria-hidden="true" className="h-4 w-4"/></Link>
+        <Link href="/dashboard/acciones?scope=mine" className="inline-flex min-h-9 items-center gap-1 font-medium underline underline-offset-4">Abrir bandeja de acciones <ArrowRight aria-hidden="true" className="h-4 w-4"/></Link>
       </div>
       {agenda.generatedAt?<p className="text-xs text-muted-foreground">Agenda personal consultada: {chileClock.format(new Date(agenda.generatedAt))} (Chile).</p>:null}
     </section>
+  );
+
+  return <main className="mx-auto w-full max-w-6xl space-y-4" aria-label="Gerencia General">
+    <header className="flex flex-col gap-2 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p className="text-xs font-medium text-primary">MOTIL · Dirección</p>
+        <h1 className="mt-0.5 font-heading text-2xl font-light tracking-tight">Gerencia General</h1>
+        <p className="mt-1 max-w-xl text-xs text-muted-foreground">Prioridades y decisiones pendientes.</p>
+        {mode==='admin_review'&&<p className="mt-2 text-xs text-muted-foreground">Vista de administración: la agenda corresponde a tu cuenta. No representa los pendientes de otro cargo.</p>}
+      </div>
+      <nav aria-label="Accesos de Gerencia" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
+        <Link href="#gerencia-intervencion" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Ir a mi agenda</Link>
+        <Link href={MANAGEMENT_PROFILE_HREF} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded bg-muted px-3 text-sm font-medium hover:bg-muted/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <UserRound aria-hidden="true" className="size-4"/> Perfil y accesos
+        </Link>
+      </nav>
+    </header>
+
+    {mode==='general_manager'?<ExecutiveFocus session={sessionKey} agenda={agendaPanel}/>:agendaPanel}
+
 
     <ManagementModuleSummary modules={links} session={sessionKey}/>
     {mode==='general_manager'&&<GerenciaProjectEvidenceCoverage session={sessionKey} canOpen={access.canView('prod_topografia')||access.canView('fin_finanzas')}/>}

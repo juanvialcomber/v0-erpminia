@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import { buildGeneralManagementAgenda,generalManagementMode,generalManagementAreaLinks,isGeneralManagerCargo } from '../lib/dashboard/general-management.mjs';
+import { buildGeneralManagementAgenda,generalManagementMode,generalManagementAreaLinks,isGeneralManagerCargo,personalCommitmentHref,personalCommitmentRows } from '../lib/dashboard/general-management.mjs';
 
 const manager={ready:true,hasCargo:true,cargoId:'ceo',cargoName:'  GERÉNTE   GENERAL  ',userId:'p1',organizationId:'o1',isAdmin:false,role:'viewer'};
 const day='2026-12-18',now=Date.parse('2026-12-18T20:35:00Z'),commitId='00000000-0000-4000-8000-000000000013';
@@ -33,7 +33,7 @@ test('role-scoped priorities exclude support, completed and snoozed tasks and re
   assert.equal(a.rows[0].id,'inbox:critical');
   assert.equal(a.rows[0].href,'/dashboard/produccion?e=12');
   assert.equal(a.rows[1].id,'commitment:'+commitId);
-  assert.equal(a.rows[1].href,'/dashboard/acciones');
+  assert.equal(a.rows[1].href,'/dashboard/acciones?compromiso='+commitId);
   assert.equal(a.rows.find(x=>x.id==='inbox:untrusted').href,'/dashboard/acciones');
   assert.equal(a.rows.some(x=>x.id==='inbox:support'),false);
   assert.equal(a.inboxState,'available');
@@ -87,4 +87,26 @@ test('Gerencia distinguishes actual assignments from escalations and can combine
  const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
  assert.match(ui,/A mi cargo \/ asignados/);assert.match(ui,/Escalaciones para revisar/);
  assert.match(ui,/responsibilityFilter==='own'\?row.kind!=='escalation':row.kind==='escalation'/);
+});
+
+test('personal focus opens exact own commitment and never exposes other or Gantt records',()=>{
+ const rows=[commitment(),commitment({id:'00000000-0000-4000-8000-000000000014',assignee_profile_id:'other'}),commitment({id:'00000000-0000-4000-8000-000000000015',source_reference:'gantt-review:secret'})];
+ assert.equal(personalCommitmentHref(commitId),'/dashboard/acciones?compromiso='+commitId);
+ assert.equal(personalCommitmentHref('invalid&scope=team'),'/dashboard/acciones?scope=mine');
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},commitId,'p1'),[rows[0]]);
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},undefined,'p1'),[rows[0]]);
+ assert.deepEqual(personalCommitmentRows({scope:'team',items:rows},commitId,'p1'),[]);
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},'', 'p1'),[]);
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},rows[1].id,'p1'),[]);
+ const page=readFileSync('app/dashboard/acciones/page.tsx','utf8');const ui=readFileSync('components/actions/motil-commitments.tsx','utf8');
+ assert.match(page,/personalOnly personalCommitmentId=\{personalId\}/);
+ assert.match(ui,/\['\/api\/actions\/commitments\?scope=mine',access.organizationId,access.userId\]/);
+});
+test('agenda and urgent actions share one desktop surface; source outage does not hide agenda',()=>{
+ const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
+ const focus=readFileSync('components/dashboard/executive-focus.tsx','utf8');
+ assert.match(ui,/ExecutiveFocus session=\{sessionKey\} agenda=\{agendaPanel\}/);
+ assert.ok(focus.indexOf('aria-label="Acciones prioritarias"')<focus.lastIndexOf('{agenda}')&&focus.lastIndexOf('{agenda}')<focus.indexOf('aria-label="Cifras operacionales del corte"'));
+ assert.match(focus,/xl:grid-cols-/);assert.match(focus,/tone="error"[\s\S]+\{agenda\}\<\/div>/);
+ const coverage=readFileSync('components/dashboard/gerencia-project-evidence-coverage.tsx','utf8');assert.match(coverage,/if\(!error&&data\?\.status==='not_enabled'\)return null/);
 });

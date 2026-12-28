@@ -2,6 +2,8 @@
 
 import {exceptionRuleForReference} from '@/lib/gerencia/operational-exceptions.mjs';
 import { useEffect, useRef, useState } from 'react';
+import {useModuleAccess} from '@/hooks/use-module-access';
+import {personalCommitmentRows} from '@/lib/dashboard/general-management.mjs';
 import {readGanttCommitmentId} from '@/lib/gerencia/gantt-commitment-link.mjs';
 import Link from 'next/link';
 import useSWR,{mutate as refreshCache} from 'swr';
@@ -37,7 +39,8 @@ type Payload = {
   feature_available?: boolean;
 };
 
-async function fetcher(url: string): Promise<Payload> {
+async function fetcher(key: string|readonly [string,string,string]): Promise<Payload> {
+  const url=typeof key==='string'?key:key[0];
   const res = await fetch(url, { credentials: 'include', cache: 'no-store' });
   const payload = await res.json().catch(() => null);
   if (!res.ok) throw new Error(payload?.error || 'No se pudieron cargar las tareas');
@@ -80,24 +83,28 @@ export function recoveryTargets(payload:Payload|undefined):RecoveryTarget[]{
   return (payload?.items??[]).flatMap(item=>item.recovery_asset_id&&item.due_date?[{id:item.id,status:item.status,due_date:item.due_date,
     recovery_asset_id:item.recovery_asset_id,recovery_work_order_id:item.recovery_work_order_id??null,dependency:item.dependency}]:[]);
 }
-export function MotilCommitments({area,commitmentId}:{area?:'Bodega'|'Compras';commitmentId?:string}={}) {
-  const focused=!area&&commitmentId!==undefined;
+export function MotilCommitments({area,commitmentId,personalOnly=false,personalCommitmentId}:{area?:'Bodega'|'Compras';commitmentId?:string;personalOnly?:boolean;personalCommitmentId?:string}={}) {
+  const access=useModuleAccess();
+  const personal=!area&&personalOnly;
+  const personalFocus=personal&&personalCommitmentId!==undefined;
+  const focused=!personal&&!area&&commitmentId!==undefined;
   const id=readGanttCommitmentId(commitmentId);
   const headingRef=useRef<HTMLHeadingElement>(null);
   // Server rejects team scope for non-administrators; no client-side
   // role or email is trusted for authorization.
   const { data, error, isLoading, mutate } = useSWR<Payload>(
-    area?'/api/actions/commitments?recoveryArea='+encodeURIComponent(area):focused?(id?'/api/actions/commitments?ganttCommitment='+encodeURIComponent(id):null):'/api/actions/commitments?scope=team',
+    personal?(access.ready&&access.organizationId&&access.userId?['/api/actions/commitments?scope=mine',access.organizationId,access.userId] as const:null):area?'/api/actions/commitments?recoveryArea='+encodeURIComponent(area):focused?(id?'/api/actions/commitments?ganttCommitment='+encodeURIComponent(id):null):'/api/actions/commitments?scope=team',
     fetcher,
     { revalidateOnFocus: false },
   );
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const focusedItem=focused&&!!id&&!error&&data?.items.some(item=>item.id===id);
+  const visiblePersonal=personal?personalCommitmentRows(data,personalCommitmentId,access.userId):[];
+  const focusedItem=personalFocus?visiblePersonal.length===1&&!error:focused&&!!id&&!error&&data?.items.some(item=>item.id===id);
   useEffect(()=>{
     if(focusedItem)headingRef.current?.focus();
-  },[focusedItem,id]);
+  },[focusedItem,id,personalCommitmentId]);
 
   async function change(item: Commitment, status: Commitment['status']) {
     setSaving(item.id);
@@ -121,9 +128,11 @@ export function MotilCommitments({area,commitmentId}:{area?:'Bodega'|'Compras';c
     }
   }
 
+  if(personal&&access.error)return <p role="alert" className="text-sm">No se pudieron verificar los permisos de tus compromisos.</p>;
+  if(personal&&!access.ready)return <p role="status" className="text-sm">Verificando acceso a tus compromisos…</p>;
   if (!focused&&data?.feature_available===false)return null;
 
-  const items=focused?(data?.items??[]).filter(item=>item.id===id&&!!exceptionRuleForReference(item.source_reference)):data?.items??[];
+  const items=personal?visiblePersonal:focused?(data?.items??[]).filter(item=>item.id===id&&!!exceptionRuleForReference(item.source_reference)):data?.items??[];
   const pending = items.filter((item) => item.status !== 'done');
   const ordered = [...(area?prioritizeRecoveryRows(pending,recoveryTargets(data),item=>item.recovery_work_order_id):pending), ...items.filter((item) => item.status === 'done')];
   if(area&&!isLoading&&!error&&!items.length)return null;
@@ -133,15 +142,15 @@ export function MotilCommitments({area,commitmentId}:{area?:'Bodega'|'Compras';c
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Compromisos con responsable</p>
-          <h2 className="mt-1 text-xl font-semibold">{area?'Recuperación de equipos':focused?'Compromiso Gantt':'Compromisos operacionales'}</h2>
+          <h2 className="mt-1 text-xl font-semibold">{area?'Recuperación de equipos':personalFocus?'Mi compromiso':focused?'Compromiso Gantt':'Compromisos operacionales'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {!focused&&data?.can_view_team
+            {!focused&&!personal&&data?.can_view_team
               ? 'Vista de equipo: compromisos por responsable.'
               : 'Sólo tus compromisos asignados.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {focused&&<Button asChild size="sm" variant="outline"><Link href="/dashboard/acciones">Ver todos los compromisos</Link></Button>}
+          {(focused||personalFocus)&&<Button asChild size="sm" variant="outline"><Link href={personal?"/dashboard/acciones?scope=mine":"/dashboard/acciones"}>Ver todos los compromisos</Link></Button>}
           {(!focused||id)&&<Button size="sm" variant="outline" onClick={() => void mutate()} disabled={isLoading}>Actualizar</Button>}
         </div>
       </div>
@@ -149,7 +158,7 @@ export function MotilCommitments({area,commitmentId}:{area?:'Bodega'|'Compras';c
       {isLoading && <p className="text-sm text-muted-foreground">Cargando compromisos...</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
       {!isLoading && !error && items.length === 0 && (
-        <p className="text-sm text-muted-foreground">{focused?'El compromiso no está disponible para esta cuenta.':'Aún no hay compromisos registrados para esta cuenta.'}</p>
+        <p className="text-sm text-muted-foreground">{focused||personalFocus?'El compromiso no está disponible para esta cuenta.':'Aún no hay compromisos registrados para esta cuenta.'}</p>
       )}
       {!isLoading && !error && items.length > 0 && (
         <>
@@ -168,7 +177,7 @@ export function MotilCommitments({area,commitmentId}:{area?:'Bodega'|'Compras';c
                     <span>{item.priority === 'urgent' ? 'Urgente' : item.priority === 'high' ? 'Alta' : 'Normal'}</span>
                     {item.due_date && <span className={item.dueState==='overdue'?'font-medium text-destructive':undefined}>{item.dueState==='overdue'?'Vencido':'Fecha'}: {item.due_date}</span>}
                   </div>
-                  <h3 ref={focused?headingRef:undefined} tabIndex={focused?-1:undefined} className="scroll-mt-24 text-sm font-semibold">{item.title}</h3>
+                  <h3 ref={focused||personalFocus?headingRef:undefined} tabIndex={focused||personalFocus?-1:undefined} className="scroll-mt-24 text-sm font-semibold">{item.title}</h3>
                   {item.dependency?<div className="space-y-1 text-xs">
                     <p>{item.recovery_restriction} · {item.dependency.label}</p>
                     <p className="text-muted-foreground">{item.dependency.nextAction}</p>

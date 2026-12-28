@@ -8,3 +8,5 @@ export function generalManagementMode(access?:GeneralManagementAccess):'general_
 export type ManagementModule = {key:string;label:string;detail:string;href:string};
 export function generalManagementAreaLinks(canView:(module:string)=>boolean):ManagementModule[];
 export function buildGeneralManagementAgenda(input:{inbox:GeneralManagementInbox|null;commitments:GeneralManagementCommitments|null;cargoId:string|null;userId:string|null;day:string;now:number}):{rows:GeneralManagementCard[];inboxState:'unavailable'|'partial'|'available';commitmentState:'unavailable'|'partial'|'available';generatedAt:string|null};
+export function personalCommitmentHref(id:unknown):string;
+export function personalCommitmentRows<T extends {id:string;assignee_profile_id:string;source_reference:string}>(payload:{scope:string;items:T[]}|undefined,id:string|undefined,actor:string|null):T[];

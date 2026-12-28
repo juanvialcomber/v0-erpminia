@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import {useState} from 'react';
+import {useState,type ReactNode} from 'react';
 import {ArrowRight,AlertTriangle} from 'lucide-react';
 import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary} from '@/lib/gerencia/executive-actions.mjs';
 import useSWR from 'swr';
@@ -21,13 +21,14 @@ function ReportedGradeRows({snapshot}:{snapshot:ReportedGradeDay}){
 function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
  return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-muted-foreground">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
-export function ExecutiveFocus({session}:{session:readonly [string,string]|null}){
+export function ExecutiveFocus({session,agenda}:{session:readonly [string,string]|null;agenda?:ReactNode}){
  const [areaFilter,setAreaFilter]=useState<string|null>(null);
  const [urgentOnly,setUrgentOnly]=useState(false);
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
- if(!session)return null;
- if(focus.isLoading)return <StatePanel tone="loading" title="Consultando prioridades de Gerencia"/>;
- if(focus.error||!focus.data)return <StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>;
+ const columns=agenda?"grid items-start gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]":"space-y-3";
+ if(!session)return <>{agenda}</>;
+ if(focus.isLoading)return <div className={columns}><StatePanel tone="loading" title="Consultando prioridades de Gerencia"/>{agenda}</div>;
+ if(focus.error||!focus.data)return <div className={columns}><StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>{agenda}</div>;
  const {environment,metallurgy,budget,operations,generatedAt}=focus.data;
  const actions=executiveActions(focus.data);
  const groups=executiveActionGroups(actions);
@@ -50,6 +51,7 @@ export function ExecutiveFocus({session}:{session:readonly [string,string]|null}
       <div><p className="font-medium">Lectura parcial de fuentes</p><p className="mt-1 text-xs text-muted-foreground">{gaps.join(' · ')}. No implica ausencia de pendientes.</p></div>
       <button type="button" disabled={focus.isValidating} className="min-h-10 rounded-md border bg-card px-3 text-xs font-medium" onClick={()=>void focus.mutate()}>{focus.isValidating?'Consultando…':'Actualizar fuentes'}</button>
    </div>}
+   <div className={columns}>
    <section aria-label="Acciones prioritarias" className="rounded-md border p-3">
      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
      {actions.length>0&&<div className="mt-3 space-y-2">
@@ -70,6 +72,8 @@ export function ExecutiveFocus({session}:{session:readonly [string,string]|null}
        {action.report?<button type="button" className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} prefetch={false} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
      </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}
    </section>
+   {agenda}
+   </div>
    <section aria-label="Cifras operacionales del corte" className="grid gap-2 sm:grid-cols-3">
      {tripSummary&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Viajes programados hoy</h3>
        {tripSummary.named.length?tripSummary.named.map(row=><p key={row.mine} className="mt-1 text-sm font-semibold tabular-nums">{row.mine}: {amount.format(row.trips)}</p>):<p className="mt-1 text-sm font-medium">Sin programación atribuida</p>}
