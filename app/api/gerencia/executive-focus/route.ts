@@ -44,7 +44,7 @@ export async function GET(request:NextRequest){
   if(metallurgyAllowed){
     const [canonical,reports]=await Promise.all([
       ctx.supabase.from('production_metallurgy_deterministic_v2').select('operation_date,shift_code,head_grade,plant_validation_status,metallurgy_state')
-        .eq('organization_id',ctx.organizationId).eq('plant_validation_status','valid').eq('metallurgy_state','assayed')
+        .eq('organization_id',ctx.organizationId).eq('plant_validation_status','valid').in('metallurgy_state',['assayed','partial'])
         .not('head_grade','is',null).order('operation_date',{ascending:false}).order('shift_code',{ascending:true}).limit(12),
       groupIds.length?ctx.supabase.from('motil_whatsapp_messages').select('id,organization_id,group_id,body,occurred_at,message_type')
         .eq('organization_id',ctx.organizationId).in('group_id',groupIds).gte('occurred_at',begin).eq('message_type','imageMessage')

@@ -15,10 +15,12 @@ test('separates compound reports, directives, old evidence and unknown assets',(
  assert.equal(map.emergency.state,'in_progress');assert.equal(map.emergency.stale,true);assert.equal(map.mataquito.state,'unknown');
  assert.equal(r.truncated,true);assert.doesNotMatch(JSON.stringify(r),/private|Favor revisar|sender_chat_id/);
 });
-test('shows only dated valid assays, refuses duplicate shifts, and marks historical data',()=>{
+test('shows dated valid heads even for an incomplete balance, refuses duplicate shifts, and marks historical data',()=>{
  const row={operation_date:'2026-08-18',shift_code:'A',head_grade:0.74,plant_validation_status:'valid',metallurgy_state:'assayed'};
  const r=latestGrade([row,{...row,shift_code:'B',head_grade:'0.81'},{...row,shift_code:'B',head_grade:0.82},{...row,operation_date:'2026-09-11',metallurgy_state:'partial'}],now);
- assert.equal(r.date,'2026-08-18');assert.equal(r.stale,true);assert.equal(r.ambiguous,true);assert.deepEqual(r.shifts,[{shift:'A',headGradePct:.74}]);
+ assert.equal(r.date,'2026-09-11');assert.equal(r.stale,false);assert.deepEqual(r.shifts,[{shift:'A',headGradePct:.74,balanceIncomplete:true}]);
+ const historical=latestGrade([row,{...row,shift_code:'B',head_grade:'0.81'},{...row,shift_code:'B',head_grade:0.82}],now);
+ assert.equal(historical.stale,true);assert.equal(historical.ambiguous,true);assert.equal(historical.shifts.length,1);
  assert.equal(latestGrade([{...row,head_grade:null}],now).date,null);
 });
 test('receipts disclose backup and review state but never claim official assay',()=>{
@@ -65,4 +67,10 @@ test('conflicting values, manual/unavailable media, cross-tenant and future sour
  assert.equal(latestReportedGrades([first.message],[{...first.attachment,scan_status:'manual'}],org,[sourceGroup],now).latest,null);
  const future=reportedFixture(14,'2026-09-11T17:00:00Z',[[...current].map((v,i)=>i===0?'12-09-2026':v)]);
  assert.equal(latestReportedGrades([future.message],[future.attachment],org,[sourceGroup],now).latest,null);
+});
+
+test('canonical partial current day keeps previous paired heads without inventing the missing shift',()=>{
+ const row={operation_date:'2026-09-10',shift_code:'A',head_grade:1.2,plant_validation_status:'valid',metallurgy_state:'assayed'};
+ const r=latestGrade([row,{...row,shift_code:'B',head_grade:1.4},{...row,operation_date:'2026-09-11',head_grade:1.7,metallurgy_state:'partial'}],now);
+ assert.equal(r.date,'2026-09-11');assert.equal(r.shifts.length,1);assert.equal(r.shifts[0].balanceIncomplete,true);assert.equal(r.previousComplete.date,'2026-09-10');assert.deepEqual(r.previousComplete.shifts.map(x=>x.headGradePct),[1.2,1.4]);
 });

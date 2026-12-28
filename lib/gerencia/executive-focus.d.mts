@@ -2,7 +2,8 @@ import type {PlantReviewMessage,PlantReviewAttachment} from '../production/plant
 export type ReportState='in_progress'|'clean_low'|'low'|'clean'|'reported_control'|'unknown';
 export interface EnvironmentalItem {key:string;label:string;state:ReportState;reportedAt:string|null;stale:boolean}
 export interface EnvironmentalWatch {status:'available';truncated:boolean;items:EnvironmentalItem[]}
-export interface GradeSnapshot {date:string|null;shifts:{shift:string;headGradePct:number}[];ambiguous:boolean;stale:boolean}
+export interface GradeDay {date:string|null;shifts:{shift:string;headGradePct:number;balanceIncomplete:boolean}[];ambiguous:boolean;stale:boolean}
+export interface GradeSnapshot extends GradeDay {previousComplete:GradeDay|null}
 export interface LawReport {receivedAt:string;backupStored:boolean;reviewReady:boolean}
 export type ReportedGradeDay={date:string;shifts:Array<{shift:'A'|'B';state:'reported'|'conflict'|'missing';headGradePct:number|null;balanceIncomplete:boolean}>};
 export type ReportedGrades={latest:ReportedGradeDay|null;previousComplete:ReportedGradeDay|null;publicationAllowed:false};

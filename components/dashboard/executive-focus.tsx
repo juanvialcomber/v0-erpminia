@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import useSWR from 'swr';
 import {StatePanel} from '@/components/ui/state-panel';
-import type {ManagementFocus,ReportState,ReportedGradeDay} from '@/lib/gerencia/executive-focus.mjs';
+import type {ManagementFocus,ReportState,ReportedGradeDay,GradeDay} from '@/lib/gerencia/executive-focus.mjs';
 const clock=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'});
 const day=new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',dateStyle:'medium'});
 const amount=new Intl.NumberFormat('es-CL',{maximumFractionDigits:3});
@@ -14,6 +14,9 @@ const get=async ([url]:readonly [string,string,string]):Promise<ManagementFocus>
 };
 function ReportedGradeRows({snapshot}:{snapshot:ReportedGradeDay}){
  return <><p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))}</p>{snapshot.shifts.map(row=><p key={row.shift} className="mt-1 text-sm">Turno {row.shift} · {row.state==='reported'&&row.headGradePct!==null?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>:row.state==='conflict'?'Lecturas en conflicto':'Sin medición atribuible'}</p>)}</>;
+}
+function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
+ return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-destructive">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
 export function ExecutiveFocus({session}:{session:readonly [string,string]|null}){
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
@@ -46,20 +49,17 @@ export function ExecutiveFocus({session}:{session:readonly [string,string]|null}
       <article className="rounded-md border p-4">
         <h3 className="font-medium">Última ley de planta</h3>
         {metallurgy.status==='not_enabled'?<p className="mt-3 text-sm text-muted-foreground">Pendiente permiso de lectura de Operaciones y Química.</p>:metallurgy.status==='unavailable'?<p className="mt-3 text-sm text-muted-foreground">No fue posible verificar ambas fuentes.</p>:<>
-          <p className="mt-3 text-xs font-medium text-primary">Última ley cabeza reportada · pendiente de validación</p>
-          {metallurgy.reportedGrades?.latest?<>
+          <p className="mt-3 text-xs font-medium text-primary">Última ley cabeza · fuente canónica</p>
+          {metallurgy.grade?.date?<><CanonicalGradeRows snapshot={metallurgy.grade}/>
+          {metallurgy.grade.previousComplete&&<div className="mt-2 text-muted-foreground"><p className="text-xs">Último día con ambos turnos registrados</p><CanonicalGradeRows snapshot={metallurgy.grade.previousComplete}/></div>}</>:<p className="mt-1 text-sm">{metallurgy.grade===null?'Fuente canónica no verificable.':'Sin ley registrada.'}</p>}
+          {metallurgy.reportedGrades?.latest&&(!metallurgy.grade?.date||metallurgy.reportedGrades.latest.date>metallurgy.grade.date)&&<>
+            <p className="mt-3 border-t pt-3 text-xs font-medium">Reporte posterior aún no incorporado</p>
             <ReportedGradeRows snapshot={metallurgy.reportedGrades.latest}/>
-            {metallurgy.reportedGrades.previousComplete&&<div className="mt-2 text-muted-foreground"><p className="text-xs">Último día con ambas lecturas reportadas</p><ReportedGradeRows snapshot={metallurgy.reportedGrades.previousComplete}/></div>}
-            <p className="mt-2 text-xs text-muted-foreground">Lectura del respaldo de Planta. No equivale a ensayo ni cierre oficial.</p>
-            <Link href="/dashboard/produccion/quimica" prefetch={false} className="mt-2 inline-block text-xs underline underline-offset-4">Revisar evidencia de Química</Link>
-          </>:<p className="mt-1 text-sm text-muted-foreground">Sin lectura reciente con fecha y turno comprobables en los tres últimos respaldos.</p>}
-          <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">Último resultado de ley validado en base canónica</p>
-          {metallurgy.grade?.date?<><p className="mt-1 font-medium">{day.format(new Date(metallurgy.grade.date+'T12:00:00Z'))} {metallurgy.grade.stale&&<span className="text-sm text-destructive">· Histórico, no corresponde al turno actual</span>}</p>
-          {metallurgy.grade.shifts.map(row=><p key={row.shift} className="mt-1 text-sm">Turno {row.shift} · ley cabeza <strong>{amount.format(row.headGradePct)}%</strong></p>)}
-          {metallurgy.grade.ambiguous&&<p className="mt-1 text-xs text-destructive">Hay turnos ambiguos; no se agregaron.</p>}</>:<p className="mt-1 text-sm">{metallurgy.grade===null?'Fuente canónica no verificable.':'Sin ley validada verificable.'}</p>}
+            <Link href="/dashboard/produccion/quimica" prefetch={false} className="mt-2 inline-block text-xs underline underline-offset-4">Consultar respaldo de Química</Link>
+          </>}
           <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">Último respaldo recibido por chat</p>
           <p className="mt-1 text-sm font-medium">{metallurgy.report?clock.format(new Date(metallurgy.report.receivedAt)):metallurgy.reportSource==='unavailable'?'Fuente de chat no verificable':'No identificado en el período'}</p>
-          {metallurgy.report&&<p className="mt-1 text-xs text-muted-foreground">{metallurgy.report.reviewReady?'Imagen respaldada · extracción en revisión':metallurgy.report.backupStored?'Imagen respaldada · revisión pendiente':'Mensaje recibido · respaldo no comprobado'}. No equivale a ley oficial.</p>}
+          {metallurgy.report&&<p className="mt-1 text-xs text-muted-foreground">{metallurgy.report.reviewReady?'Imagen respaldada · lectura disponible':metallurgy.report.backupStored?'Imagen respaldada · sin lectura disponible':'Mensaje recibido · respaldo no comprobado'}</p>}
           <Link href="/dashboard/produccion/planta-metalurgia" prefetch={false} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">Abrir Planta y Metalurgia</Link>
         </>}
       </article>
