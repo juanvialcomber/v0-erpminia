@@ -41,6 +41,7 @@ declare
   total_after bigint;
   verified bigint;
   max_seconds numeric;
+  same_close_terminate boolean:=false;
   resolution text;
   event_kind text;
   event_id bigint;
@@ -283,7 +284,21 @@ begin
         upper_bound:=(e.payload->>'unverified_end')::timestamptz;
       exception when datetime_field_overflow or invalid_datetime_format then
         raise exception 'RECONCILE_TIME_INTERVAL_INVALID' using errcode='55000'; end;
-      if lower_bound is null or upper_bound is null or lower_bound>upper_bound or upper_bound>w.closed_at
+      -- The production technical-close function calls the stale terminate writer
+      -- in the same transaction: its clock_timestamp() is later than the close's
+      -- transaction-start now(). Admit that exact final timer event only, not a
+      -- general date tolerance and not an earlier/unrelated stop.
+      same_close_terminate:=coalesce(
+        e.event_type='timer_terminate' and c.payload->'time_review_required'='true'::jsonb
+        and e.actor_id=c.actor_id and e.source_table='public.maintenance_work_orders'
+        and e.source_record_id=w.id::text and e.payload->>'action'='terminate'
+        and e.payload->>'previous_status'='running' and e.payload->>'new_status'='idle'
+        and e.event_at=upper_bound
+        and not exists(select 1 from public.work_order_events later_timer
+          where later_timer.organization_id=p_organization_id and later_timer.work_order_id=w.id
+            and later_timer.id>e.id and later_timer.id<c.id and left(later_timer.event_type,6)='timer_'),false);
+      if lower_bound is null or upper_bound is null or lower_bound>upper_bound
+        or (upper_bound>w.closed_at and not same_close_terminate)
         or not isfinite(lower_bound) or not isfinite(upper_bound) then
         raise exception 'RECONCILE_TIME_INTERVAL_INVALID' using errcode='55000'; end if;
       max_seconds:=floor(extract(epoch from upper_bound-lower_bound));

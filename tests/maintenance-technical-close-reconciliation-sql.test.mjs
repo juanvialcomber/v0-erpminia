@@ -6,9 +6,14 @@ const u=(n)=>String(n).padStart(8,'0')+'-0000-4000-8000-000000000000';
 const org=u(1),otherOrg=u(2),wo=u(3),asset=u(4),center=u(5),mechanic=u(6),reviewer=u(7),otherReviewer=u(8),stranger=u(9),person=u(10),rPerson=u(11),otherRPerson=u(12),sPerson=u(13),reading=u(14),otherReading=u(15),schedule=u(16),oldReading=u(18),conflictingReading=u(19);
 const stamp='2026-12-28T15:00:00Z';
 const sql=await readFile(new URL('../supabase/migrations/20261228174200_technical_close_reconciliation.sql',import.meta.url),'utf8');
+const original=await readFile(new URL('../supabase/migrations/20261228150954_assigned_timer_execution.sql',import.meta.url),'utf8');
+const timerOriginal=original.slice(original.indexOf('create or replace function public.motil_assigned_timer_action_v1('),original.indexOf('-- A technical close'));
+const closeOriginal=original.slice(original.indexOf('create or replace function public.motil_assigned_technical_close_v1('),original.indexOf('-- A snapshot from an earlier'));
+assert.ok(timerOriginal.includes('clock_timestamp()')&&closeOriginal.includes('closed_at=now()'));
 await db.exec('create role anon; create role authenticated; create role service_role;');
 await db.exec(await readFile(new URL('../scripts/fixtures/maintenance-technical-close-reconciliation-schema.sql',import.meta.url),'utf8'));
 await db.exec(sql);
+await db.exec(timerOriginal+closeOriginal);
 await db.exec(`grant usage on schema public to service_role; grant select,insert,update on all tables in schema public to service_role; revoke update on work_order_events, asset_runtime_readings,work_order_closure_cost_snapshots from service_role; grant usage,select on all sequences in schema public to service_role;`);
 for(const [id,pid,name] of [[mechanic,person,'Mecánico'],[reviewer,rPerson,'Ariel López'],[otherReviewer,otherRPerson,'Mauricio Astudillo'],[stranger,sPerson,'Jefe no autorizado']]){
  await db.query('insert into profiles values ($1,$2,$3)',[id,org,'active']);
@@ -30,10 +35,10 @@ await db.query('insert into work_order_closure_cost_snapshots(organization_id,wo
 await db.query("insert into work_order_runtime_evidence(organization_id,work_order_id,canonical_asset_id,evidence_status,unavailable_reason,recorded_by,recorded_at,updated_at) values($1,$2,$3,'not_available','Sin lectura',$4,now(),now())",[org,wo,asset,mechanic]);
 assert.equal((await db.query('select count(*)::int n from maintenance_cost_intelligence_base_v1')).rows[0].n,0);
 await db.query("insert into work_order_final_cost_v1 values($1,$2,false,'none',0,0,0,0,0,10,20,0,0,0,30,0,0,null)",[org,wo]);
-async function rpc(actor,request,action,payload,cycle=close,tenant=org){
+async function rpc(actor,request,action,payload,cycle=close,tenant=org,orderId=wo){
  await db.query("select set_config('fixture.actor',$1,false)",[actor]);
  await db.exec('set role service_role');
- try {const x=await db.query("select public.motil_reconcile_technical_close_v1($1,$2,$3,$4::bigint,$5,$6,$7::jsonb) r",[tenant,wo,actor,cycle,u(request),action,JSON.stringify(payload)]);
+ try {const x=await db.query("select public.motil_reconcile_technical_close_v1($1,$2,$3,$4::bigint,$5,$6,$7::jsonb) r",[tenant,orderId,actor,cycle,u(request),action,JSON.stringify(payload)]);
  return x.rows[0].r;} finally {await db.exec('reset role')}
 }
 const fails=async(fn,code)=>{await assert.rejects(fn,e=>String(e.message).includes(code),code)};
@@ -97,6 +102,40 @@ await db.query("insert into work_order_closure_cost_snapshots(organization_id,wo
 assert.equal((await db.query('select count(*)::int n from maintenance_cost_intelligence_base_v1')).rows[0].n,0);
 const gate=await db.query("select has_function_privilege('authenticated','public.motil_reconcile_technical_close_v1(uuid,uuid,uuid,bigint,uuid,text,jsonb)','EXECUTE') app,has_function_privilege('service_role','public.motil_reconcile_technical_close_v1(uuid,uuid,uuid,bigint,uuid,text,jsonb)','EXECUTE') service");
 assert.equal(gate.rows[0].app,false);assert.equal(gate.rows[0].service,true);
+// Execute the exact production writer functions in one real PostgreSQL transaction.
+const directWo=u(20), negativeWo=u(21);
+await db.query("insert into maintenance_work_orders(id,organization_id,canonical_asset_id,cost_center_id,assigned_person_id,created_by,status,work_type,created_at,start_date,timer_status,timer_start_time,total_timer_seconds,total_timer_minutes,actual_duration_hours,updated_at) values($1,$2,$3,$4,$5,$6,'in_progress','corrective',now()-interval '14 hours',current_date-1,'running',now()-interval '13 hours',120,2,120::numeric/3600,now())",[directWo,org,asset,center,person,mechanic]);
+await db.query("select set_config('fixture.actor',$1,false)",[mechanic]);
+await db.exec('set role service_role');
+let directClose;
+try {
+ await db.exec('begin');
+ await db.exec('select pg_sleep(0.03)');
+ directClose=(await db.query('select public.motil_assigned_technical_close_v1($1,$2,$3,$4) r',[org,directWo,mechanic,u(200)])).rows[0].r;
+ await db.exec('commit');
+} catch(e) {await db.exec('rollback');throw e} finally {await db.exec('reset role')}
+const directEvents=(await db.query("select * from work_order_events where work_order_id=$1 order by id",[directWo])).rows;
+assert.equal(directEvents.length,2);
+const directStop=directEvents[0], directEvent=directEvents[1];
+assert.equal(directStop.event_type,'timer_terminate');
+assert.equal(directEvent.event_type,'work_order_closed');
+assert.equal(directEvent.payload.time_review_required,true);
+assert.ok(new Date(directStop.payload.unverified_end)>new Date(directEvent.event_at),'exact #695 transaction clock skew reproduced');
+assert.equal(String(directEvent.id),String(directClose.event_id));
+const directResolution=await rpc(reviewer,201,'resolve_time',{timer_event_id:String(directStop.id),resolution:'verified',verified_seconds:60,evidence_note:'registro real de turno'},String(directEvent.id),org,directWo);
+assert.equal(directResolution.result.consolidated_seconds,180);
+const directAfter=(await db.query('select * from maintenance_work_orders where id=$1',[directWo])).rows[0];
+assert.equal(directAfter.status,'completed');assert.equal(directAfter.timer_status,'idle');assert.equal(directAfter.timer_start_time,null);
+// Same apparent clock offset without exact terminate provenance is denied, and a
+// stop recorded after the closure ID is never part of that cycle.
+await db.query("insert into maintenance_work_orders(id,organization_id,canonical_asset_id,cost_center_id,assigned_person_id,created_by,status,work_type,closed_by,closed_at,created_at,start_date,timer_status,timer_start_time,total_timer_seconds,total_timer_minutes,actual_duration_hours,updated_at) values($1,$2,$3,$4,$5,$6,'completed','corrective',$6,$7,$8,'2026-12-28','idle',null,120,2,120::numeric/3600,now())",[negativeWo,org,asset,center,person,mechanic,stamp,'2026-12-28T06:00:00Z']);
+const negPayload={requires_time_review:true,action:'pause',previous_status:'running',new_status:'paused',unverified_start:'2026-12-28T08:00:00Z',unverified_end:'2026-12-28T15:00:01Z'};
+const badStop=(await db.query("insert into work_order_events(organization_id,work_order_id,canonical_asset_id,event_type,event_at,actor_id,source_table,source_record_id,payload) values($1,$2,$3,'timer_pause',$4,$5,'public.maintenance_work_orders',$2::uuid::text,$6::jsonb) returning id",[org,negativeWo,asset,negPayload.unverified_end,mechanic,JSON.stringify(negPayload)])).rows[0].id;
+const badClose=(await db.query("insert into work_order_events(organization_id,work_order_id,canonical_asset_id,event_type,event_at,actor_id,payload) values($1,$2,$3,'work_order_closed',$4,$5,$6::jsonb) returning id",[org,negativeWo,asset,stamp,mechanic,JSON.stringify({technical_close:true,previous_closure_sequence:0,time_review_required:true})])).rows[0].id;
+const afterStop=(await db.query("insert into work_order_events(organization_id,work_order_id,canonical_asset_id,event_type,event_at,actor_id,source_table,source_record_id,payload) values($1,$2,$3,'timer_terminate',$4,$5,'public.maintenance_work_orders',$2::uuid::text,$6::jsonb) returning id",[org,negativeWo,asset,negPayload.unverified_end,mechanic,JSON.stringify({...negPayload,action:'terminate',new_status:'idle'})])).rows[0].id;
+await fails(()=>rpc(reviewer,202,'resolve_time',{timer_event_id:String(badStop),resolution:'verified',verified_seconds:60,evidence_note:'registro real de turno'},String(badClose),org,negativeWo),'RECONCILE_TIME_INTERVAL_INVALID');
+await fails(()=>rpc(reviewer,203,'resolve_time',{timer_event_id:String(afterStop),resolution:'verified',verified_seconds:60,evidence_note:'registro real de turno'},String(badClose),org,negativeWo),'RECONCILE_TIME_EVENT_OUT_OF_CYCLE');
+console.log('PASS actual #695 transaction skew, valid same-close terminate, unrelated and out-of-cycle denied');
 console.log('PASS SQL runtime: exact cycle, denied actor, cross-tenant reading, idempotency, no self approval, meter schedule once, prior-cycle pointer replaced and preserved, current/ambiguous evidence conflict denied, bounded verified time + excluded unknown, cost pending + single snapshot, closed timer unchanged, service-role-only');
 await db.close();
 
