@@ -4,6 +4,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
 import {readDocumentedProgram} from '@/lib/production/documented-program';
+import {monthEndScenario} from '@/lib/production/month-end-scenario.mjs';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
 import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds,minasPlantaPinnedCut} from '@/lib/production/minas-planta-period.mjs';
 
@@ -48,6 +49,6 @@ export async function GET(request:NextRequest){
     const plantAvailable=!plant.error&&plant.count===plant.data?.length&&(plant.data?.length??0)<=limit;
     const snapshot=buildMinasPlantaPeriod({month,start:window.start,through,extractionDoc:doc,extractionState,
       records:extraction.data??[],plantRows:plantAvailable?plant.data??[]:[],plantAvailable,generatedAt:new Date().toISOString(),program:{state:documentedProgram.state,code:documentedProgram.code,start:documentedProgram.start,end:documentedProgram.end,source:documentedProgram.source}});
-    return snapshot?respond(snapshot):respond({error:'El período de la fuente no se pudo verificar.'},503);
+    return snapshot?respond({...snapshot,monthEnd:monthEndScenario(snapshot,today)}):respond({error:'El período de la fuente no se pudo verificar.'},503);
   }catch{return respond({error:'No se pudo verificar el corte de Minas y Planta.'},503);}
 }
