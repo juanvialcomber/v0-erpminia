@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {CHECKS} from './motil-nightly-report.mjs';
 
 const REPO='juanvialcomber/v0-erpminia';
+export const MANUAL_OWNER='juanvialcomber';
 const SHA=/^[a-f0-9]{40}$/;
 const ID=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PATH=/^(components\/production\/[a-z0-9-]+\.tsx|lib\/production\/[a-z0-9-]+\.mjs|tests\/[a-z0-9-]+\.test\.mjs)$/;
@@ -39,9 +40,20 @@ export function validateManifest(m){
   }
   return [...m.tasks].sort((a,b)=>a.priority-b.priority);
 }
+// The ordinary manual diagnostic remains ineligible. This explicit night input
+// must come from a workflow_dispatch by the repository owner, on attempt 1.
+// The consumer also independently verifies owner approval of the exact receipt.
+export function manualRecoveryRun(run){
+  const night=auditNight(run?.createdAt);
+  return run?.event==='workflow_dispatch'&&run.attempt===1&&run.actor===MANUAL_OWNER&&
+    run.triggeringActor===MANUAL_OWNER&&typeof run.manualRecoveryNight==='string'&&
+    !!night&&run.manualRecoveryNight===night;
+}
 export function greenNight(report,run,now){
+  const natural=run?.event==='schedule';
+  if(!natural&&!manualRecoveryRun(run))return false;
   if(report?.schemaVersion!==1||report.repository!==REPO||report.workflow!=='motil-nightly-quality.yml'||report.project!=='motil'||
-    report.trigger!=='schedule'||report.runAttempt!==1||report.outcome!=='passed'||run?.event!=='schedule'||run.attempt!==1||
+    report.trigger!==run.event||report.runAttempt!==1||report.outcome!=='passed'||run.attempt!==1||
     !SHA.test(run.sha)||report.commit!==run.sha||report.runId!==run.id||!/^\d+$/.test(run.id)||
     report.counts?.passed!==CHECKS.length||report.counts.failed!==0||report.counts.incomplete!==0||report.firstFailure!==null||
     !Array.isArray(report.steps)||report.steps.length!==CHECKS.length||
@@ -94,7 +106,8 @@ export async function chooseValue({manifest,report,run,now,read}){
       if(!Array.isArray(finalHistory)||finalHistory.length)return no('history_changed');
       if(await read.branch(branchFor(task.id)))return no('orphan_branch');
     }
-    return {status:'candidate',branch,tasks:planned,night:auditNight(now),maxBlocks:manifest.maxBlocksPerNight};
+    return {status:'candidate',branch,tasks:planned,night:auditNight(now),maxBlocks:manifest.maxBlocksPerNight,
+      ...(manualRecoveryRun(run)?{manualRecovery:{night:run.manualRecoveryNight,actor:MANUAL_OWNER}}:{})};
   }
   return no('backlog_exhausted');
 }
@@ -134,6 +147,16 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
      actual.head_sha!==run.sha||actual.head_branch!=='main'||actual.repository?.full_name!==REPO||
      actual.path!=='.github/workflows/motil-nightly-quality.yml')throw Error('run identity mismatch');
   run.createdAt=actual.created_at;
+  // The input is deliberately not recovered from a report or assumed from a
+  // green manual run. The GitHub context supplies the requested night; REST
+  // confirms both real actors. Retried runs never become a new authorization.
+  if(run.event==='workflow_dispatch'){
+    run.actor=actual.actor?.login;
+    run.triggeringActor=actual.triggering_actor?.login;
+    run.manualRecoveryNight=env.MOTIL_MANUAL_RECOVERY_NIGHT;
+    if(env.GITHUB_ACTOR!==run.actor||env.GITHUB_TRIGGERING_ACTOR!==run.triggeringActor)
+      throw Error('manual actor identity mismatch');
+  }
   const now=new Date();
   const result=await chooseValue({manifest:JSON.parse(raw),report,run,now,read});
   const plan={schemaVersion:1,repository:REPO,commit:run.sha,runId:run.id,runAttempt:run.attempt,generatedAt:now.toISOString(),manifestDigest:createHash('sha256').update(raw).digest('hex'),...result};

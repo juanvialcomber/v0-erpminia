@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {validateManifest,auditNight} from './motil-nightly-value-plan.mjs';
+import {validateManifest,auditNight,MANUAL_OWNER} from './motil-nightly-value-plan.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
 const marker=(body,key)=>String(body??'').split(/\r?\n/).filter(line=>line.startsWith(key+'=')).map(line=>line.slice(key.length+1));
@@ -34,19 +34,68 @@ function recoveryValid(auth,slot,plan,audit,now,currentMain){
     [created,report,generated,n].every(t=>auditNight(t)===slot.night);
 }
 
+// REST inventory is the complete current-night history for this main workflow.
+// Use real creation times (not workflow cron guesses). "candidate" is true
+// only for independently verified green first-attempt report + plan artifacts;
+// false is a proven terminal noncandidate, null an unresolved run. A pending
+// earlier run cannot be silently discarded. Competing candidates choose one
+// by creation time, then run ID. A claimed PR locks that exact run forever.
+function auditLane({audit,plan,slot,currentPR,auditRuns,auditInventoryComplete,now}){
+  if(auditInventoryComplete!==true||!Array.isArray(auditRuns)||auditRuns.length===0)return 'audit_inventory_incomplete';
+  const ids=new Set();
+  for(const r of auditRuns){
+    const t=Date.parse(r?.createdAt);
+    if(!r||typeof r.id!=='string'||!/^[1-9]\d*$/.test(r.id)||ids.has(r.id)||!['schedule','workflow_dispatch'].includes(r.event)||
+      !SHA.test(r.sha)||!Number.isSafeInteger(r.attempt)||r.attempt<1||!Number.isFinite(t)||t>now.getTime()||
+      auditNight(t)!==slot.night||![true,false,null].includes(r.candidate)||
+      (r.candidate===true&&(r.attempt!==1||r.conclusion!=='success'||r.status!=='completed'))||
+      (r.candidate===false&&r.status!=='completed'))return 'audit_inventory_invalid';
+    ids.add(r.id);
+  }
+  const matching=auditRuns.filter(r=>r.id===plan.runId);
+  if(matching.length!==1)return 'audit_inventory_invalid';
+  const selected=matching[0];
+  if(selected.event!==audit.event||selected.sha!==audit.sha||selected.attempt!==audit.attempt||
+    selected.createdAt!==audit.createdAt||selected.candidate!==true)return 'audit_inventory_invalid';
+  if(currentPR){
+    // An existing verified reservation is the only authority after claiming.
+    // Do not switch a manual draft to a newly arrived scheduled run (or vice versa).
+    if(marker(currentPR.body,'MOTIL_VALUE_RUN').join()!==plan.runId)return 'draft_changed';
+    return null;
+  }
+  const relevant=auditRuns.filter(r=>r.sha===audit.sha&&r.attempt===1&&r.candidate!==false);
+  relevant.sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)||
+    (BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0));
+  if(relevant.length===0||relevant[0].candidate!==true)return 'earlier_audit_unresolved';
+  return relevant[0].id===plan.runId?null:'different_audit_selected';
+}
+
+function manualReceiptValid(auth,slot,plan,audit,now,currentMain){
+  return plan.manualRecovery?.night===slot.night&&plan.manualRecovery?.actor===MANUAL_OWNER&&
+    audit.actor===MANUAL_OWNER&&audit.triggeringActor===MANUAL_OWNER&&
+    audit.manualRecoveryNight===slot.night&&
+    recoveryValid(auth,slot,plan,audit,now,currentMain);
+}
+
 // Inputs are independently verified REST metadata and exact local manifest bytes.
 // This pure function is a second fail-closed gate: no GitHub mutations or network.
-export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization}){
+export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,auditRuns,auditInventoryComplete}){
   const manifest=JSON.parse(rawManifest);
   const tasks=validateManifest(manifest);
   const slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true});
   if(!slot||plan?.status!=='candidate'||plan.schemaVersion!==1||plan.repository!==manifest.repository||
      plan.night!==slot.night||plan.maxBlocks!==manifest.maxBlocksPerNight||!SHA.test(plan.commit)||plan.commit!==currentMain||
      plan.manifestDigest!==createHash('sha256').update(rawManifest).digest('hex')||
-     audit?.sha!==currentMain||audit.id!==plan.runId||audit.attempt!==1||audit.event!=='schedule'||audit.night!==slot.night||
+     audit?.sha!==currentMain||audit.id!==plan.runId||audit.attempt!==1||!['schedule','workflow_dispatch'].includes(audit.event)||audit.night!==slot.night||
      audit.conclusion!=='success'||audit.reportUploaded!==true||audit.planUploaded!==true||audit.allTenChecksPassed!==true||plan.runAttempt!==1)
     return stop('baseline_or_receipt_invalid');
+  const manual=audit.event==='workflow_dispatch';
+  if(manual){
+    if(!manualReceiptValid(manualAuthorization,slot,plan,audit,now,currentMain))return stop('manual_authorization_or_receipt_invalid');
+  }else if(plan.manualRecovery!==undefined)return stop('baseline_or_receipt_invalid');
   if(slot.recovery&&!recoveryValid(recoveryAuthorization,slot,plan,audit,now,currentMain))return stop('recovery_authorization_or_receipt_invalid');
+  const lane=auditLane({audit,plan,slot,currentPR,auditRuns,auditInventoryComplete,now});
+  if(lane)return stop(lane);
   if(!Array.isArray(plan.tasks)||plan.tasks.length===0||plan.tasks.length>manifest.maxBlocksPerNight)return stop('plan_invalid');
   const ids=new Set(),paths=new Set();let priority=0;
   for(const t of plan.tasks){
@@ -66,7 +115,7 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
     if(!Array.isArray(list)||list.length>=100)return stop('history_invalid');
     for(const pr of list.filter(p=>p.number!==currentPR?.number)){
       if(!pr.created_at||!Number.isFinite(Date.parse(pr.created_at)))return stop('history_invalid');
-      if(marker(pr.body,'MOTIL_VALUE_NIGHT').includes(slot.night))return stop('night_already_closed');
+      if(marker(pr.body,'MOTIL_VALUE_NIGHT').includes(slot.night)||auditNight(pr.created_at)===slot.night)return stop('night_already_closed');
       old.add(t.id);
       for(const id of marker(pr.body,'MOTIL_VALUE_TASK'))old.add(id);
     }
@@ -74,6 +123,15 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
     if(branches[t.id]&&!list.length&&(!currentPR||plan.branch!=='codex/motil-value-'+t.id))return stop('orphan_branch');
   }
   const recoveryEvidence=slot.recovery?{recovery:true,deadlineAt:new Date(Math.min(Date.parse(recoveryAuthorization.expiresAt),Date.parse(slot.deadlineAt))).toISOString()}:{};
+  if(manual){
+    // A manual fallback is explicitly time bounded, even within a normal slot.
+    // :15 marks the next slot; the caller must revalidate before each effect.
+    const nextSlot=now.getTime()+(((15-now.getUTCMinutes()+59)%60)+1)*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds();
+    const end=slot.recovery?Date.parse(recoveryEvidence.deadlineAt):nextSlot;
+    const deadline=Math.min(end,Date.parse(manualAuthorization.expiresAt),Date.parse(audit.reportGeneratedAt)+90*60000);
+    if(deadline<=now.getTime())return stop('manual_authorization_or_receipt_invalid');
+    Object.assign(recoveryEvidence,{manualRecovery:true,runId:plan.runId,deadlineAt:new Date(deadline).toISOString()});
+  }
   if(!currentPR){
     if(candidates.length||branches[plan.tasks[0].id]||plan.tasks.some(t=>old.has(t.id)))return stop('history_or_branch_changed');
     return {status:'execute',kind:'create',...recoveryEvidence,slot:slot.slot,branch:plan.branch,parentSha:currentMain,task:plan.tasks[0]};

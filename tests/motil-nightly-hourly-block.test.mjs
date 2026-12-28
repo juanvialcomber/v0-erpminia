@@ -9,10 +9,11 @@ const manifest=JSON.parse(rawManifest),tasks=manifest.tasks.slice(0,manifest.max
 const base='a'.repeat(40),head='b'.repeat(40),head2='c'.repeat(40),head3='d'.repeat(40);
 const night='2026-12-25',branch='codex/motil-value-'+tasks[0].id;
 const plan={schemaVersion:1,repository:manifest.repository,status:'candidate',runId:'123',runAttempt:1,commit:base,night,maxBlocks:3,tasks,branch,manifestDigest:createHash('sha256').update(rawManifest).digest('hex')};
-const audit={id:'123',attempt:1,sha:base,event:'schedule',night,conclusion:'success',reportUploaded:true,planUploaded:true,allTenChecksPassed:true};
+const audit={id:'123',attempt:1,sha:base,event:'schedule',night,createdAt:'2026-12-26T00:17:00Z',conclusion:'success',reportUploaded:true,planUploaded:true,allTenChecksPassed:true};
+const runSummary=(a,overrides={})=>({id:a.id,attempt:a.attempt,sha:a.sha,event:a.event,createdAt:a.createdAt,status:'completed',conclusion:'success',candidate:true,...overrides});
 const protectedPR={number:311,draft:true,base:{ref:'main'},head:{sha:manifest.protectedDraft.head}};
 const blankHistory=Object.fromEntries(manifest.tasks.map(t=>[t.id,[]])),blankBranches=Object.fromEntries(manifest.tasks.map(t=>[t.id,false]));
-const initial={rawManifest,plan,now:new Date('2026-12-26T02:15:00Z'),currentMain:base,audit,open:[protectedPR],history:blankHistory,branches:blankBranches,currentPR:null};
+const initial={rawManifest,plan,auditInventoryComplete:true,auditRuns:[runSummary(audit)],now:new Date('2026-12-26T02:15:00Z'),currentMain:base,audit,open:[protectedPR],history:blankHistory,branches:blankBranches,currentPR:null};
 const body=['MOTIL_VALUE_RUN=123','MOTIL_VALUE_NIGHT='+night,'MOTIL_VALUE_BASE='+base,'MOTIL_VALUE_TASK='+tasks[0].id,'MOTIL_VALUE_SLOT='+night+'-23'].join('\n');
 const pr={number:900,state:'open',draft:true,base:{ref:'main'},head:{ref:branch,sha:head},body};
 const commit={sha:head,parentSha:base,taskId:tasks[0].id,files:tasks[0].paths};
@@ -89,7 +90,7 @@ test('the 14 minutes before the next cut cannot reserve the following task',()=>
 const latePlan={...plan,generatedAt:'2026-12-26T05:50:00Z'};
 const lateAudit={...audit,createdAt:'2026-12-26T05:46:17Z',reportGeneratedAt:'2026-12-26T05:49:28Z'};
 const recoveryAuthorization={ownerApproved:true,night,runId:plan.runId,baseSha:base,manifestDigest:plan.manifestDigest,expiresAt:'2026-12-26T07:00:00Z'};
-const late={...initial,plan:latePlan,audit:lateAudit,now:new Date('2026-12-26T06:00:00Z'),recoveryAuthorization};
+const late={...initial,plan:latePlan,audit:lateAudit,auditRuns:[runSummary(lateAudit)],now:new Date('2026-12-26T06:00:00Z'),recoveryAuthorization};
 test('actual late receipt admits a new recovery slot only with exact approved scope and no backdated slot',()=>{
   assert.equal(chooseHourlyBlock({...late,recoveryAuthorization:undefined}).reason,'baseline_or_receipt_invalid');
   const r=chooseHourlyBlock(late);
@@ -128,4 +129,70 @@ test('three normal blocks consume entire nightly capacity; recovery never create
  const all={...pr,head:{ref:branch,sha:head3},body:body+'\nMOTIL_VALUE_TASK='+tasks[1].id+'\nMOTIL_VALUE_SLOT='+night+'-00\nMOTIL_VALUE_TASK='+tasks[2].id+'\nMOTIL_VALUE_SLOT='+night+'-01'};
  const ctx={...late,currentPR:all,open:[protectedPR,all],history:{...blankHistory,[tasks[0].id]:[all]},branches:{...blankBranches,[tasks[0].id]:true},commits:[commit,{sha:head2,parentSha:head,taskId:tasks[1].id,files:tasks[1].paths},{sha:head3,parentSha:head2,taskId:tasks[2].id,files:tasks[2].paths}],ci:{...ci,sha:head3}};
  assert.equal(chooseHourlyBlock(ctx).reason,'plan_complete');
+});
+
+const manualPlan={...plan,runId:'456',generatedAt:'2026-12-26T01:55:00Z',manualRecovery:{night,actor:'juanvialcomber'}};
+const manualAudit={...audit,id:'456',event:'workflow_dispatch',actor:'juanvialcomber',triggeringActor:'juanvialcomber',
+  manualRecoveryNight:night,createdAt:'2026-12-26T01:46:00Z',reportGeneratedAt:'2026-12-26T01:54:00Z'};
+const manualAuthorization={ownerApproved:true,night,runId:manualPlan.runId,baseSha:base,manifestDigest:plan.manifestDigest,expiresAt:'2026-12-26T07:00:00Z'};
+const manual={...initial,audit:manualAudit,plan:manualPlan,manualAuthorization,auditRuns:[runSummary(manualAudit)]};
+test('explicit first-attempt owner manual fallback is admitted in a real normal slot, bounded by report age and slot deadline',()=>{
+ const result=chooseHourlyBlock(manual);
+ assert.deepEqual([result.status,result.kind,result.slot,result.runId,result.manualRecovery,result.deadlineAt],
+  ['execute','create',night+'-23','456',true,'2026-12-26T03:15:00.000Z']);
+ for(const auth of [undefined,{...manualAuthorization,ownerApproved:false},{...manualAuthorization,night:'2026-12-24'},
+  {...manualAuthorization,runId:'789'},{...manualAuthorization,baseSha:head},{...manualAuthorization,manifestDigest:'bad'},
+  {...manualAuthorization,expiresAt:'2026-12-26T07:00:01Z'},{...manualAuthorization,expiresAt:'2026-12-26T02:15:00Z'}]){
+   assert.equal(chooseHourlyBlock({...manual,manualAuthorization:auth}).reason,'manual_authorization_or_receipt_invalid');
+ }
+ for(const audit of [{...manualAudit,actor:'someone-else'},{...manualAudit,triggeringActor:'other'},
+  {...manualAudit,manualRecoveryNight:'2026-12-24'},{...manualAudit,reportGeneratedAt:'2026-12-26T01:45:00Z'},
+  {...manualAudit,attempt:2},{...manualAudit,planUploaded:false},{...manualAudit,allTenChecksPassed:false}]){
+   assert.equal(chooseHourlyBlock({...manual,audit}).status,'no_action');
+ }
+ assert.equal(chooseHourlyBlock({...manual,plan:{...manualPlan,manualRecovery:undefined}}).status,'no_action');
+ assert.equal(chooseHourlyBlock({...manual,now:new Date('2026-12-26T03:24:00Z')}).status,'no_action');
+ assert.equal(chooseHourlyBlock({...manual,now:new Date('2026-12-26T03:23:59Z')}).deadlineAt,'2026-12-26T03:24:00.000Z');
+ assert.equal(chooseHourlyBlock({...manual,currentMain:head}).status,'no_action');
+});
+test('no manual authorization by green ordinary diagnosis, no generic or wrong-night manual admission',()=>{
+ const diag={...manualAudit,manualRecoveryNight:undefined};
+ assert.equal(chooseHourlyBlock({...manual,audit:diag,plan:{...manualPlan,manualRecovery:undefined}}).status,'no_action');
+ assert.equal(chooseHourlyBlock({...initial,plan:{...plan,manualRecovery:manualPlan.manualRecovery}}).status,'no_action');
+});
+test('complete night inventory resolves two lanes deterministically before any reservation, or stops for unknown evidence',()=>{
+ const laterNatural={...audit,createdAt:'2026-12-26T02:00:00Z'};
+ const both=[runSummary(laterNatural),runSummary(manualAudit)];
+ assert.equal(chooseHourlyBlock({...manual,auditRuns:both}).status,'execute');
+ assert.equal(chooseHourlyBlock({...initial,audit:laterNatural,auditRuns:both}).reason,'different_audit_selected');
+ const earlier=[runSummary(audit),runSummary(manualAudit)];
+ assert.equal(chooseHourlyBlock({...manual,auditRuns:earlier}).reason,'different_audit_selected');
+ assert.equal(chooseHourlyBlock({...manual,auditInventoryComplete:false}).reason,'audit_inventory_incomplete');
+ assert.equal(chooseHourlyBlock({...manual,auditRuns:[runSummary(audit,{candidate:null,status:'in_progress',conclusion:null}),runSummary(manualAudit)]}).reason,'earlier_audit_unresolved');
+ const diagnostic=runSummary({...manualAudit,id:'455',createdAt:'2026-12-26T01:40:00Z'},{candidate:false});
+ assert.equal(chooseHourlyBlock({...manual,auditRuns:[diagnostic,runSummary(manualAudit)]}).status,'execute');
+ for(const bad of [[runSummary(manualAudit),runSummary(manualAudit)], [runSummary(manualAudit,{attempt:2})],
+  [runSummary(manualAudit,{createdAt:'2026-12-25T01:46:00Z'})], [runSummary(manualAudit,{status:'in_progress'})]]){
+  assert.equal(chooseHourlyBlock({...manual,auditRuns:bad}).reason,'audit_inventory_invalid');
+ }
+});
+test('natural arrival after manual claim cannot replace or append across receipt IDs, but original manual draft can continue',()=>{
+ const manualPR={...pr,created_at:'2026-12-26T02:20:00Z',body:body.replace('MOTIL_VALUE_RUN=123','MOTIL_VALUE_RUN=456')};
+ const both=[runSummary(manualAudit),runSummary(audit,{createdAt:'2026-12-26T02:30:00Z'})];
+ const ctx={...continued,...manual,now:new Date('2026-12-26T03:15:00Z'),auditRuns:both,currentPR:manualPR,
+  open:[protectedPR,manualPR],history:{...blankHistory,[tasks[0].id]:[manualPR]},branches:{...blankBranches,[tasks[0].id]:true},commits:[commit],ci};
+ assert.deepEqual([chooseHourlyBlock(ctx).kind,chooseHourlyBlock(ctx).task.id],['append',tasks[1].id]);
+ assert.equal(chooseHourlyBlock({...ctx,plan,audit:{...audit,createdAt:'2026-12-26T02:30:00Z'}}).reason,'draft_changed');
+ assert.equal(chooseHourlyBlock({...ctx,commits:[]}).reason,'reservation_not_committed');
+ assert.equal(chooseHourlyBlock({...ctx,ci:{...ci,conclusion:'failure'}}).reason,'prior_ci_not_green');
+ assert.equal(chooseHourlyBlock({...initial,history:{...blankHistory,[tasks[0].id]:[{...manualPR,state:'closed'}]},auditRuns:[runSummary(audit)]}).reason,'night_already_closed');
+});
+test('manual receipt does not itself extend execution to the authorized 03:00 recovery window',()=>{
+ const lateManualPlan={...manualPlan,generatedAt:'2026-12-26T05:50:00Z'};
+ const lateManualAudit={...manualAudit,createdAt:'2026-12-26T05:46:00Z',reportGeneratedAt:'2026-12-26T05:49:00Z'};
+ const ctx={...manual,plan:lateManualPlan,audit:lateManualAudit,auditRuns:[runSummary(lateManualAudit)],now:new Date('2026-12-26T06:00:00Z')};
+ assert.equal(chooseHourlyBlock(ctx).status,'no_action');
+ const result=chooseHourlyBlock({...ctx,recoveryAuthorization:manualAuthorization});
+ assert.deepEqual([result.status,result.slot,result.deadlineAt,result.manualRecovery,result.recovery],
+  ['execute',night+'-03','2026-12-26T07:00:00.000Z',true,true]);
 });
