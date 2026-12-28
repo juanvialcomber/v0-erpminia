@@ -33,3 +33,12 @@ test('Gerencia uses the existing authorized source endpoint only, with separate 
  assert.match(ui,/stockFigure\(stock.total\)/);
  assert.match(ui,/no se suman ni equivalen a tratamiento/);
 });
+
+test('same-month stock flow uses actual opening, transport and consumption, not sums of closing snapshots',()=>{
+ const m={start:'2026-12-01',end:cut,sourceCutoff:cut,openingTons:120,closingTons:100.25,transportTons:20,consumptionTons:39.75,adjustmentsTons:0,residualTons:0,balancedDays:20,expectedDays:20};
+ const r=reportedStockSnapshot(fixture({monthToDate:m}));
+ assert.deepEqual(r.monthFlow,{start:'2026-12-01',through:cut,opening:120,transport:20,consumption:39.75,adjustments:0,residual:0,balancedDays:20,expectedDays:20});
+ for(const bad of [{start:'2026-12-02'},{end:'2026-12-19'},{sourceCutoff:'2026-12-25'},{expectedDays:19},{consumptionTons:null},{closingTons:100}]){
+  assert.equal(reportedStockSnapshot(fixture({monthToDate:{...m,...bad}})).monthFlow,undefined);
+ }
+});

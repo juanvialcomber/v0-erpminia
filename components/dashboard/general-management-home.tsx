@@ -119,29 +119,29 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
     </section>
   );
 
+  const periodPanel=access.canView('prod_operaciones')?<MinasPlantaBoard/>:null;
   const dataPanel=<>
-    {access.canView('prod_operaciones')&&<MinasPlantaBoard/>}
     <ManagementModuleSummary modules={links} session={sessionKey}/>
     {mode==='general_manager'&&<GerenciaProjectEvidenceCoverage session={sessionKey} canOpen={access.canView('prod_topografia')||access.canView('fin_finanzas')}/>}
   </>;
 
-  return <main className="mx-auto w-full max-w-6xl space-y-4" aria-label="Gerencia General">
+  return <main className="mx-auto w-full max-w-6xl space-y-5" aria-label="Gerencia General">
     <header className="flex flex-col gap-2 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <p className="text-xs font-medium text-primary">MOTIL · Dirección</p>
         <h1 className="mt-0.5 font-heading text-2xl font-light tracking-tight">Gerencia General</h1>
-        <p className="mt-1 max-w-xl text-xs text-muted-foreground">Datos operacionales, luego acciones y decisiones.</p>
+        <p className="mt-1 max-w-xl text-xs text-muted-foreground">Operación, resultados y decisiones.</p>
         {mode==='admin_review'&&<p className="mt-2 text-xs text-muted-foreground">Vista de administración: la agenda corresponde a tu cuenta. No representa los pendientes de otro cargo.</p>}
       </div>
       <nav aria-label="Accesos de Gerencia" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
-        {mode==='general_manager'&&<Link href="#gerencia-acciones" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Ir a acciones</Link>}
-        <Link href="#gerencia-intervencion" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Ir a mi agenda</Link>
+        {mode==='general_manager'&&<Link href="#gerencia-acciones" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Ver acciones</Link>}
+        {mode!=='general_manager'&&<Link href="#gerencia-intervencion" prefetch={false} className="inline-flex min-h-11 items-center text-sm font-medium underline-offset-4 hover:underline">Mi agenda</Link>}
         <Link href={MANAGEMENT_PROFILE_HREF} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded bg-muted px-3 text-sm font-medium hover:bg-muted/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <UserRound aria-hidden="true" className="size-4"/> Perfil y accesos
         </Link>
       </nav>
     </header>
 
-    {mode==='general_manager'?<ExecutiveFocus session={sessionKey} agenda={agendaPanel} dataSections={dataPanel}/>:<>{dataPanel}{agendaPanel}</>}
+    {mode==='general_manager'?<ExecutiveFocus session={sessionKey} agenda={agendaPanel} dataSections={dataPanel} periodSummary={periodPanel}/>:<>{periodPanel}{dataPanel}{agendaPanel}</>}
   </main>;
 }

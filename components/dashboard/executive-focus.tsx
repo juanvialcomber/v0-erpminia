@@ -21,14 +21,14 @@ function ReportedGradeRows({snapshot}:{snapshot:ReportedGradeDay}){
 function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
  return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-muted-foreground">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
-export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [string,string]|null;agenda?:ReactNode;dataSections?:ReactNode}){
+export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{session:readonly [string,string]|null;agenda?:ReactNode;dataSections?:ReactNode;periodSummary?:ReactNode}){
  const [areaFilter,setAreaFilter]=useState<string|null>(null);
  const [priorityFilter,setPriorityFilter]=useState<'all'|'critical'|'priority'>('all');
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
  const columns=agenda?"grid items-start gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]":"space-y-3";
- if(!session)return <>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
- if(focus.isLoading)return <><StatePanel tone="loading" title="Consultando datos operacionales"/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
- if(focus.error||!focus.data)return <><StatePanel tone="warning" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
+ if(!session)return <>{periodSummary}{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
+ if(focus.isLoading)return <>{periodSummary}<StatePanel tone="loading" title="Consultando datos operacionales"/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
+ if(focus.error||!focus.data)return <>{periodSummary}<StatePanel tone="warning" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
  const {environment,metallurgy,budget,operations,generatedAt}=focus.data;
  const actions=executiveActions(focus.data);
  const groups=executiveActionGroups(actions);
@@ -41,25 +41,25 @@ export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [
  const criticalCount=actions.filter(a=>a.critical).length;
  const visibleActions=actions.filter(a=>executiveActionMatches(a,priorityFilter,activeArea));
  const openReport=(id:string)=>{const element=document.getElementById(id);if(element instanceof HTMLDetailsElement){const outer=element.parentElement?.closest("details");if(outer)outer.open=true;element.open=true;element.scrollIntoView({block:"start",behavior:"instant"});element.querySelector("summary")?.focus({preventScroll:true});}};
- return <section aria-labelledby="executive-focus-title" className="space-y-3">
+ return <>{periodSummary}<section aria-labelledby="executive-focus-title" className="space-y-3">
    <header className="flex flex-wrap items-start justify-between gap-2">
      <div>
      <h2 id="executive-focus-title" className="text-lg font-semibold">Estado operacional</h2>
      </div>
      <p className="text-xs text-muted-foreground">Consulta: {clock.format(new Date(generatedAt))}</p>
    </header>
-   {gaps.length>0&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-muted/30 p-3 text-sm">
+   {gaps.length>0&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 p-3 text-sm">
       <div><p className="font-medium">Lectura parcial de fuentes</p><p className="mt-1 text-xs text-muted-foreground">{gaps.join(' · ')}. No implica ausencia de pendientes.</p></div>
       <button type="button" disabled={focus.isValidating} className="min-h-10 rounded-md border bg-card px-3 text-xs font-medium" onClick={()=>void focus.mutate()}>{focus.isValidating?'Consultando…':'Actualizar fuentes'}</button>
    </div>}
-   <section aria-label="Cifras operacionales del corte" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-     {tripSummary&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Viajes programados hoy</h3>
+   <section aria-label="Cifras operacionales del corte" className="grid overflow-hidden rounded-md border bg-border sm:grid-cols-2 xl:grid-cols-4 gap-px">
+     {tripSummary&&<article className="min-w-0 bg-card p-3"><h3 className="text-xs font-medium text-muted-foreground">Viajes programados hoy</h3>
        {tripSummary.named.length?tripSummary.named.map(row=><p key={row.mine} className="mt-1 text-sm font-semibold tabular-nums">{row.mine}: {amount.format(row.trips)}</p>):<p className="mt-1 text-sm font-medium">Sin programación atribuida</p>}
        {tripSummary.unattributed>0&&<p className="mt-1 text-xs text-muted-foreground">{amount.format(tripSummary.unattributed)} informados sin faena · no conciliados</p>}
        <p className="mt-1 text-xs text-muted-foreground">No acredita viajes ejecutados.</p></article>}
-     {metallurgy.status==='available'&&metallurgy.grade?.date&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Ley cabeza · {day.format(new Date(metallurgy.grade.date+'T12:00:00Z'))}</h3><p className="mt-1 flex flex-wrap gap-x-3 text-sm font-semibold tabular-nums">{['A','B'].map(shift=>{const row=metallurgy.grade?.shifts.find(r=>r.shift===shift);return <span key={shift}>{shift}: {row?amount.format(row.headGradePct)+'%':'Sin dato'}</span>})}</p><p className="mt-1 text-xs text-muted-foreground">Fuente canónica{metallurgy.grade.stale?' · histórica':''}</p></article>}
-     {environment.status==='available'&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Instalaciones con reporte reciente</h3><p className="mt-1 text-xl font-semibold tabular-nums">{environment.items.filter(row=>row.state!=='unknown'&&!row.stale).length}/{environment.items.length}</p><p className="text-xs text-muted-foreground">Últimas 48 h · no certifica inspección</p></article>}
-     {operations?.status==='available'&&operations.dispatch!==null&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Camiones solicitados hoy</h3>
+     {metallurgy.status==='available'&&metallurgy.grade?.date&&<article className="min-w-0 bg-card p-3"><h3 className="text-xs font-medium text-muted-foreground">Ley cabeza · {day.format(new Date(metallurgy.grade.date+'T12:00:00Z'))}</h3><p className="mt-1 flex flex-wrap gap-x-3 text-sm font-semibold tabular-nums">{['A','B'].map(shift=>{const row=metallurgy.grade?.shifts.find(r=>r.shift===shift);return <span key={shift}>{shift}: {row?amount.format(row.headGradePct)+'%':'Sin dato'}</span>})}</p><p className="mt-1 text-xs text-muted-foreground">Fuente canónica{metallurgy.grade.stale?' · histórica':''}</p></article>}
+     {environment.status==='available'&&<article className="min-w-0 bg-card p-3"><h3 className="text-xs font-medium text-muted-foreground">Instalaciones con reporte reciente</h3><p className="mt-1 text-xl font-semibold tabular-nums">{environment.items.filter(row=>row.state!=='unknown'&&!row.stale).length}/{environment.items.length}</p><p className="text-xs text-muted-foreground">Últimas 48 h · no certifica inspección</p></article>}
+     {operations?.status==='available'&&operations.dispatch!==null&&<article className="min-w-0 bg-card p-3"><h3 className="text-xs font-medium text-muted-foreground">Camiones solicitados hoy</h3>
        <p className="mt-1 text-xl font-semibold tabular-nums">{operations.dispatch.trucks?amount.format(operations.dispatch.trucks.count):'Sin dato'}</p>
        <p className="text-xs text-muted-foreground">{operations.dispatch.trucks?`Reporte ${clock.format(new Date(operations.dispatch.trucks.reportedAt))} · no acredita carga`:'Sin solicitud identificada hoy'}</p>
        <Link href="/dashboard/produccion/despachos#novedades-despacho" prefetch={false} className="mt-1 inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Ver coordinación <ArrowRight aria-hidden="true" className="size-3"/></Link>
@@ -155,7 +155,7 @@ export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [
    </details>
    {dataSections}
    <div id="gerencia-acciones" className="scroll-mt-20 space-y-2 border-t pt-3">
-   <h2 className="text-lg font-semibold">Acciones y decisiones</h2>
+   <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-lg font-semibold">Acciones y decisiones</h2>{agenda&&<Link href="#gerencia-intervencion" prefetch={false} className="inline-flex min-h-10 items-center text-xs font-medium underline underline-offset-4">Ir a mi agenda</Link>}</div>
    <div className={columns}>
    <section aria-label="Acciones prioritarias" className="rounded-md border p-3">
      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
@@ -181,5 +181,5 @@ export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [
    {agenda}
    </div>
    </div>
- </section>;
+ </section></>;
 }

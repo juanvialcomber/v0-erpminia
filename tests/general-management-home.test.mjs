@@ -105,9 +105,23 @@ test('personal focus opens exact own commitment and never exposes other or Gantt
 test('data comes first; agenda and urgent actions share one surface below it; source outage does not hide agenda',()=>{
  const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
  const focus=readFileSync('components/dashboard/executive-focus.tsx','utf8');
- assert.match(ui,/ExecutiveFocus session=\{sessionKey\} agenda=\{agendaPanel\} dataSections=\{dataPanel\}/);
+ assert.match(ui,/ExecutiveFocus session=\{sessionKey\} agenda=\{agendaPanel\} dataSections=\{dataPanel\} periodSummary=\{periodPanel\}/);
+ assert.match(focus,/return <>\{periodSummary\}<section aria-labelledby="executive-focus-title"/);
  assert.ok(focus.indexOf('aria-label="Cifras operacionales del corte"')<focus.lastIndexOf('{dataSections}')&&focus.lastIndexOf('{dataSections}')<focus.indexOf('aria-label="Acciones prioritarias"')&&focus.indexOf('aria-label="Acciones prioritarias"')<focus.lastIndexOf('{agenda}'));
  assert.match(ui,/href="#gerencia-acciones"/);
  assert.match(focus,/xl:grid-cols-/);assert.match(focus,/tone="warning"[\s\S]+\{dataSections\}<div id="gerencia-acciones"[\s\S]+\{agenda\}<\/div><\/>/);
  const coverage=readFileSync('components/dashboard/gerencia-project-evidence-coverage.tsx','utf8');assert.match(coverage,/if\(!error&&data\?\.status==='not_enabled'\)return null/);
+});
+
+
+test('Gerencia home removes irrelevant global chrome, preserving other modules and its explicit cut selector',()=>{
+ const shell=readFileSync('components/layout/dashboard-shell.tsx','utf8'),provider=readFileSync('components/dashboard/dashboard-period-provider.tsx','utf8');
+ assert.match(shell,/const executiveHome = pathname === '\/dashboard\/gerencia'/);
+ assert.match(shell,/!executiveHome && <GlobalWeatherBanner/);
+ assert.match(provider,/const executiveHome=pathname==='\/dashboard\/gerencia'/);
+ assert.match(provider,/const raw=executiveHome\?null:searchParams.get\('month'\)/);
+ assert.match(provider,/if\(executiveHome\)return/);
+ assert.match(provider,/pathname.startsWith\('\/dashboard\/mensajes'\) \|\| executiveHome/);
+ const board=readFileSync('components/dashboard/minas-planta-board.tsx','utf8');
+ assert.match(board,/Consultar mes/);
 });
