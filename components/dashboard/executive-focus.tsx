@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import {useState,type ReactNode} from 'react';
 import {ArrowRight,AlertTriangle} from 'lucide-react';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches} from '@/lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches,executiveInitialActions} from '@/lib/gerencia/executive-actions.mjs';
 import useSWR from 'swr';
 import {StatePanel} from '@/components/ui/state-panel';
 import type {ManagementFocus,ReportState,ReportedGradeDay,GradeDay} from '@/lib/gerencia/executive-focus.mjs';
@@ -22,6 +22,7 @@ function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
  return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-muted-foreground">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
 export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{session:readonly [string,string]|null;agenda?:ReactNode;dataSections?:ReactNode;periodSummary?:ReactNode}){
+ const [expanded,setExpanded]=useState(false);
  const [areaFilter,setAreaFilter]=useState<string|null>(null);
  const [priorityFilter,setPriorityFilter]=useState<'all'|'critical'|'priority'>('all');
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
@@ -39,7 +40,8 @@ export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{sess
  const activeArea=groups.some(g=>g.area===areaFilter)?areaFilter:null;
  const urgentCount=actions.filter(a=>a.tone==='urgent').length;
  const criticalCount=actions.filter(a=>a.critical).length;
- const visibleActions=actions.filter(a=>executiveActionMatches(a,priorityFilter,activeArea));
+ const visibleActions=expanded?actions.filter(a=>executiveActionMatches(a,priorityFilter,activeArea)):executiveInitialActions(actions);
+ const toggleExpanded=()=>{setExpanded(value=>!value);selectPriority('all');};
  const openReport=(id:string)=>{const element=document.getElementById(id);if(element instanceof HTMLDetailsElement){const outer=element.parentElement?.closest("details");if(outer)outer.open=true;element.open=true;element.scrollIntoView({block:"start",behavior:"instant"});element.querySelector("summary")?.focus({preventScroll:true});}};
  return <>{periodSummary}<section aria-labelledby="executive-focus-title" className="space-y-3">
    <header className="flex flex-wrap items-start justify-between gap-2">
@@ -159,7 +161,11 @@ export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{sess
    <div className={columns}>
    <section aria-label="Acciones prioritarias" className="rounded-md border p-3">
      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
-     {actions.length>0&&<div className="mt-3 space-y-2">
+     {actions.length>0&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+       <p className="text-xs text-muted-foreground" aria-live="polite">Mostrando {visibleActions.length} de {actions.length}{criticalCount>0&&<> · <strong className="text-destructive">{criticalCount} críticas en total</strong></>}</p>
+       <button type="button" aria-expanded={expanded} aria-controls="gerencia-lista-acciones" onClick={toggleExpanded} className="min-h-11 rounded-md border px-3 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{expanded?'Ver resumen':actions.length>visibleActions.length?'Ver todas ('+actions.length+')':'Ver filtros'}</button>
+     </div>}
+     {expanded&&actions.length>0&&<div className="mt-2 space-y-2">
        <div className="flex flex-wrap gap-2" aria-label="Filtrar acciones por impacto">
          <button type="button" aria-pressed={priorityFilter==='all'&&!activeArea} onClick={()=>selectPriority('all')} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(priorityFilter==='all'&&!activeArea?'bg-muted':'')}>Todas · {actions.length}</button>
          <button type="button" aria-pressed={priorityFilter==='priority'} onClick={()=>selectPriority('priority')} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(priorityFilter==='priority'?'bg-muted':'')}>Prioritarias · {urgentCount}</button>
@@ -171,12 +177,13 @@ export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{sess
            {groups.map(g=><option key={g.area} value={g.area}>{g.area} · {g.total}{g.critical>0?` (${g.critical} crít.)`:g.urgent>0?` (${g.urgent} prior.)`:''}</option>)}
          </select>
        </label>
-       <p className="text-xs text-muted-foreground">No son asignaciones personales. Mostrando {visibleActions.length} de {actions.length}.</p>
+
      </div>}
-     {visibleActions.length?<ul className="mt-2 divide-y">{visibleActions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+     <p className="mt-2 text-xs text-muted-foreground">No son asignaciones personales.</p>
+     <div id="gerencia-lista-acciones">{visibleActions.length?<ul className="mt-2 divide-y">{visibleActions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
        <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.critical?'text-destructive':'text-foreground')}>{action.critical&&<AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/>}<span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}{action.critical?' · Verificación crítica':''}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
-       {action.report?<button type="button" className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} prefetch={false} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
-     </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}
+       {action.report?<button type="button" aria-label={action.cta+' · '+action.title} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} aria-label={action.cta+' · '+action.title} prefetch={false} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
+     </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}</div>
    </section>
    {agenda}
    </div>

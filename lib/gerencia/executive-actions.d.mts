@@ -6,3 +6,4 @@ export function executiveActionGroups(actions:ExecutiveAction[]):{area:string;to
 export function executiveSourceGaps(focus:ManagementFocus):string[];
 export function executiveTripPlanSummary(plans:unknown):{named:{mine:string;trips:number}[];unattributed:number}|null;
 export function executiveActionMatches(action:ExecutiveAction,priority:'all'|'critical'|'priority',area:string|null):boolean;
+export function executiveInitialActions(actions:ExecutiveAction[]):ExecutiveAction[];
