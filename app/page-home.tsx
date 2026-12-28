@@ -28,7 +28,7 @@ function buildStructuredData(description: string, orgDescription: string, catego
         '@type': 'Organization',
         name: 'Neuralia',
         url: 'https://www.n3uralia.com',
-        logo: 'https://www.motil.app/brand/motil-wordmark.png',
+        logo: 'https://www.motil.app/brand/n3uralia-wordmark.svg',
         description: orgDescription,
         areaServed: ['Chile', 'Peru', 'LATAM'],
         sameAs: ['https://www.n3uralia.com'],
@@ -41,6 +41,22 @@ function buildStructuredData(description: string, orgDescription: string, catego
 /* Measured icon centers in /brand/context-flow.webp (2400px wide) so each
    label sits exactly under its icon. Recompute if the artwork is re-exported. */
 const flowLabelCenters = [7.4, 20.88, 33.25, 45.1, 58.58, 69.38, 79.73, 92.4];
+
+// Original N3uralia wordmark, verified against the corporate brand asset.
+function N3uraliaAttribution({ label }: { label: string }) {
+  return (
+    <a href="https://www.n3uralia.com" className="ld-n3uralia-attribution">
+      <span>{label}</span>
+      <Image
+        src="/brand/n3uralia-wordmark.svg"
+        alt="N3uralia"
+        width={358}
+        height={94}
+        unoptimized
+      />
+    </a>
+  );
+}
 
 export default async function HomePage() {
   const { locale, dictionary: dict } = await getDictionaryForRequest();
@@ -88,6 +104,7 @@ export default async function HomePage() {
               <InstallMotilButton locale={locale} placement="landing" />
               <Link href="#contexto" className="ld-btn ld-btn-ghost">{dict.landing.ctaExplore} <ArrowDown size={16} strokeWidth={1.5} /></Link>
             </div>
+            <N3uraliaAttribution label={dict.landing.footer.by} />
           </div>
           <LandingStone />
         </div>
@@ -201,7 +218,7 @@ export default async function HomePage() {
           <nav aria-label={dict.landing.footer.areasAria}>
             <span>{dict.landing.footer.areas[0]}</span><span>/</span><span>{dict.landing.footer.areas[1]}</span><span>/</span><span>{dict.landing.footer.areas[2]}</span><span>/</span><span>{dict.landing.footer.areas[3]}</span>
           </nav>
-          <span>{dict.landing.footer.by}</span>
+          <N3uraliaAttribution label={dict.landing.footer.by} />
         </footer>
       </section>
     </main>

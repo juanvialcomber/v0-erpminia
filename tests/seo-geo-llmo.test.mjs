@@ -28,7 +28,8 @@ test('llms.txt indexes MOTIL entities, module pages and the /en mirror', () => {
 });
 
 test('home JSON-LD enriches the Organization entity for generative engines', () => {
-  assert.match(home, /logo: 'https:\/\/www\.motil\.app\/brand\/motil-wordmark\.png'/);
+  assert.match(home, /name: 'Neuralia',\s*url: 'https:\/\/www\.n3uralia\.com',\s*logo: 'https:\/\/www\.motil\.app\/brand\/n3uralia-wordmark\.svg'/);
+  assert.match(home, /src="\/brand\/motil-wordmark\.png"/);
   assert.match(home, /sameAs: \['https:\/\/www\.n3uralia\.com'\]/);
   assert.match(home, /brand: \{ '@type': 'Brand', name: 'MOTIL'/);
   assert.match(home, /areaServed: \['Chile', 'Peru', 'LATAM'\]/);
