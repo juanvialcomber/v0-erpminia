@@ -6,7 +6,7 @@ import {ArrowRight,Mountain} from 'lucide-react';
 import useSWR from 'swr';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
-import {MINAS_PLANTA_API,MINAS_PLANTA_PATH,type MinasPlantaPeriod,type ShiftCoverageState,type ExtractionReference} from '@/lib/production/minas-planta-period.mjs';
+import {MINAS_PLANTA_API,MINAS_PLANTA_PATH,type MinasPlantaPeriod,type ShiftCoverageState,type ExtractionReference,type ProductionComparison} from '@/lib/production/minas-planta-period.mjs';
 
 import {REPORTED_STOCK_API,reportedStockSnapshot,type ReportedStockSnapshot} from '@/lib/production/gerencia-reported-stock.mjs';
 
@@ -15,6 +15,17 @@ const date=new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',dateStyle:'medium'});
 const day=(value:string)=>date.format(new Date(value+'T12:00:00Z'));
 const figure=(n:number|null,unit:string)=>n===null?'No verificable':format.format(n)+' '+unit;
 const referenceFigure=(row:ExtractionReference|null|undefined)=>row?format.format(row.amount)+' '+(row.unit??'t · base sin confirmar'):'Sin referencia';
+const comparisonLabels:Record<ProductionComparison['status'],string>={
+  missing_actual:'Real no verificable',missing_reference:'Referencia no identificada',unknown_basis:'Base sin confirmar',
+  different_basis:'Bases distintas',mixed_actual_basis:'Bases reales no agregables',mixed_reference_basis:'Referencias no agregables',zero_reference:'Referencia cero · sin porcentaje',comparable:'Comparable',
+};
+const signed=(n:number,unit:string)=>(n>0?'+':'')+figure(n,unit);
+function ComparisonOutcome({comparison,unit}:{comparison:ProductionComparison|undefined;unit:string}){
+  if(!comparison)return <span className="text-muted-foreground">Comparación pendiente</span>;
+  if(comparison.gap===null)return <span className="text-muted-foreground">{comparisonLabels[comparison.status]} · sin brecha ni %</span>;
+  return <span>Brecha {signed(comparison.gap,unit)}{comparison.compliance===null?' · sin porcentaje':' · '+format.format(comparison.compliance)+'%'}</span>;
+}
+const programLabels={received:'Recibido · borrador',approved:'Registrado como aprobado/activo',missing:'Sin programa documentado',conflict:'Programa en conflicto',unavailable:'Programa no verificable'};
 const reasons={extraction_unverified:'No hay un corte de extracción con las dos minas verificadas.',unit_unverified:'La extracción no tiene base seca confirmada. No se resta de las toneladas secas de Planta.',plant_incomplete:'Faltan turnos con tonelaje seco verificable o hay registros ambiguos en el mismo período.'};
 const shiftLabels:Record<ShiftCoverageState,string>={missing:'sin registro',duplicate:'registros duplicados',invalid_dry_tons:'tonelaje seco no verificable',verified:'verificado'};
 const get=async ([url]:readonly [string,string,string]):Promise<MinasPlantaPeriod>=>{
@@ -90,13 +101,15 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
         <p className="text-xs text-muted-foreground">Período: {day(report.start)} al {day(report.through)} · Chile</p>
         <div className="grid divide-y overflow-hidden rounded-md border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           <section aria-label="Extracción en Minas" className="min-w-0 space-y-2 p-3 sm:p-4">
-            <h3 className="text-sm font-medium">Extracción y referencia de plan</h3>
+            <h3 className="text-sm font-medium">Extracción · referencia al corte</h3>
             <p className="text-2xl font-semibold tabular-nums">{figure(report.extraction.value,report.extraction.unit??'t')}</p>
             {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-primary/80" style={{width:((report.extraction.value??0)*100/max)+'%'}}/>}
-            <dl className="space-y-1 text-xs">{report.extraction.mines.map(row=><div key={row.mine} className="flex justify-between gap-2">
-              <dt>{row.mine}<span className="mt-0.5 block text-muted-foreground">Ref. al corte: {referenceFigure(row.expected)}</span></dt><dd className="text-right font-medium tabular-nums">{figure(row.value,row.unit??'t')}{row.compliance!==null&&row.compliance!==undefined&&<span className="block text-muted-foreground">{format.format(row.compliance)}% de referencia</span>}</dd>
+            <dl aria-label="Real y referencia por faena" className="divide-y text-xs">{report.extraction.mines.map(row=><div key={row.mine} className="grid gap-1 py-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <dt className="font-medium">{row.mine}<span className="mt-0.5 block font-normal text-muted-foreground">Al corte: {referenceFigure(row.expected)}</span><span className="block font-normal text-muted-foreground">Mes: {referenceFigure(row.target)}</span></dt>
+              <dd className="font-medium tabular-nums sm:text-right"><span className="block">{figure(row.value,row.unit??'t')}</span><span className="mt-0.5 block font-normal"><ComparisonOutcome comparison={row.comparison} unit={row.unit??'t'}/></span></dd>
             </div>)}</dl>
-            {(report.extraction.expected||report.extraction.target)&&<div className="space-y-1 border-t pt-2 text-xs"><p>Referencia al corte: <strong>{referenceFigure(report.extraction.expected)}</strong></p><p>Referencia del mes: <strong>{referenceFigure(report.extraction.target)}</strong></p>{report.extraction.mines.some(row=>row.compliance===null||row.compliance===undefined)&&<p className="text-muted-foreground">Sin porcentaje comparable si la base de masa no coincide o no está confirmada.</p>}</div>}
+            {(report.extraction.expected||report.extraction.target)&&<div className="space-y-1 border-t pt-2 text-xs"><p>Referencia total al corte: <strong>{referenceFigure(report.extraction.expected)}</strong></p><p>Total: <ComparisonOutcome comparison={report.extraction.comparison} unit={report.extraction.unit??'t'}/></p><p>Referencia del mes: <strong>{referenceFigure(report.extraction.target)}</strong></p><p className="text-muted-foreground">Referencia de la estadística, no acredita un programa aprobado. Sin porcentaje comparable si la base de masa no coincide o no está confirmada.</p></div>}
+            {report.extraction.mines.some(row=>row.comparison?.status!=='comparable')&&<Link href="/dashboard/produccion/inteligencia" prefetch={false} className="inline-flex min-h-10 items-center gap-1 text-xs font-medium underline underline-offset-4">Consultar programa y referencia vigente de Minas <ArrowRight aria-hidden="true" className="size-3"/></Link>}
             {report.extraction.source&&<p className="break-words text-xs text-muted-foreground">Fuente: {report.extraction.source}</p>}
           </section>
           <section aria-label="Tratamiento en Planta" className="min-w-0 space-y-2 p-3 sm:p-4">
@@ -104,6 +117,13 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
             <p className="text-2xl font-semibold tabular-nums">{figure(report.plant.value,'TMS')}</p>
             {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-secondary/80" style={{width:((report.plant.value??0)*100/max)+'%'}}/>}
             <p className="text-xs text-muted-foreground">{report.plant.state==='unavailable'?'Cobertura de turnos no verificada.':report.plant.sourceRows===0?'Sin registros de tratamiento seco en la fuente para el corte.':`${report.plant.coveredDays} de ${report.plant.expectedDays} días con ambos turnos y base seca verificada.`}</p>
+            {report.plant.observedSubtotal!==null&&report.plant.coveredDays>0&&<p className="text-xs">Promedio observado: <strong>{figure(report.plant.observedSubtotal/report.plant.coveredDays,'TMS/día')}</strong> · sólo días con ambos turnos.</p>}
+            <div className="border-t pt-2 text-xs">
+              <p className="font-medium">Sin referencia de tratamiento comparable</p>
+              <p className="mt-1 text-muted-foreground">El programa minero de mineral a planta no acredita una meta de tratamiento. No se calcula desviación ni porcentaje de Planta.</p>
+              {report.program&&<p className="mt-1 text-muted-foreground">Programa minero: {programLabels[report.program.state]}{report.program.code?' · '+report.program.code:''}{report.program.start&&report.program.end?' · '+day(report.program.start)+' al '+day(report.program.end):''}{report.program.source?' · '+report.program.source:''}.</p>}
+              <Link href="/dashboard/produccion/planta-metalurgia" prefetch={false} className="inline-flex min-h-10 items-center gap-1 font-medium underline underline-offset-4">Consultar Planta y Metalurgia <ArrowRight aria-hidden="true" className="size-3"/></Link>
+            </div>
             {report.metallurgy&&report.plant.value!==null&&<div className="border-t pt-2">
               <dl aria-label="Indicadores metalúrgicos del mismo corte" className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs sm:grid-cols-3">
                 <div><dt className="text-muted-foreground">Ley cabeza ponderada</dt><dd className="mt-0.5 font-semibold tabular-nums">{figure(report.metallurgy.headGradePct,'%')}</dd></div>
@@ -123,6 +143,10 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
               <p className="text-xs text-muted-foreground">Comparación del período, no una conciliación de stock ni una explicación de la diferencia.</p></>:
             <p className="mt-1 text-muted-foreground">{report.reason?reasons[report.reason]:'La comparación no se pudo verificar.'}</p>}
         </div>
+        {workspace&&Boolean(report.plant.daily?.length)&&<details className="rounded-md border p-3">
+          <summary className="cursor-pointer text-sm font-medium">Tratamiento diario al mismo corte ({report.plant.coveredDays}/{report.plant.expectedDays} días completos)</summary>
+          <dl className="mt-2 divide-y text-xs">{report.plant.daily.map(row=><div key={row.day} className="flex flex-wrap items-center justify-between gap-2 py-2"><dt>{day(row.day)}</dt><dd className="font-medium tabular-nums">{row.treated===null?<Link href={'/dashboard/produccion/planta-metalurgia?date='+encodeURIComponent(row.day)+'#turnos-revision'} className="underline underline-offset-4" prefetch={false}>Revisar turnos</Link>:figure(row.treated,'TMS')}</dd></div>)}</dl>
+        </details>}
         {workspace&&report.plant.state!=='unavailable'&&report.plant.gaps.length>0&&<details id="brechas-turnos" ref={gapRef} className="scroll-mt-20 rounded-md bg-background/40 p-3 text-sm">
           <summary className="cursor-pointer font-medium">Ver qué falta por turno en Planta ({report.plant.gaps.length} días)</summary>
           <ul className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
@@ -138,7 +162,7 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
     {!workspace&&<ReportedStock organizationId={a.organizationId!} userId={a.userId!}/>}
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
       {workspace?<><Link href="/dashboard/produccion/minas" className="inline-flex min-h-10 items-center gap-1 underline">Abrir Minas</Link>
-        <Link href="/dashboard/produccion/planta-metalurgia" className="inline-flex min-h-10 items-center gap-1 underline">Abrir Planta</Link></>:
+        {!report&&<Link href="/dashboard/produccion/planta-metalurgia" className="inline-flex min-h-10 items-center gap-1 underline">Abrir Planta</Link>}</>:
         <Link href={MINAS_PLANTA_PATH} prefetch={false} className="inline-flex min-h-10 items-center gap-2 font-medium">
           Ver otro período y cobertura <ArrowRight aria-hidden="true" className="size-4"/>
         </Link>}

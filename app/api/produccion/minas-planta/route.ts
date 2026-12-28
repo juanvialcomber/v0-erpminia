@@ -3,6 +3,7 @@ export const dynamic='force-dynamic';
 import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
+import {readDocumentedProgram} from '@/lib/production/documented-program';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
 import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds,minasPlantaPinnedCut} from '@/lib/production/minas-planta-period.mjs';
 
@@ -34,18 +35,19 @@ export async function GET(request:NextRequest){
     const conflict=Boolean(latest&&docs.data?.[1]?.period_end===latest.period_end);
     const doc=docs.error||conflict?null:latest??null;
     const through=pinned??latest?.period_end??window.end;
-    const [extraction,plant]=await Promise.all([
+    const [extraction,plant,documentedProgram]=await Promise.all([
       doc?db.from('production_source_normalized_records').select('record_type,source_sheet,source_row,normalized_values',{count:'exact'})
         .eq('organization_id',org).eq('source_file_sha256',doc.source_file_sha256).eq('semantic_status','source_reported')
         .in('record_type',[...EXTRACTION_METRICS,...EXTRACTION_PLAN_METRICS]).limit(13):Promise.resolve({data:[],count:0,error:null}),
       db.from('production_fine_copper_v1').select('plant_shift_id,operation_date,shift_code,mineral_dry_metric_tons,source_file,head_grade_pct,recovery_pct,contained_feed_cu_metric_tons,recovered_fine_cu_metric_tons,fine_state',{count:'exact'})
         .eq('organization_id',org).gte('operation_date',window.start).lte('operation_date',through)
         .order('operation_date').order('plant_shift_id').limit(limit+1),
+      readDocumentedProgram(context,through).catch(()=>({state:'unavailable' as const,code:null,start:null,end:null,source:null})),
     ]);
     const extractionState=docs.error||extraction.error||extraction.count!==extraction.data?.length?'unavailable':conflict?'conflict':doc?'available':'missing';
     const plantAvailable=!plant.error&&plant.count===plant.data?.length&&(plant.data?.length??0)<=limit;
     const snapshot=buildMinasPlantaPeriod({month,start:window.start,through,extractionDoc:doc,extractionState,
-      records:extraction.data??[],plantRows:plantAvailable?plant.data??[]:[],plantAvailable,generatedAt:new Date().toISOString()});
+      records:extraction.data??[],plantRows:plantAvailable?plant.data??[]:[],plantAvailable,generatedAt:new Date().toISOString(),program:{state:documentedProgram.state,code:documentedProgram.code,start:documentedProgram.start,end:documentedProgram.end,source:documentedProgram.source}});
     return snapshot?respond(snapshot):respond({error:'El período de la fuente no se pudo verificar.'},503);
   }catch{return respond({error:'No se pudo verificar el corte de Minas y Planta.'},503);}
 }
