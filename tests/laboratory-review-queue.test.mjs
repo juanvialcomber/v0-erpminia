@@ -82,7 +82,7 @@ function readerFixture({mismatch=false,groupChanged=false,missingView=false,cano
  {id:mine,organization_id:org,display_name:'Grupo 2',chat_id:'mine-fixture',enabled:true},
  {id:otherGroup,organization_id:org,display_name:'Otro',chat_id:'other-fixture',enabled:true},
  ];
- const attachments=input.priority.map((row,i)=>({id:row.attachment_id,organization_id:org,message_id:row.message_id,group_id:i===2?otherGroup:i%2?mine:plant,mime_type:'image/jpeg',storage_path:org+'/fixture',download_status:i===0?'missing':'stored'}));
+ const attachments=input.priority.map((row,i)=>({id:row.attachment_id,organization_id:org,message_id:row.message_id,group_id:i===2?otherGroup:i%2?mine:plant,mime_type:'image/jpeg',storage_path:org+'/fixture',download_status:i===0?'missing':'stored',sha256:(i===2?'c':'a').repeat(64)}));
  const messages=attachments.map(a=>({id:a.message_id,organization_id:org,group_id:a.group_id}));
  if(mismatch)messages[0].group_id=mine;
  const tables={motil_whatsapp_groups:groups,motil_whatsapp_laboratory_review_priority_v2:input.priority,
@@ -115,6 +115,9 @@ test('real reader tenant scopes all queries, excludes unapproved groups, page-on
  assert.equal(data.rows[0].evidenceHref,null);
  assert.equal(data.rows[1].evidenceHref,'/api/produccion/whatsapp-evidence/'+u(1002)+'?mode=mine');
  assert.ok(!JSON.stringify(data).includes('storage_path'));
+ assert.equal(data.grainSummary.originals.count,1);assert.equal(data.grainSummary.originals.accessible,1);assert.equal(data.grainSummary.originals.attachmentCount,40);
+ assert.doesNotMatch(JSON.stringify(data),/a{64}|c{64}/);
+ assert.ok(h.calls.some(c=>c.table==='motil_whatsapp_attachments'&&c.fields.includes('sha256')));
  assert.ok(h.calls.every(c=>c.filters.some(([key,value])=>key==='organization_id'&&value===org)));
  const raw=h.calls.filter(c=>c.table==='motil_whatsapp_laboratory_review_priority_v2'&&c.fields.includes('source_cells'));
  assert.equal(raw.length,1);assert.ok(raw[0].filters.some(([key,value])=>key==='attachment_id'&&value.length<=10));
@@ -219,4 +222,39 @@ test('actual queue opens exact grain and clears filter without mixing families o
  button(tree,'Quitar filtro de turno').props.onClick();tree=h.draw();
  assert.doesNotMatch(text(tree),/Filtro exacto/);assert.match(text(tree),/1–10 de 41/);
  assert.match(read('components/production/chemistry-dashboard.tsx'),/access.canView\('prod_quimica'\)&&access.canView\('prod_operaciones'\)/);
+});
+
+test('document copies share one original; decimal spelling does not conflict, differing numeric readings on same exact grain do',()=>{
+ const input=rowsFixture(), h1='a'.repeat(64),h2='b'.repeat(64);
+ // first 41 rows are the same two day/shift grains, other families excluded
+ for(let i=0;i<41;i++){
+  const p=input.priority[i],current=input.sources.get(p.attachment_id);
+  input.sources.set(p.attachment_id,{...current,sha256:i===40?'not-a-hash':i<20?h1:h2});
+ }
+ input.facts[0].raw_measurement='1,20';input.facts[2].raw_measurement='1.2';input.facts[4].raw_measurement='1,25';
+ const result=projectLabReview({...input,filters:params()});
+ const original=result.grainSummary.originals;
+ assert.equal(original.count,2);assert.equal(original.attachmentCount,41);assert.equal(original.unverifiedRows,1);
+ assert.equal(original.conflictTurns,1);assert.equal(original.accessible,2);
+ assert.equal(original.items.reduce((a,o)=>a+o.rows,0),40);
+ assert.equal(result.grainSummary.groups[0].sameOriginalConflict,true);assert.equal(result.grainSummary.groups[1].sameOriginalConflict,false);
+ assert.equal(original.items[0].turns,2);assert.ok(original.items.every(o=>o.href?.startsWith('/api/produccion/whatsapp-evidence/')));
+ assert.ok(original.items.some(o=>o.conflictGrains.length===1));
+ assert.doesNotMatch(JSON.stringify(result),new RegExp(h1+'|'+h2+'|storage_path'));
+ const map=new Map([...input.sources].map(([key,src])=>[key,{...src,available:false}]));
+ const inaccessible=projectLabReview({...input,sources:map,filters:params()}).grainSummary.originals;
+ assert.equal(inaccessible.count,2);assert.equal(inaccessible.accessible,0);assert.ok(inaccessible.items.every(o=>o.href===null));
+});
+test('same hash across two different shifts does not imply conflicting measurement; hash casing is normalized and invalid hashes stay unknown',()=>{
+ const input=rowsFixture(),h='C'.repeat(64);
+ for(let i=0;i<41;i++){
+  const p=input.priority[i];input.sources.set(p.attachment_id,{...input.sources.get(p.attachment_id),sha256:i===0?h:h.toLowerCase()});
+  input.facts[i].raw_measurement=i%2?'2,0':'1.00';
+ }
+ const r=projectLabReview({...input,filters:params()});
+ assert.equal(r.grainSummary.originals.count,1);assert.equal(r.grainSummary.originals.conflictTurns,0);
+ assert.equal(r.grainSummary.originals.items[0].turns,2);assert.equal(r.grainSummary.originals.items[0].rows,41);
+ // duplicate file agreeing after decimal normalization is still one source
+ input.facts[2].raw_measurement='1,0';
+ assert.equal(projectLabReview({...input,filters:params()}).grainSummary.originals.conflictTurns,0);
 });
