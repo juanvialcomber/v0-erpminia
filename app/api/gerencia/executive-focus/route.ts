@@ -3,6 +3,8 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {getUserModuleAccess} from '@/lib/api/module-access';
 import {isGeneralManagerCargo} from '@/lib/dashboard/general-management.mjs';
+import {mineTripPlans,dispatchSignals,equipmentReports} from '@/lib/gerencia/executive-source-signals.mjs';
+import {chileDate} from '@/lib/production/plant-report-review.mjs';
 import {groupPermittedForMode} from '@/lib/messages/whatsapp-operational-projection.mjs';
 import {environmentalWatch,latestGrade,latestLawReport,recentLawMessages,latestReportedGrades,type ManagementFocus} from '@/lib/gerencia/executive-focus.mjs';
 
@@ -18,15 +20,17 @@ export async function GET(request:NextRequest){
   if(identity.data?.organization_id!==ctx.organizationId||identity.data?.cargo_id!==scope.cargoId||identity.data?.status!=='active')return response({error:'Perfil de Gerencia no verificable'},403);
   if(!scope.hasCargo||!scope.cargoId||!isGeneralManagerCargo(scope.cargoName))return response({error:'Vista reservada a Gerencia General'},403);
   const read=(key:string)=>scope.access[key]==='LEC'||scope.access[key]==='ED';
-  const environmentAllowed=read('prod_operaciones')&&read('sos_medio_ambiente');
+  const operationsAllowed=read('prod_operaciones');
+  const environmentAllowed=operationsAllowed&&read('sos_medio_ambiente');
   const metallurgyAllowed=read('prod_operaciones')&&read('prod_quimica');
   const now=Date.now();
   const result:ManagementFocus={generatedAt:new Date(now).toISOString(),
+    operations:{status:operationsAllowed?'unavailable':'not_enabled'},
     environment:{status:environmentAllowed?'unavailable':'not_enabled'},
     metallurgy:{status:metallurgyAllowed?'unavailable':'not_enabled'},budget:{status:'unavailable'}};
   const budget=ctx.supabase.from('budget_workbook_read_grants').select('profile_id',{head:true,count:'exact'})
     .eq('organization_id',ctx.organizationId).eq('profile_id',ctx.userId);
-  const groupQuery=(environmentAllowed||metallurgyAllowed)?ctx.supabase.from('motil_whatsapp_groups')
+  const groupQuery=(operationsAllowed||environmentAllowed||metallurgyAllowed)?ctx.supabase.from('motil_whatsapp_groups')
     .select('id,display_name,chat_id,enabled').eq('organization_id',ctx.organizationId).eq('enabled',true).limit(51):null;
   const [budgetResult,groups]=await Promise.all([budget,groupQuery]);
   if(!budgetResult.error&&budgetResult.count!==null)result.budget={status:budgetResult.count===1?'available':'not_enabled'};
@@ -40,6 +44,37 @@ export async function GET(request:NextRequest){
       .or('body.ilike.%piscin%,body.ilike.%canalet%,body.ilike.%canala%,body.ilike.%relave%,body.ilike.%mataquito%')
       .order('occurred_at',{ascending:false}).limit(limit+1);
     if(!messages.error&&messages.data)result.environment=environmentalWatch(messages.data.slice(0,limit),now,messages.data.length>limit);
+  }
+  if(operationsAllowed){
+    const permitted=groups&&!groups.error&&groups.data&&groups.data.length<=50?groups.data:null;
+    const today=chileDate(new Date(now).toISOString());
+    const from=chileDate(new Date(now-10*86400000).toISOString());
+    if(permitted&&today&&from){
+      const mineIds=permitted.filter(g=>groupPermittedForMode(g,'mine')).map(g=>g.id);
+      const dispatchIds=permitted.filter(g=>groupPermittedForMode(g,'dispatch')).map(g=>g.id);
+      const readMessages=(ids:string[])=>ids.length?ctx.supabase.from('motil_whatsapp_messages').select('body,occurred_at')
+        .eq('organization_id',ctx.organizationId).in('group_id',ids).gte('occurred_at',begin)
+        .in('message_type',['textMessage','extendedTextMessage']).order('occurred_at',{ascending:false}).limit(limit+1):null;
+      // These are operational source-report counts, NOT equipment availability
+      // calculated from downtime. Do not return asset IDs, names or horometers.
+      const [mine,dispatch,manifest]=await Promise.all([readMessages(mineIds),readMessages(dispatchIds),
+        ctx.supabase.from('motil_email_source_manifest').select('id,source_cutoff_date,source_sha256,email_sent_at,download_state,ingest_state,source_profile',{count:'exact'})
+          .eq('organization_id',ctx.organizationId).eq('domain','maintenance_equipment')
+          .eq('download_state','downloaded').eq('ingest_state','staged').gte('source_cutoff_date',from).lte('source_cutoff_date',today).limit(100)]);
+      let equipment:ReturnType<typeof equipmentReports>|null=null;
+      if(!manifest.error&&manifest.data&&manifest.count===manifest.data.length){
+        if(!manifest.data.length)equipment=equipmentReports([],[],today);
+        else{
+          const reports=await ctx.supabase.from('motil_email_equipment_meter_stage')
+            .select('source_manifest_id,source_file_sha256,mine_name,report_date,asset_name_raw,reported_equipment_status,reported_issue,evidence_status',{count:'exact'})
+            .eq('organization_id',ctx.organizationId).in('source_manifest_id',manifest.data.map(r=>r.id)).limit(1000);
+          if(!reports.error&&reports.data&&reports.count===reports.data.length)equipment=equipmentReports(manifest.data,reports.data,today);
+        }
+      }
+      result.operations={status:'available',
+        minePlans:mine&&!mine.error&&mine.data&&mine.data.length<=limit?mineTripPlans(mine.data,now):null,
+        dispatch:dispatch&&!dispatch.error&&dispatch.data&&dispatch.data.length<=limit?dispatchSignals(dispatch.data,now):null,equipment};
+    }
   }
   if(metallurgyAllowed){
     const [canonical,reports]=await Promise.all([
