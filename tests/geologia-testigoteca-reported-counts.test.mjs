@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {reportedBoxCounts,catalogBoxEvidence} from '../lib/geology-ai/testigoteca-reported-counts.mjs';
+// Vercel postbuild inherits production mode; React's act API is test-only.
+process.env.NODE_ENV = 'test';
 const row=(other={})=>({id:'row1',operation_date:'2026-08-17',shift_code_raw:'Turno A',box_count:'8',source_file:'Reporte.xlsx',source_sheet:'BaseDatos',source_row:4689,source_file_sha256:'a'.repeat(64),...other});
 
 test('same exact source row repeated counts once; distinct shift remains separate, no inferred inventory',()=>{
