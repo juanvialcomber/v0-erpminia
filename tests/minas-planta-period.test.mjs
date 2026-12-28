@@ -174,3 +174,49 @@ test('metal indicators are obtained from the exact same authorized fine-copper r
  const ui=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
  assert.match(ui,/Indicadores metalúrgicos del mismo corte/);assert.match(ui,/fino calculado, no despacho/);
 });
+
+test('control of extraction returns signed gaps by mine and total only on compatible bases',()=>{
+ const r=report({records:[...records,plan(0,125,'TMS'),plan(1,150,'toneladas secas')]});
+ assert.deepEqual(r.extraction.mines.map(row=>row.comparison),[
+  {status:'comparable',gap:-25,compliance:80},
+  {status:'comparable',gap:50,compliance:133.333},
+ ]);
+ assert.deepEqual(r.extraction.comparison,{status:'comparable',gap:25,compliance:109.091});
+ assert.deepEqual(r.extraction.expected,{amount:275,unit:'TMS'});
+ const zero=report({records:[...records,plan(0,0,'TMS'),plan(1,150,'TMS')]});
+ assert.deepEqual(zero.extraction.mines[0].comparison,{status:'zero_reference',gap:100,compliance:null});
+});
+test('missing, conflicting and noncomparable quantities never become an operational deviation',()=>{
+ const r=report({records:[...records,plan(0,125),plan(1,150,'TMH')]});
+ assert.deepEqual(r.extraction.mines.map(row=>row.comparison),[
+   {status:'unknown_basis',gap:null,compliance:null},
+   {status:'different_basis',gap:null,compliance:null},
+ ]);
+ assert.equal(r.extraction.comparison.gap,null);
+ assert.equal(r.extraction.comparison.status,'mixed_reference_basis');
+ assert.equal(report({records:[...records,plan(0,125,'TMS'),plan(0,125,'TMS')]}).extraction.mines[0].comparison.status,'missing_reference');
+ assert.equal(report({records:[metric(0,100,'TMH'),metric(1,200,'t')]}).extraction.value,null);
+ assert.equal(report({records:[metric(0,100,'TMH'),metric(1,200,'t')]}).extraction.comparison.status,'mixed_actual_basis');
+ const wet=report({records:[metric(0,100,'TMH'),metric(1,200,'TMH'),plan(0,125,'TMH'),plan(1,250,'TMH')]});
+ assert.equal(wet.extraction.unit,'TMH');assert.equal(wet.extraction.comparison.compliance,80);assert.equal(wet.difference,null);
+});
+test('daily treatment series contains only complete paired shifts and preserves genuine zero',()=>{
+ const r=report({plantRows:[shift(start,'A',0),shift(start,'B',0),shift(through,'A',100)]});
+ assert.deepEqual(r.plant.daily,[{day:start,treated:0},{day:through,treated:null}]);
+ assert.equal(r.plant.value,null);
+ assert.deepEqual(report({plantAvailable:false}).plant.daily,[]);
+ assert.deepEqual(report({plantRows:[...rows,shift(through,'B',6,rows[0].plant_shift_id)]}).plant.daily,[]);
+});
+test('a mining program received as draft never becomes a plant treatment target',()=>{
+ const program={state:'received',code:'MINE-2026-12',start,end:'2026-12-31',source:'programa.pdf'};
+ const r=report({program,records:[...records,plan(0,140),plan(1,250)]});
+ assert.deepEqual(r.program,program);
+ assert.equal(r.extraction.comparison.status,'unknown_basis');
+ assert.equal(r.extraction.comparison.gap,null);
+ assert.equal(r.plant.value,310.4);
+ const ui=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
+ const route=readFileSync(new URL('../app/api/produccion/minas-planta/route.ts',import.meta.url),'utf8');
+ assert.match(route,/readDocumentedProgram\(context,through\)/);assert.doesNotMatch(route,/program:\{[^}]*\.lines/);
+ assert.match(ui,/no acredita una meta de tratamiento/);assert.match(ui,/Contrastar|Consultar programa y referencia vigente de Minas/);
+ assert.match(ui,/Tratamiento diario al mismo corte/);assert.match(ui,/sólo días con ambos turnos/);
+});

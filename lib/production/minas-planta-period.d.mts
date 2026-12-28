@@ -4,10 +4,13 @@ export type PlantShift={plant_shift_id:string;operation_date:string;shift_code:s
 export type ShiftCoverageState='missing'|'duplicate'|'invalid_dry_tons'|'verified';
 export type ShiftCoverageGap={day:string;a:ShiftCoverageState;b:ShiftCoverageState;unexpected:number};
 export type ExtractionReference={amount:number;unit:string|null;sourceRow?:number|null;sheet?:string|null};
+export type ProductionComparison={status:'missing_actual'|'missing_reference'|'unknown_basis'|'different_basis'|'zero_reference'|'comparable'|'mixed_actual_basis'|'mixed_reference_basis';gap:number|null;compliance:number|null};
+export type ProductionProgram={state:'received'|'approved'|'missing'|'conflict'|'unavailable';code:string|null;start:string|null;end:string|null;source:string|null};
 export type MinasPlantaPeriod={
   month:string;start:string;through:string;generatedAt:string;
-  extraction:{state:string;value:number|null;unit:'TMS'|'t'|null;source:string|null;expected:ExtractionReference|null;target:ExtractionReference|null;mines:Array<{mine:string;value:number|null;unit:'TMS'|'t'|null;sourceRow:number|null;sheet:string|null;expected:ExtractionReference|null;target:ExtractionReference|null;compliance:number|null}>};
-  plant:{state:string;value:number|null;observedSubtotal:number|null;coveredDays:number;expectedDays:number;sourceRows?:number|null;gaps:string[];gapDetails?:ShiftCoverageGap[];excludedTrials:number;unit:'TMS'};
+  extraction:{state:string;value:number|null;unit:'TMS'|'TMH'|'t'|null;comparison:ProductionComparison;source:string|null;expected:ExtractionReference|null;target:ExtractionReference|null;mines:Array<{mine:string;value:number|null;unit:'TMS'|'TMH'|'t'|null;sourceRow:number|null;sheet:string|null;expected:ExtractionReference|null;target:ExtractionReference|null;compliance:number|null;comparison:ProductionComparison}>};
+  plant:{state:string;value:number|null;observedSubtotal:number|null;coveredDays:number;expectedDays:number;daily:Array<{day:string;treated:number|null}>;sourceRows?:number|null;gaps:string[];gapDetails?:ShiftCoverageGap[];excludedTrials:number;unit:'TMS'};
+  program:ProductionProgram|null;
   metallurgy:{coveredShifts:number|null;expectedShifts:number;headGradePct:number|null;recoveryPct:number|null;recoveredFineTons:number|null};
   difference:number|null;reason:'extraction_unverified'|'unit_unverified'|'plant_incomplete'|null;
 };
@@ -17,5 +20,5 @@ export const EXTRACTION_METRICS:readonly string[];
 export const EXTRACTION_PLAN_METRICS:readonly string[];
 export function minasPlantaBounds(month:unknown,today:string):{start:string;end:string}|null;
 export function buildMinasPlantaPeriod(input:{month:string;start:string;through:string;extractionDoc:ExtractionDoc|null;extractionState:string;
- records:ExtractionMetric[];plantRows:PlantShift[];plantAvailable:boolean;generatedAt:string}):MinasPlantaPeriod|null;
+ records:ExtractionMetric[];plantRows:PlantShift[];plantAvailable:boolean;generatedAt:string;program?:ProductionProgram|null}):MinasPlantaPeriod|null;
 export function minasPlantaPinnedCut(month:unknown,today:string,cut:unknown):string|null;
