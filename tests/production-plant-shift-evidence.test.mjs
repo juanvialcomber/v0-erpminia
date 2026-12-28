@@ -137,3 +137,52 @@ test('stock reconciliation preserves the source, stock, canonical and latest res
   assert.match(api,/const fail=canonical\.error\|\|latest\.error/);
   assert.match(api,/buildPlantStockAlignment\(stock,stockSummary,reconciled,canonical\.data\|\|\[\]\)/);
 });
+
+test('a nonnumeric OCR artifact does not cancel a corroborated numeric candidate for review',()=>{
+ const r=reconcilePlantShiftEvidence([
+  row('2026-12-19','A','212,044','1,35',{id:'one',sha:'photo-1'}),
+  row('2026-12-19','A','212,044','1,35',{id:'two',sha:'photo-2'}),
+  row('2026-12-19','A','B','1,35',{id:'bad',sha:'photo-3'}),
+ ]).items[0];
+ assert.equal(r.treatedTmsRaw,null); // Legacy safety/stock alignment stays unchanged.
+ assert.equal(r.treatmentReview.state,'corroborated_despite_invalid');
+ assert.equal(r.treatmentReview.candidateTms,212.044);
+ assert.equal(r.treatmentReview.invalidReadings,1);
+ assert.equal(r.treatmentReview.distinctPhotoHashes,2);
+ assert.equal(r.approvedForCanonicalImport,false);
+ assert.equal(r.treatmentReview.approvedForCanonicalImport,false);
+});
+test('real numeric conflicts never pick the majority, even with invalid cells',()=>{
+ const r=reconcilePlantShiftEvidence([
+  row('2026-12-16','A','213,135','1,35',{id:'one',sha:'photo-1'}),
+  row('2026-12-16','A','213,135','1,35',{id:'two',sha:'photo-2'}),
+  row('2026-12-16','A','213,795','1,35',{id:'three',sha:'photo-3'}),
+  row('2026-12-16','A','B','1,35',{id:'four',sha:'photo-4'}),
+ ]).items[0];
+ assert.equal(r.treatmentReview.state,'numeric_conflict');
+ assert.deepEqual(r.treatmentReview.numericValues,[213.135,213.795]);
+ assert.equal(r.treatmentReview.candidateTms,null);
+});
+test('same-hash copies cannot establish a second independent photo',()=>{
+ const a=row('2026-12-19','A','212,044','1,35',{id:'one',sha:'photo-1'});
+ const r=reconcilePlantShiftEvidence([a,{...a,attachment_id:'copy'},row('2026-12-19','A','B','1,35',{id:'bad',sha:'photo-2'})]).items[0];
+ assert.equal(r.treatmentReview.state,'insufficient_support');
+ assert.equal(r.treatmentReview.distinctPhotoHashes,1);
+ assert.equal(r.treatmentReview.candidateTms,null);
+});
+test('zero, blank, invalid, registered and outlier remain distinct',()=>{
+ const turn=(t,extra={})=>row('2026-12-19','A',t,'1,35',extra);
+ assert.equal(reconcilePlantShiftEvidence([turn('0')]).items[0].treatmentReview.candidateTms,0);
+ assert.equal(reconcilePlantShiftEvidence([turn('')]).items[0].treatmentReview.state,'missing');
+ assert.equal(reconcilePlantShiftEvidence([turn('#DIV/0!')]).items[0].treatmentReview.state,'invalid_only');
+ assert.equal(reconcilePlantShiftEvidence([turn('212')],[{operation_date:'2026-12-19',shift_code:'A'}]).items[0].treatmentReview.state,'registered');
+ const baseline=Array.from({length:10},(_,i)=>row('2026-12-'+String(i+1).padStart(2,'0'),'A','210','1,35',{id:'photo'+i,sha:'hash'+i}));
+ assert.equal(reconcilePlantShiftEvidence([...baseline,turn('2558,697')]).items.find(x=>x.operationDate==='2026-12-19').treatmentReview.state,'magnitude_anomaly');
+});
+test('exact-date coverage can open Plant evidence without altering canonical production',()=>{
+ const board=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
+ const ui=readFileSync(new URL('../components/production/plant-shift-evidence-reconciliation.tsx',import.meta.url),'utf8');
+ assert.match(board,/planta-metalurgia\?date='\+encodeURIComponent\(gap.day\)\+'#turnos-revision'/);
+ assert.match(ui,/treatmentReview.candidateTms/);
+ assert.match(ui,/No es una validación oficial/);
+});
