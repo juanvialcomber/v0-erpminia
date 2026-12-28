@@ -4,7 +4,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
-import {buildMinasPlantaPeriod,EXTRACTION_METRICS,minasPlantaBounds} from '@/lib/production/minas-planta-period.mjs';
+import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds} from '@/lib/production/minas-planta-period.mjs';
 
 const headers={'Cache-Control':'private, no-store'};
 const respond=(body:unknown,status=200)=>NextResponse.json(body,{status,headers});
@@ -33,7 +33,7 @@ export async function GET(request:NextRequest){
     const [extraction,plant]=await Promise.all([
       doc?db.from('production_source_normalized_records').select('record_type,source_sheet,source_row,normalized_values',{count:'exact'})
         .eq('organization_id',org).eq('source_file_sha256',doc.source_file_sha256).eq('semantic_status','source_reported')
-        .in('record_type',EXTRACTION_METRICS).limit(5):Promise.resolve({data:[],count:0,error:null}),
+        .in('record_type',[...EXTRACTION_METRICS,...EXTRACTION_PLAN_METRICS]).limit(13):Promise.resolve({data:[],count:0,error:null}),
       db.from('production_fine_copper_v1').select('plant_shift_id,operation_date,shift_code,mineral_dry_metric_tons,source_file',{count:'exact'})
         .eq('organization_id',org).gte('operation_date',window.start).lte('operation_date',through)
         .order('operation_date').order('plant_shift_id').limit(limit+1),
