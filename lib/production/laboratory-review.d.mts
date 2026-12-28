@@ -1,4 +1,4 @@
-export type LabSource={messageId:string;mode:'plant'|'mine';available:boolean;sha256?:string|null};
+export type LabSource={messageId:string;mode:'plant'|'mine';available:boolean;sha256?:string|null;mimeType?:string|null};
 export type LabFilters={queue:string;family:string;page:number;grain?:{date:string;shift:string}};
 export const LAB_QUEUES:string[];
 export const LAB_FAMILIES:string[];
@@ -16,7 +16,7 @@ export type LabReviewRow={
  cells:Array<{column:number;header:string|null;value:string|null}>;
 };
 export type LabGrainGroup={date:string;shift:string;candidateRows:number;missingValues:number;reportedVariants:number;state:string;originalCount:number;unverifiedRows:number;sameOriginalConflict:boolean};
-export type LabOriginal={number:number;rows:number;attachmentCount:number;turns:number;firstDate:string;lastDate:string;conflictGrains:Array<{date:string;shift:string}>;href:string|null};
+export type LabOriginal={number:number;rows:number;attachmentCount:number;turns:number;firstDate:string;lastDate:string;conflictGrains:Array<{date:string;shift:string;variants:Array<{value:number;rows:number}>;missingValues:number}>;href:string|null;mediaKind:'image'|'video'|null};
 export type LabOriginalSummary={count:number;attachmentCount:number;accessible:number;unverifiedRows:number;conflictTurns:number;items:LabOriginal[]};
 export type LabGrainSummary={groups:LabGrainGroup[];turns:number;days:number;candidateRows:number;missingCounterpart:number;comparable:number;pending:number;originals:LabOriginalSummary};
 export function plantGrainSummary(rows:LabReviewRow[],sources?:Map<string,LabSource>):LabGrainSummary;

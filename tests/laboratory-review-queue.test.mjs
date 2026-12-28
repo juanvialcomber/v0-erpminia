@@ -229,7 +229,7 @@ test('document copies share one original; decimal spelling does not conflict, di
  // first 41 rows are the same two day/shift grains, other families excluded
  for(let i=0;i<41;i++){
   const p=input.priority[i],current=input.sources.get(p.attachment_id);
-  input.sources.set(p.attachment_id,{...current,sha256:i===40?'not-a-hash':i<20?h1:h2});
+  input.sources.set(p.attachment_id,{...current,sha256:i===40?'not-a-hash':i<20?h1:h2,mimeType:'image/jpeg'});
  }
  input.facts[0].raw_measurement='1,20';input.facts[2].raw_measurement='1.2';input.facts[4].raw_measurement='1,25';
  const result=projectLabReview({...input,filters:params()});
@@ -240,6 +240,10 @@ test('document copies share one original; decimal spelling does not conflict, di
  assert.equal(result.grainSummary.groups[0].sameOriginalConflict,true);assert.equal(result.grainSummary.groups[1].sameOriginalConflict,false);
  assert.equal(original.items[0].turns,2);assert.ok(original.items.every(o=>o.href?.startsWith('/api/produccion/whatsapp-evidence/')));
  assert.ok(original.items.some(o=>o.conflictGrains.length===1));
+ assert.ok(original.items.every(o=>o.mediaKind==='image'));
+ const conflict=original.items.find(o=>o.conflictGrains.length===1).conflictGrains[0];
+ assert.ok(conflict.variants.some(v=>v.value===1.2&&v.rows===2));assert.ok(conflict.variants.some(v=>v.value===1.25&&v.rows===1));
+ assert.ok(conflict.variants.every(v=>v.value!==1.225));
  assert.doesNotMatch(JSON.stringify(result),new RegExp(h1+'|'+h2+'|storage_path'));
  const map=new Map([...input.sources].map(([key,src])=>[key,{...src,available:false}]));
  const inaccessible=projectLabReview({...input,sources:map,filters:params()}).grainSummary.originals;
