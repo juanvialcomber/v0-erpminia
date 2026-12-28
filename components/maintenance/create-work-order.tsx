@@ -1,6 +1,7 @@
 'use client';
 import { chileTodayDateKey } from '@/lib/maintenance/work-order-calendar-date.mjs';
 import { workOrderScopeViolation } from '@/lib/maintenance/work-order-scope.mjs';
+import { materialReferenceLabel, parseMaterialCatalog, type MaterialCatalogItem } from '@/lib/maintenance/material-catalog-contract';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -44,16 +45,6 @@ type Assignee = {
   id: string;
   full_name: string;
   role_title: string | null;
-};
-
-type MaterialCatalogItem = {
-  productId: string;
-  productCode: string | null;
-  productName: string | null;
-  family: string | null;
-  unit: string | null;
-  quantityAvailable: number;
-  warehouses: string[];
 };
 
 type PlannedMaterial = MaterialCatalogItem & {
@@ -171,7 +162,7 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
   const viewerPersonName = String(viewerContext?.personName || '');
   const { data: assigneeData, error: assigneeError, isLoading: assigneesLoading } = useSWR('/api/maintenance/assignees', fetcher, { revalidateOnFocus: false });
   const normalizedMaterialQuery = materialQuery.trim();
-  const { data: materialData, isLoading: materialsLoading } = useSWR(
+  const { data: materialData, error: materialsError, isLoading: materialsLoading, mutate: retryMaterials } = useSWR(
     normalizedMaterialQuery.length >= 2 ? `/api/maintenance/material-catalog?q=${encodeURIComponent(normalizedMaterialQuery)}` : null,
     fetcher,
     { revalidateOnFocus: false },
@@ -186,7 +177,8 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
     .filter((asset) => !workshopSite || !workshopSiteFromKnownLocation(asset.specs?.location) || workshopSiteFromKnownLocation(asset.specs?.location) === workshopSite), [data, workshopSite]);
   const assignees = useMemo(() => (Array.isArray(assigneeData?.assignees) ? (assigneeData.assignees as Assignee[]) : [])
     .filter((person) => !workshopSite || !workshopSiteFromRoleTitle(person.role_title) || workshopSiteFromRoleTitle(person.role_title) === workshopSite), [assigneeData, workshopSite]);
-  const materialRows = useMemo(() => (Array.isArray(materialData?.rows) ? (materialData.rows as MaterialCatalogItem[]) : []), [materialData]);
+  const materialCatalog = useMemo(() => materialData === undefined ? { rows: [], invalid: false } : parseMaterialCatalog(materialData), [materialData]);
+  const materialRows = materialCatalog.rows;
   const selectedAsset = assets.find((asset) => asset.id === canonicalAssetId) || null;
   const filteredAssets = useMemo(() => {
     const needle = assetQuery.trim().toLowerCase();
@@ -548,7 +540,7 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
           <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
         </summary>
         <div className="space-y-4 border-t px-5 py-5">
-          <p className="text-sm text-muted-foreground">Selecciona lo que debería estar disponible para ejecutar la OT. No descuenta stock todavía.</p>
+          <p className="text-sm text-muted-foreground">Selecciona los insumos requeridos para ejecutar la OT. La referencia Laudus no acredita disponibilidad física. No reserva ni descuenta stock.</p>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_100px]">
             <div className="space-y-2">
               <Label htmlFor="material-search">Buscar insumo</Label>
@@ -561,16 +553,20 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
           </div>
           {normalizedMaterialQuery.length >= 2 ? (
             <div className="max-h-56 overflow-y-auto rounded-md border bg-card">
-              {materialsLoading ? <p className="p-3 text-sm text-muted-foreground">Buscando insumos…</p> : materialRows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">Sin coincidencias.</p> : materialRows.map((item) => (
+              {materialsLoading ? <p role="status" className="p-3 text-sm text-muted-foreground">Buscando insumos…</p> : materialsError || materialCatalog.invalid ? (
+                <div role="alert" className="space-y-2 p-3 text-sm">
+                  <p>No se pudo buscar el catálogo de insumos. La OT y los insumos ya seleccionados se conservan.</p>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void retryMaterials()}>Reintentar búsqueda</Button>
+                </div>
+              ) : materialRows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">Sin coincidencias.</p> : materialRows.map((item) => (
                 <button key={item.productId} type="button" onClick={() => addMaterial(item)} className="block w-full border-b px-3 py-2 text-left last:border-b-0 hover:bg-muted/50">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{item.productCode || 'Sin código'} · {item.productName || 'Producto'}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{item.warehouses.length ? item.warehouses.join(', ') : 'Sin bodega informada'}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{materialReferenceLabel(item)}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Disponibilidad física por confirmar</p>
                     </div>
-                    <span className={item.quantityAvailable > 0 ? 'shrink-0 text-xs text-muted-foreground' : 'shrink-0 text-xs text-destructive'}>
-                      {item.quantityAvailable > 0 ? `${item.quantityAvailable} disponibles` : 'Sin stock'}
-                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">Agregar</span>
                   </div>
                 </button>
               ))}
@@ -583,8 +579,9 @@ export function CreateWorkOrder({ locale, dictionary }: { locale: Locale; dictio
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{item.productCode || 'Sin código'} · {item.productName || 'Producto'}</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      Requerido: {item.quantityRequired} {item.unit || 'unid.'} · Stock libre: {item.quantityAvailable}
+                      Requerido: {item.quantityRequired} {item.unit || 'unid.'} · Disponibilidad física por confirmar
                     </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{materialReferenceLabel(item)}</p>
                   </div>
                   <Button type="button" variant="ghost" size="icon-sm" aria-label="Quitar insumo" onClick={() => setPlannedMaterials((current) => current.filter((row) => row.productId !== item.productId))}>
                     <X className="h-4 w-4" />
