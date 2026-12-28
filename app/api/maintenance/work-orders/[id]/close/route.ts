@@ -11,6 +11,29 @@ import {
 } from '@/lib/maintenance/atomic-close-api.mjs';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (process.env.VERCEL_ENV === 'production') {
+    const context = await getOrganizationContext(request);
+    if (!context.ok) return context.response;
+    const { id } = await params;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body.request_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.request_id))
+      return NextResponse.json({error:'Solicitud de cierre inválida.',retryable:false},{status:400});
+    const assigned = await requireAssignedMaintenanceExecution(context, id);
+    if (!assigned.ok) return assigned.response;
+    const { data, error } = await context.supabase.rpc('motil_assigned_technical_close_v1', {
+      p_organization_id: context.organizationId, p_work_order_id: id,
+      p_actor_id: context.userId, p_request_id: body.request_id,
+    });
+    if (error) {
+      if (error.code === '42501') return NextResponse.json({error:'No tienes autorización para cerrar esta OT.',retryable:false},{status:403});
+      if (error.code === 'P0002') return NextResponse.json({error:'No se encontró la OT.',retryable:false},{status:404});
+      if (error.code === '55000') return NextResponse.json({error:'La OT cambió de estado. Actualiza la ficha.',retryable:false},{status:409});
+      return NextResponse.json({error:'No se pudo confirmar el cierre. Reintenta con la misma solicitud.',retryable:true},{status:503});
+    }
+    if (!data || data.order_id !== id || data.request_id !== body.request_id || !/^\d+$/.test(String(data.event_id)))
+      return NextResponse.json({error:'No se pudo confirmar el cierre. Reintenta con la misma solicitud.',retryable:true},{status:503});
+    return NextResponse.json({data:{id,status:'completed'},receipt:data});
+  }
   // The shared Vercel preview can point to production. Fail before even creating
   // the service-role client when a dedicated target has not been verified.
   if (!atomicClosePreviewAllowed(process.env)) {

@@ -1,0 +1,1 @@
+export function currentClosureSnapshot<T extends { closure_sequence?: number | null }>(snapshot: T | null | undefined, closure: { payload?: { technical_close?: boolean; previous_closure_sequence?: number } | null } | null | undefined): T | null;
