@@ -7,3 +7,5 @@ export function executiveSourceGaps(focus:ManagementFocus):string[];
 export function executiveTripPlanSummary(plans:unknown):{named:{mine:string;trips:number}[];unattributed:number}|null;
 export function executiveActionMatches(action:ExecutiveAction,priority:'all'|'critical'|'priority',area:string|null):boolean;
 export function executiveInitialActions(actions:ExecutiveAction[]):ExecutiveAction[];
+
+export function executiveFollowUp(action:ExecutiveAction):{responsible:null;dueDate:null;closureEvidence:null;requiredEvidence:string;state:'Revisión de datos'|'Verificación operacional'};
