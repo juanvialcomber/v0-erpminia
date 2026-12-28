@@ -1,3 +1,4 @@
+import type {MonthEndScenario} from './month-end-scenario.mjs';
 export type ExtractionDoc={source_file:string;period_start:string|null;period_end:string|null};
 export type ExtractionMetric={record_type:string;source_sheet:string|null;source_row:number|null;normalized_values:unknown};
 export type PlantShift={plant_shift_id:string;operation_date:string;shift_code:string;mineral_dry_metric_tons:number|string|null;source_file:string|null;head_grade_pct?:number|string|null;recovery_pct?:number|string|null;contained_feed_cu_metric_tons?:number|string|null;recovered_fine_cu_metric_tons?:number|string|null;fine_state?:string|null};
@@ -7,7 +8,7 @@ export type ExtractionReference={amount:number;unit:string|null;sourceRow?:numbe
 export type ProductionComparison={status:'missing_actual'|'missing_reference'|'unknown_basis'|'different_basis'|'zero_reference'|'comparable'|'mixed_actual_basis'|'mixed_reference_basis';gap:number|null;compliance:number|null};
 export type ProductionProgram={state:'received'|'approved'|'missing'|'conflict'|'unavailable';code:string|null;start:string|null;end:string|null;source:string|null};
 export type MinasPlantaPeriod={
-  month:string;start:string;through:string;generatedAt:string;
+  month:string;start:string;through:string;generatedAt:string;monthEnd?:MonthEndScenario|null;
   extraction:{state:string;value:number|null;unit:'TMS'|'TMH'|'t'|null;comparison:ProductionComparison;source:string|null;expected:ExtractionReference|null;target:ExtractionReference|null;mines:Array<{mine:string;value:number|null;unit:'TMS'|'TMH'|'t'|null;sourceRow:number|null;sheet:string|null;expected:ExtractionReference|null;target:ExtractionReference|null;compliance:number|null;comparison:ProductionComparison}>};
   plant:{state:string;value:number|null;observedSubtotal:number|null;coveredDays:number;expectedDays:number;daily:Array<{day:string;treated:number|null}>;sourceRows?:number|null;gaps:string[];gapDetails?:ShiftCoverageGap[];excludedTrials:number;unit:'TMS'};
   program:ProductionProgram|null;

@@ -6,6 +6,7 @@ import {ArrowRight,Mountain} from 'lucide-react';
 import useSWR from 'swr';
 import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
+import {MonthEndScenarioView} from './month-end-scenario';
 import {MINAS_PLANTA_API,MINAS_PLANTA_PATH,type MinasPlantaPeriod,type ShiftCoverageState,type ExtractionReference,type ProductionComparison} from '@/lib/production/minas-planta-period.mjs';
 
 import {REPORTED_STOCK_API,reportedStockSnapshot,type ReportedStockSnapshot} from '@/lib/production/gerencia-reported-stock.mjs';
@@ -143,6 +144,7 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
               <p className="text-xs text-muted-foreground">Comparación del período, no una conciliación de stock ni una explicación de la diferencia.</p></>:
             <p className="mt-1 text-muted-foreground">{report.reason?reasons[report.reason]:'La comparación no se pudo verificar.'}</p>}
         </div>
+        {report.monthEnd&&<MonthEndScenarioView model={report.monthEnd}/>}
         {workspace&&Boolean(report.plant.daily?.length)&&<details className="rounded-md border p-3">
           <summary className="cursor-pointer text-sm font-medium">Tratamiento diario al mismo corte ({report.plant.coveredDays}/{report.plant.expectedDays} días completos)</summary>
           <dl className="mt-2 divide-y text-xs">{report.plant.daily.map(row=><div key={row.day} className="flex flex-wrap items-center justify-between gap-2 py-2"><dt>{day(row.day)}</dt><dd className="font-medium tabular-nums">{row.treated===null?<Link href={'/dashboard/produccion/planta-metalurgia?date='+encodeURIComponent(row.day)+'#turnos-revision'} className="underline underline-offset-4" prefetch={false}>Revisar turnos</Link>:figure(row.treated,'TMS')}</dd></div>)}</dl>
