@@ -5,6 +5,12 @@ on:
     # 00:17 UTC = 21:17 Chile summer / 20:17 winter; one audit per night.
     - cron: '17 0 * * *'
   workflow_dispatch:
+    inputs:
+      manual_recovery_night:
+        description: 'Owner-approved fallback for Chile night YYYY-MM-DD; blank is diagnostic only'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -97,11 +103,12 @@ jobs:
           compression-level: 0
       - name: Select next approved MOTIL value task
         id: value_plan
-        if: ${{ success() && github.event_name == 'schedule' && github.run_attempt == 1 }}
+        if: ${{ success() && github.run_attempt == 1 && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.actor == 'juanvialcomber' && github.triggering_actor == 'juanvialcomber' && inputs.manual_recovery_night != '')) }}
         env:
           REPORT_PATH: ${{ runner.temp }}/motil-nightly-report.json
           PLAN_PATH: ${{ runner.temp }}/motil-nightly-value-plan.json
           GH_READ_TOKEN: ${{ github.token }}
+          MOTIL_MANUAL_RECOVERY_NIGHT: ${{ inputs.manual_recovery_night }}
         run: node scripts/motil-nightly-value-plan.mjs
       - name: Save MOTIL value plan
         if: ${{ success() && steps.value_plan.outcome == 'success' }}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createReport,CHECKS} from '../scripts/motil-nightly-report.mjs';
-import {chooseValue,greenNight,validateManifest,auditNight} from '../scripts/motil-nightly-value-plan.mjs';
+import {chooseValue,greenNight,validateManifest,auditNight,manualRecoveryRun} from '../scripts/motil-nightly-value-plan.mjs';
 
 const manifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
 const sha='a'.repeat(40);
@@ -90,13 +90,15 @@ test('manifest rejects duplicate tasks, path traversal, migrations and workflow 
   }
   assert.throws(()=>validateManifest({...manifest,tasks:[manifest.tasks[0],manifest.tasks[0]]}));
 });
-test('keeps a single existing job/build and read-only planning; only on successful scheduled first attempt',()=>{
+test('keeps a single existing job/build and read-only planning; natural first attempt or explicit owner fallback only',()=>{
   const w=readFileSync(new URL('../.github/workflows/motil-nightly-quality.yml',import.meta.url),'utf8');
   assert.equal((w.match(/runs-on:/g)||[]).length,1);
   assert.equal((w.match(/run: pnpm build\b/g)||[]).length,1);
   assert.match(w,/pull-requests: read/);
   assert.match(w,/cron: '17 0 \* \* \*'/);assert.doesNotMatch(w,/^\s+timezone:/m);
-  assert.match(w,/id: value_plan\s+if: \$\{\{ success\(\) && github\.event_name == 'schedule' && github\.run_attempt == 1 \}\}/);
+  assert.match(w,/id: value_plan\s+if: \$\{\{ success\(\) && github\.run_attempt == 1 && \(github\.event_name == 'schedule' \|\| \(github\.event_name == 'workflow_dispatch' && github\.actor == 'juanvialcomber' && github\.triggering_actor == 'juanvialcomber' && inputs\.manual_recovery_night != ''\)\) \}\}/);
+  assert.match(w,/manual_recovery_night:\s+description:[^\n]+\s+required: false\s+type: string\s+default: ''/);
+  assert.match(w,/MOTIL_MANUAL_RECOVERY_NIGHT: \$\{\{ inputs\.manual_recovery_night \}\}/);
   assert.match(w,/motil-nightly-value-plan-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/);
   assert.doesNotMatch(w,/contents: write|pull-requests: write|issues: write|MOONSHOT|OPENROUTER|OPENAI_API_KEY/);
 });
@@ -136,4 +138,24 @@ test('report cannot adopt a different UTC occurrence or be generated before the 
  assert.equal(greenNight(report,{...run,createdAt:'2026-12-25T00:17:00Z'},now),false);
  assert.equal(greenNight(report,{...run,createdAt:'2026-12-26T02:00:00Z'},now),false);
  assert.equal(greenNight(report,{...run,createdAt:null},now),false);
+});
+
+test('manual producer requires explicit owner input and REST-verified actual actors; ordinary diagnostic remains read-only',async()=>{
+ const manualRun={...run,id:'456',event:'workflow_dispatch',createdAt:'2026-12-26T01:20:00Z',
+   actor:'juanvialcomber',triggeringActor:'juanvialcomber',manualRecoveryNight:'2026-12-25'};
+ const manualReport={...report,trigger:'workflow_dispatch',runId:'456'};
+ assert.equal(manualRecoveryRun(manualRun),true);
+ const result=await choose({run:manualRun,report:manualReport});
+ assert.equal(result.status,'candidate');
+ assert.deepEqual(result.manualRecovery,{night:'2026-12-25',actor:'juanvialcomber'});
+ for(const patch of [{manualRecoveryNight:''},{manualRecoveryNight:'2026-12-24'},{actor:'other'},
+  {triggeringActor:'other'},{triggeringActor:undefined},{attempt:2},{createdAt:'2026-12-26T01:31:00Z'}]){
+   const denied=await choose({run:{...manualRun,...patch},report:manualReport});
+   assert.equal(denied.reason,'invalid_or_incomplete_night');
+ }
+ assert.ok(!Object.hasOwn(await choose(),'manualRecovery'));
+ const blocked=await choose({run:manualRun,report:manualReport,read:reader({history:async branch=>
+  branch.endsWith(manifest.tasks[1].id)?[{state:'closed',created_at:'2026-12-26T01:40:00Z'}]:[]})});
+ assert.equal(blocked.reason,'already_proposed_tonight');
+ assert.equal((await choose({run:manualRun,report:{...manualReport,counts:{passed:9,failed:0,incomplete:1}}})).reason,'invalid_or_incomplete_night');
 });

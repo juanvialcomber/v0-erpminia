@@ -1,6 +1,6 @@
 # MOTIL · programación nocturna por bloques de una hora
 
-El chequeo único de las 00:17 UTC (21:17 Chile en verano, 20:17 en invierno) conserva un solo job/build. Luego de aprobar los diez controles de calidad y solo en el primer intento programado, selecciona hasta tres funcionalidades reales, ordenadas por prioridad, de un manifiesto revisado por el dueño. Las rutas de cada bloque deben ser disjuntas; no se inventan tareas. Hoy hay tres candidatas verificadas: Geología, Planta y Minas (MIN-02, exportación del listado de excepciones visible). Ninguna comparte archivos ni cambia datos oficiales.
+El chequeo único de las 00:17 UTC (21:17 Chile en verano, 20:17 en invierno) conserva un solo job/build. Luego de aprobar los diez controles de calidad, en el primer intento programado o en el fallback manual explícito aquí descrito, selecciona hasta tres funcionalidades reales, ordenadas por prioridad, de un manifiesto revisado por el dueño. Las rutas de cada bloque deben ser disjuntas; no se inventan tareas. Hoy hay tres candidatas verificadas: Geología, Planta y Minas (MIN-02, exportación del listado de excepciones visible). Ninguna comparte archivos ni cambia datos oficiales.
 
 El ejecutor ChatGPT/Codex despierta a las 23:15, 00:15 y 01:15 de Chile. Cada bloque es `[inicio, siguiente :15)`, hasta las 02:15 exclusivas; los minutos previos a cada corte pertenecen al bloque anterior, no habilitan una reserva nueva. Usa únicamente el recibo de la noche asociada a esa ocurrencia UTC, aunque la fecha civil cambie. Una auditoría que llega antes de terminar los bloques puede admitir trabajo pendiente en el siguiente bloque; fuera de la ventana el guard mantiene el bloqueo. El primer bloque crea una rama estable `codex/motil-value-<primer-id>` y un único PR en borrador. Los siguientes bloques se agregan como commits separados al mismo PR **solo** si el SHA del bloque anterior tiene CI completo verde, el PR sigue draft, main es idéntico al del recibo y los archivos son disjuntos. Revalidar todos los permisos y no tocar #311. Máximo tres bloques; no correr CI artificial ni abrir más PR. El único merge es decisión de Juan; si mergea antes de terminar, el worker detiene la noche. 
 
@@ -37,3 +37,73 @@ crons ni activa la recuperación. La prueba de deduplicación cubre la secuencia
 de evidencia; no certifica transacciones atómicas en GitHub ni amplía mandatos.
 El próximo paso es una habilitación explícita y disparador de solo lectura
 que observe el recibo natural, respetando PP desde las 04:45 Chile.
+
+
+## Fallback de auditoría manual autorizado (no cambia el cron)
+
+Esta ruta es **opt-in**, no una conversión de una corrida diagnóstica. Cuando
+GitHub no inicia la corrida de la noche, Juan puede ejecutar desde GitHub
+Actions el workflow actual en `main`, ingresando `manual_recovery_night`
+con la fecha Chile de la noche (YYYY-MM-DD). Vacío conserva el diagnóstico
+ordinario sin plan de valor. No se ejecuta una nueva auditoría si existe un
+recibo natural elegible. No usar reruns/attempt 2, otro actor, ref o SHA.
+El workflow comprueba el actor y triggering_actor del propietario en el
+contexto de GitHub y en REST, la fecha a partir de created_at y los diez
+controles. Produce los mismos artefactos de informe y plan, con la marca
+`manualRecovery: {night, actor: "juanvialcomber"}` solamente para ese candidato.
+No se modifica el evento, no se añaden permisos, cron ni jobs, ni se usa QA
+de otros commits. El informe manual ordinario no adquiere esa propiedad.
+
+El guard `chooseHourlyBlock` sigue siendo una función pura y no autentica
+por sí mismo ninguna prueba externa. Antes de **cualquier** reserva,
+para ambos carriles, el ejecutor debe recuperar **todos** los runs relevantes
+del workflow exacto de esa noche, con sus páginas, jobs y artefactos,
+incluidos los disparos manuales. Debe comprobar repositorio, path y ref
+exactos mediante REST, identidad de artifacts (run, intento, SHA), informe
+verde y plan candidato generado por ese mismo workflow; ni los outputs
+supuestos ni un resultado verde de otro job son una prueba.
+
+Nuevos argumentos de la función:
+- `auditInventoryComplete: true` únicamente con inventario completo y
+  verificable; `auditRuns`: array de objetos normalizados de esa noche:
+  `{id: String(run.id), attempt: run.run_attempt, sha: run.head_sha,
+  event: run.event, createdAt: run.created_at, status, conclusion, candidate}`.
+  `candidate: true` exige el run completo y verde, intento 1, todos los jobs
+  y artefactos exactos/verificados, más plan candidato; `false` exige prueba
+  terminal de ausencia de candidato (p. ej., diagnóstico ordinario sin plan);
+  `null` indica pendiente o evidencia no verificable. No omitir candidatos
+  ya adquiridos aunque llegue el cron natural después.
+- Para el manual: `audit.actor`, `audit.triggeringActor` desde REST,
+  `audit.manualRecoveryNight` de la marca del plan verificado, `audit.createdAt`,
+  `audit.reportGeneratedAt`, `plan.generatedAt` (orden estricto y antigüedad
+  del informe no superior a 90 minutos). `manualAuthorization` es la decisión
+  **independientemente verificada** del dueño de usar ese recibo, con
+  `{ownerApproved: true, night, runId, baseSha, manifestDigest, expiresAt}`
+  exactos del candidato; no construirla solo desde un resultado de QA, ni
+  deducirla de la aprobación de un PR. Fijar la expiración de acuerdo al
+  alcance explícito de la autorización y nunca más tarde de las 04:00 Chile.
+
+La primera reserva toma el candidato elegible más antiguo del **main exacto**,
+ordenando createdAt y el ID numérico. Si un run anterior sigue sin
+clasificarse, HOLD hasta verificarlo; no suponer fallas ni inventar candidatos.
+El ejecutor relee el inventario y debe usar creación atómica de rama y CAS
+del ref como antes. Una vez reservado, `MOTIL_VALUE_RUN`,
+`MOTIL_VALUE_NIGHT`, `MOTIL_VALUE_BASE` y la historia all-state impiden
+cambiar al run tardío, crear otra rama o volver a reclamar un slot. Si el
+run natural aparece después, el PR ya reservado continúa exclusivamente
+desde el recibo original mientras siga vigente; un plan de otro run no
+puede anexarse. Si una reserva no tiene su commit, detener. No se abre otra
+rama/PR aunque falten bloques. No habilitar un cuarto bloque.
+La fecha/hora de fin es la más temprana entre fin del slot, expiración
+aprobada y 90 minutos desde el informe; revalidar antes de cada efecto.
+Para usar 03:00–04:00 se necesita además `recoveryAuthorization` explícito
+del dueño: el permiso de fallback manual no extiende los horarios normales.
+
+Este cambio requiere actualizar el lector externo de los cuatro slots antes
+de habilitarlo: recuperar ambos tipos de runs, clasificar exactos artefactos,
+pasar los nuevos argumentos y no seleccionar por horario ni por conveniencia.
+Al probar el cambio en PR, el recibo de main anterior no autoriza el nuevo SHA:
+solo después de merge (con revisión de Juan) se puede iniciar un nuevo run
+explícito para el SHA vigente. No hacer merge ni volver a ejecutar esta noche
+solo para simular que el atraso ya está resuelto. No se toca Monitor, producción,
+Worker de QA ni crons.
