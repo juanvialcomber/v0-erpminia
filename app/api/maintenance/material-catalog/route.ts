@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS } from '@/lib/api/module-access';
+import type { MaterialCatalogItem } from '@/lib/maintenance/material-catalog-contract';
 
 type Product = {
   id: string;
@@ -41,16 +42,26 @@ export async function GET(request: NextRequest) {
     // inventory_intelligence_position_v1 derives "quantity_available" from
     // legacy inventory snapshots without deducting reservations. It is NOT
     // an authoritative source of stock free for an OT.
-    const { data: productData, error: productError } = await context.supabase
+    const catalog = () => context.supabase
       .from('canonical_products_v1')
       .select('id,product_code,name,family,unit')
       .eq('organization_id', context.organizationId)
-      .eq('is_active', true)
-      .or(`product_code.ilike.%${safe}%,name.ilike.%${safe}%`)
-      .limit(80);
-    if (productError) throw productError;
+      .eq('is_active', true);
 
-    const products = (productData || []) as Product[];
+    // A complete SKU must not disappear behind the broad search's 80-row cap.
+    // For code-like input, return exact case-insensitive matches first. Only
+    // when there is no exact match, search code and name via the usual limit.
+    let products: Product[] = [];
+    if (/^[a-z0-9-]+$/i.test(safe) && /\d/.test(safe)) {
+      const exact = await catalog().ilike('product_code', safe).limit(20);
+      if (exact.error || !Array.isArray(exact.data)) throw exact.error || new Error('Invalid catalog response');
+      products = exact.data as Product[];
+    }
+    if (!products.length) {
+      const broad = await catalog().or(`product_code.ilike.%${safe}%,name.ilike.%${safe}%`).limit(80);
+      if (broad.error || !Array.isArray(broad.data)) throw broad.error || new Error('Invalid catalog response');
+      products = broad.data as Product[];
+    }
     const productIds = [...new Set(products.map((product) => product.id).filter(Boolean))];
     const observations = new Map<string, CentralStockObservation[]>();
     let stockEvidenceAvailable = true;
@@ -62,12 +73,12 @@ export async function GET(request: NextRequest) {
         .eq('organization_id', context.organizationId)
         .in('canonical_product_id', productIds)
         .limit(300);
-      if (stockError) {
+      if (stockError || !Array.isArray(stockData)) {
         // The material master may still be searched when Laudus is unavailable.
         // Degrade to unknown reference stock, never to zero/free availability.
         stockEvidenceAvailable = false;
         console.error('[maintenance/material-catalog] No se pudo consultar el corte Laudus Central', {
-          code: stockError.code || 'UNKNOWN',
+          code: stockError?.code || 'UNKNOWN',
         });
       } else {
         for (const item of (stockData || []) as CentralStockObservation[]) {
@@ -80,7 +91,7 @@ export async function GET(request: NextRequest) {
     }
 
     const needle = safe.toLowerCase();
-    const rows = products.map((product) => {
+    const rows = products.map((product): MaterialCatalogItem => {
       const matches = observations.get(product.id) || [];
       const conflict = matches.length > 1 ||
         matches.some((item) => item.product_reconciliation_status === 'identity_conflict');

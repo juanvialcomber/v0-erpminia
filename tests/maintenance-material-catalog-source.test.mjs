@@ -19,16 +19,16 @@ const oneObservation = {
   source_date_to: '2026-11-22T09:00:00Z', laudus_synced_at: '2026-11-22T09:05:00Z',
 };
 
-function buildCase({ level = 'LEC', search = 'aceite', stockRows = [oneObservation], stockError = null, products = [oneProduct] } = {}) {
+function buildCase({ level = 'LEC', search = 'aceite', stockRows = [oneObservation], stockError = null, products = [oneProduct], exactProducts = products, productError = null } = {}) {
   const calls = [];
   const responses = {
-    canonical_products_v1: { data: products, error: null },
+    canonical_products_v1: { data: products, error: productError },
     laudus_central_warehouse_stock_reconciliation_v1: { data: stockRows, error: stockError },
   };
   const supabase = {
     from(table) {
       calls.push({ table });
-      const result = responses[table];
+      let result = responses[table];
       if (!result) throw new Error('Unexpected stock lookup: ' + table);
       return {
         select() { return this; },
@@ -38,6 +38,10 @@ function buildCase({ level = 'LEC', search = 'aceite', stockRows = [oneObservati
           return this;
         },
         or(filter) { calls.push({ filter }); return this; },
+        ilike(column, value) {
+          assert.equal(table, 'canonical_products_v1'); assert.equal(column, 'product_code');
+          calls.push({ exact: value }); result = { data: exactProducts, error: productError }; return this;
+        },
         in(column, ids) {
           assert.equal(column, 'canonical_product_id');
           assert.deepEqual(Array.from(ids), [PRODUCT]);
@@ -136,4 +140,30 @@ test('PostgREST syntax characters are removed from the search filter', async () 
   const filters = c.calls.filter((call) => call.filter).map((call) => call.filter);
   assert.equal(filters.length, 1);
   assert.equal(filters[0], 'product_code.ilike.%aceite otro eq admin%,name.ilike.%aceite otro eq admin%');
+});
+
+test('exact case-insensitive SKU lookup is not truncated by broad result cap and preserves read/edit permissions', async () => {
+  const filter = { ...oneProduct, product_code: 'FILTRO0169', name: 'Filtro sintético' };
+  for (const level of ['ED','LEC']) {
+    const c = buildCase({ level, search: 'filtro0169', exactProducts: [filter],
+      products: [], stockRows: [{...oneObservation, laudus_stock: 1}] });
+    const result = await c.run();
+    assert.equal(result.status, 200);
+    assert.equal(result.body.rows[0].productCode, 'FILTRO0169');
+    assert.equal(result.body.rows[0].observedLaudusQuantity, 1);
+    assert.equal(Object.hasOwn(result.body.rows[0], 'quantityAvailable'), false);
+    assert.equal(c.calls.find(call=>call.exact)?.exact, 'filtro0169');
+    assert.ok(!c.calls.some(call=>call.filter));
+  }
+  const c=buildCase({level:'ED',search:'filtro016',exactProducts:[],products:[filter]});
+  const result=await c.run();
+  assert.equal(result.body.rows[0].productCode,'FILTRO0169');
+  assert.ok(c.calls.some(call=>call.filter));
+});
+test('catalog source failure is an error and no match is an empty successful result', async () => {
+  const failure=await buildCase({productError:{code:'TEST',message:'synthetic error'}}).run();
+  assert.equal(failure.status,500);
+  assert.equal(Object.hasOwn(failure.body,'rows'),false);
+  const empty=await buildCase({products:[]}).run();
+  assert.equal(empty.status,200);assert.equal(empty.body.rows.length,0);
 });
