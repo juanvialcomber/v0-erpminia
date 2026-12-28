@@ -1,3 +1,4 @@
+import { currentClosureSnapshot } from '@/lib/maintenance/closure-cost-cycle.mjs';
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
 
   try {
-    const [{ data: cost, error: costError }, { data: snapshots, error: snapshotError }] = await Promise.all([
+    const [{ data: cost, error: costError }, { data: snapshots, error: snapshotError }, {data: closeEvents, error: closeEventError}] = await Promise.all([
       context.supabase
         .from('work_order_final_cost_v1')
         .select('*')
@@ -26,11 +27,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         .eq('work_order_id', id)
         .order('closure_sequence', { ascending: false })
         .limit(1),
+      context.supabase.from('work_order_events').select('payload').eq('organization_id',context.organizationId).eq('work_order_id',id).eq('event_type','work_order_closed').order('id',{ascending:false}).limit(1),
     ]);
     if (costError) throw costError;
     if (snapshotError) throw snapshotError;
+    if (closeEventError) throw closeEventError;
     if (!cost) return NextResponse.json({ error: 'No se encontró la orden de trabajo' }, { status: 404 });
-    const snapshot=snapshots?.[0] || null;
+    const snapshot=currentClosureSnapshot(snapshots?.[0],closeEvents?.[0]);
     const closed=cost.status==='completed';
     const source=closed?snapshot:cost;
     const conflict=closed?snapshot?.external_cost_basis==='conflict':cost.external_cost_conflict===true;

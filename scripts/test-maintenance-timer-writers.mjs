@@ -66,12 +66,55 @@ test('MB-11 timer/switch/recovery SQL on disposable actual PostgreSQL only',asyn
   const proof=(await admin.query("SELECT current_database() db,current_setting('data_directory') dir,inet_server_addr() IS NULL AS local_socket")).rows[0];
   assert.equal(proof.db,'postgres');assert.equal(proof.local_socket,true);assert.equal(realpathSync(proof.dir),realpathSync(dirname(socket)+'/data'));
   await admin.query('CREATE DATABASE '+database);created=true;c=new pg.Client({...config,database});await c.connect();
-  for(const path of ['scripts/fixtures/maintenance-close-real-schema.sql','docs/production/sql/maintenance-close-atomic-v2.review.sql','scripts/fixtures/maintenance-close-preview-schema.sql','docs/production/sql/maintenance-fluid-writers-v2.review.sql','docs/production/sql/maintenance-photo-writer-v2.review.sql','docs/production/sql/maintenance-plan-runtime-writers-v2.review.sql','docs/production/sql/maintenance-close-preview-v1.review.sql','scripts/fixtures/maintenance-close-preview-timer-schema.sql','docs/production/sql/maintenance-workshop-scope-v2.review.sql','docs/production/sql/maintenance-timer-writers-v2.review.sql'])await c.query(sql(path));
+  for(const path of ['scripts/fixtures/maintenance-close-real-schema.sql','docs/production/sql/maintenance-close-atomic-v2.review.sql','scripts/fixtures/maintenance-close-preview-schema.sql','docs/production/sql/maintenance-fluid-writers-v2.review.sql','docs/production/sql/maintenance-photo-writer-v2.review.sql','docs/production/sql/maintenance-plan-runtime-writers-v2.review.sql','docs/production/sql/maintenance-close-preview-v1.review.sql','scripts/fixtures/maintenance-close-preview-timer-schema.sql','docs/production/sql/maintenance-workshop-scope-v2.review.sql','docs/production/sql/maintenance-timer-writers-v2.review.sql','scripts/fixtures/maintenance-technical-close-schema.sql','supabase/migrations/20261228150954_assigned_timer_execution.sql'])await c.query(sql(path));
   for(const [a,o,p] of [[actor,org,person],[otherActor,org,otherPerson],[foreignActor,foreignOrg,id()]]){
    await c.query("INSERT INTO profiles(id,organization_id,role,status) VALUES($1,$2,'tecnico','active')",[a,o]);
    await c.query("INSERT INTO people(id,organization_id,profile_id,employment_status) VALUES($1,$2,$3,'active')",[p,o,a]);
   }
   await setActor(c);
+  await t.test('assigned mechanic resumes and pauses without a reason; unrelated actor is denied',async()=>{
+   const {order}=await seed(c,{timerState:'paused',seconds:55022});
+   const action=(type,who=actor)=>c.query('SELECT public.motil_assigned_timer_action_v1($1,$2,$3,$4,NULL,NULL) AS data',[org,order,type,who]);
+   const resumed=await action('resume');assert.equal(resumed.rows[0].data.timer_status,'running');assert.equal(resumed.rows[0].data.total_seconds,55022);
+   const paused=await action('pause');assert.equal(paused.rows[0].data.timer_status,'paused');
+   await assert.rejects(action('resume',otherActor),/TIMER_ACTOR_DENIED/);
+   assert.equal(await events(c,order),2);
+   const stale=await seed(c,{timerState:'running',hoursAgo:13,seconds:120});
+   const stopped=await actionFor(stale.order,'pause');assert.equal(stopped.rows[0].data.time_review_required,true);assert.equal(stopped.rows[0].data.total_seconds,120);
+   async function actionFor(ot,type){return c.query('SELECT public.motil_assigned_timer_action_v1($1,$2,$3,$4,NULL,NULL) AS data',[org,ot,type,actor]);}
+  });
+  await t.test('linked application identity can close its uniquely assigned order',async()=>{
+   const alias=id(),auth=id(),{order}=await seed(c,{timerState:'idle'});
+   await c.query("INSERT INTO profiles(id,organization_id,role,status) VALUES($1,$2,'tecnico','active')",[alias,org]);
+   await c.query('INSERT INTO auth_profile_identity_links(auth_user_id,profile_id) VALUES($1,$2),($1,$3)',[auth,actor,alias]);
+   await c.query('UPDATE people SET profile_id=$1 WHERE id=$2',[alias,person]);
+   try {
+    const closed=await c.query('SELECT public.motil_assigned_technical_close_v1($1,$2,$3,$4) AS data',[org,order,actor,id()]);
+    assert.equal(closed.rows[0].data.order_id,order);
+   } finally {
+    await c.query('UPDATE people SET profile_id=$1 WHERE id=$2',[actor,person]);
+    await c.query('DELETE FROM auth_profile_identity_links WHERE auth_user_id=$1',[auth]);
+    await c.query('DELETE FROM profiles WHERE id=$1',[alias]);
+   }
+  });
+  await t.test('assigned close is retryable and keeps old cycle cost out of current cost',async()=>{
+   await c.query('CREATE TRIGGER fixture_preventive BEFORE UPDATE OF status ON public.maintenance_work_orders FOR EACH ROW EXECUTE FUNCTION public.advance_hour_schedule_on_work_order_close_v1()');
+   const {order}=await seed(c,{timerState:'paused',workType:'corrective'}),request=id(),schedule=id();
+   await c.query("INSERT INTO work_order_closure_cost_snapshots(organization_id,work_order_id,closure_sequence,total_cost,closed_at) VALUES($1,$2,1,900,now()-interval '1 day')",[org,order]);
+   await c.query('INSERT INTO preventive_maintenance_schedules(id,generated_work_order_id,enabled,frequency_hours,next_due_meter) VALUES($1,$2,true,100,500)',[schedule,order]);
+   const close=()=>c.query('SELECT public.motil_assigned_technical_close_v1($1,$2,$3,$4) AS data',[org,order,actor,request]);
+   assert.equal((await close()).rows[0].data.idempotent,false);
+   assert.equal((await close()).rows[0].data.idempotent,true);
+   assert.equal((await c.query('SELECT count(*)::int n FROM maintenance_cost_intelligence_base_v1 WHERE work_order_id=$1',[order])).rows[0].n,0);
+   for(const view of ['maintenance_reliability_base_v1','maintenance_corrective_runtime_events_v1']) assert.equal((await c.query('SELECT count(*)::int n FROM '+view+' WHERE work_order_id=$1',[order])).rows[0].n,0);
+   const pending=(await c.query('SELECT generated_work_order_id,next_due_meter FROM preventive_maintenance_schedules WHERE id=$1',[schedule])).rows[0];
+   assert.equal(pending.generated_work_order_id,order);assert.equal(Number(pending.next_due_meter),500);
+   assert.equal((await c.query("SELECT count(*)::int n FROM work_order_events WHERE work_order_id=$1 AND event_type='preventive_meter_review_required'",[order])).rows[0].n,1);
+   await c.query('INSERT INTO work_order_closure_cost_snapshots(organization_id,work_order_id,closure_sequence,total_cost,closed_at) VALUES($1,$2,2,1000,now())',[org,order]);
+   assert.equal(Number((await c.query('SELECT total_cost FROM maintenance_cost_intelligence_base_v1 WHERE work_order_id=$1',[order])).rows[0].total_cost),1000);
+   for(const view of ['maintenance_reliability_base_v1','maintenance_corrective_runtime_events_v1']) assert.equal(Number((await c.query('SELECT total_cost FROM '+view+' WHERE work_order_id=$1',[order])).rows[0].total_cost),1000);
+   await c.query('DROP TRIGGER fixture_preventive ON public.maintenance_work_orders');
+  });
   await t.test('service-only readiness and direct actor validation',async()=>{
    const ready=(await c.query("SELECT public.motil_timer_writer_preview_ready_v1() AS ready,has_function_privilege('authenticated','public.motil_timer_writer_preview_ready_v1()','EXECUTE') AS auth")).rows[0];
    assert.equal(ready.ready,true);assert.equal(ready.auth,false);

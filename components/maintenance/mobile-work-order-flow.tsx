@@ -26,6 +26,7 @@ type EvidenceResponse = {
 };
 
 type TimerResponse = {
+  directCloseEnabled?: boolean;
   current?: {
     timer_status?: 'idle' | 'running' | 'paused';
     timer_start_time?: string | null;
@@ -118,6 +119,7 @@ export function MobileWorkOrderFlow({
   onWorkOrderChange: () => Promise<unknown> | void;
 }) {
   const router = useRouter();
+  const closeRequest = useRef<string | null>(null);
   const hasCanonicalAssignee = Boolean(assignedPersonId);
   const { data: assignedWork, error: assignedWorkError, mutate: refreshAssignedWork } = useSWR<AssignedWorkResponse>(
     canEdit && hasCanonicalAssignee && status !== 'completed' ? '/api/maintenance/my-work' : null,
@@ -202,6 +204,7 @@ export function MobileWorkOrderFlow({
     const response = await fetch(url, { credentials: 'include', ...options });
     const payload = await response.json().catch(() => null);
     if (!response.ok) throw new Error(payload?.error || 'No se pudo guardar el cambio.');
+    return payload;
   }
 
   async function uploadEvidence(files: FileList | null) {
@@ -314,11 +317,12 @@ export function MobileWorkOrderFlow({
     setBusy(true);
     setMessage(null);
     try {
-      await request(`/api/maintenance/work-orders/${workOrderId}/timer`, {
+      const result = await request(`/api/maintenance/work-orders/${workOrderId}/timer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, notes: notes || null }),
       });
+      if (result?.time_review_required) toast.warning('El cronómetro se detuvo. El tramo prolongado quedó pendiente de revisión.');
       await mutate();
       if (action === 'pause') {
         setShowPauseForm(false);
@@ -333,15 +337,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function pauseWork() {
-    if (!pauseReason) {
-      setMessage('Selecciona el motivo de la pausa.');
-      return;
-    }
-    if ((pauseReason === 'Otro' || pauseReason === 'Entró una OT más crítica') && !pauseDetail.trim()) {
-      setMessage('Describe el motivo de la pausa.');
-      return;
-    }
-    const notes = pauseDetail.trim() ? `${pauseReason} — ${pauseDetail.trim()}` : pauseReason;
+    const notes = [pauseReason, pauseDetail.trim()].filter(Boolean).join(' — ');
     await timerAction('pause', notes);
   }
 
@@ -377,16 +373,21 @@ export function MobileWorkOrderFlow({
     setBusy(true);
     setMessage(null);
     try {
-      if (timerStatus === 'running' || timerStatus === 'paused') {
-        await request(`/api/maintenance/work-orders/${workOrderId}/timer`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'terminate' }),
-        });
+      if (!data?.directCloseEnabled) {
+        if (timerStatus === 'running' || timerStatus === 'paused') await request(`/api/maintenance/work-orders/${workOrderId}/timer`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'terminate'})});
+        router.push(`/dashboard/mantenimiento/ordenes-trabajo/cierre?workOrderId=${encodeURIComponent(workOrderId)}`);
+        return;
       }
-      router.push(`/dashboard/mantenimiento/ordenes-trabajo/cierre?workOrderId=${encodeURIComponent(workOrderId)}`);
+      closeRequest.current ||= window.crypto.randomUUID();
+      await request(`/api/maintenance/work-orders/${workOrderId}/close`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_id: closeRequest.current }),
+      });
+      toast.success('OT cerrada. Los antecedentes pendientes quedan para revisión.');
+      await Promise.all([onWorkOrderChange(), mutate()]);
     } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : 'No se pudo preparar el cierre.');
+      setMessage(cause instanceof Error ? cause.message : 'No se pudo confirmar el cierre. Reintenta.');
+    } finally {
       setBusy(false);
     }
   }
@@ -521,9 +522,9 @@ export function MobileWorkOrderFlow({
             </div>
           </div>
 
-          {currentTimerStale && timerStartTime ? (
+          {!data?.directCloseEnabled && currentTimerStale && timerStartTime ? (
             <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={timerStartTime} onRecovered={refreshAfterRecovery} />
-          ) : status !== 'in_progress' ? (
+          ) : status !== 'in_progress' && status !== 'paused' ? (
             <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignmentReady || Boolean(runningElsewhere)} onClick={() => void startWork()}>
               <CirclePlay className="mr-2 h-5 w-5" />
               {busy ? 'Iniciando...' : 'Iniciar trabajo'}
@@ -545,7 +546,7 @@ export function MobileWorkOrderFlow({
             </Button>
           ) : timerStatus === 'running' && showPauseForm ? (
             <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
-              <label htmlFor="pause-reason" className="text-sm font-medium">Motivo de pausa</label>
+              <label htmlFor="pause-reason" className="text-sm font-medium">Motivo de pausa (opcional)</label>
               <select
                 id="pause-reason"
                 value={pauseReason}
@@ -562,14 +563,14 @@ export function MobileWorkOrderFlow({
                 onChange={(event) => setPauseDetail(event.target.value)}
                 rows={2}
                 maxLength={500}
-                placeholder={pauseReason === 'Otro' || pauseReason === 'Entró una OT más crítica' ? 'Describe el motivo (obligatorio)' : 'Comentario opcional'}
+                placeholder="Comentario opcional"
                 className="flex min-h-16 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               />
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <Button variant="ghost" className="h-11" disabled={busy} onClick={() => { setShowPauseForm(false); setMessage(null); }}>
                   Cancelar
                 </Button>
-                <Button className="h-11" disabled={busy || !pauseReason || ((pauseReason === 'Otro' || pauseReason === 'Entró una OT más crítica') && !pauseDetail.trim())} onClick={() => void pauseWork()}>
+                <Button className="h-11" disabled={busy} onClick={() => void pauseWork()}>
                   <CirclePause className="mr-2 h-4 w-4" />
                   {busy ? 'Pausando...' : 'Confirmar pausa'}
                 </Button>
@@ -590,7 +591,7 @@ export function MobileWorkOrderFlow({
             </div>
           )}
 
-          {status === 'in_progress' && !currentTimerStale ? (
+          {((data?.directCloseEnabled && ['open','assigned','pending','planned','in_progress','paused'].includes(status || '')) || (status === 'in_progress' && !currentTimerStale)) ? (
             <Button size="lg" variant={timerStatus === 'idle' && baseSeconds > 0 ? 'default' : 'outline'} className="h-14 w-full text-base" disabled={busy} onClick={() => void finishWork()}>
               <SquareStop className="mr-2 h-5 w-5" />
               {timerStatus === 'idle' && baseSeconds > 0 ? 'Continuar al cierre' : 'Terminar y cerrar OT'}
@@ -601,7 +602,7 @@ export function MobileWorkOrderFlow({
 
       <p className="flex gap-2 px-2 text-xs leading-5 text-muted-foreground">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-        El cierre requiere causa, acción preventiva, horas reales y evidencia de horómetro cuando corresponda.
+        {data?.directCloseEnabled ? 'Puedes cerrar tu OT. Los antecedentes pendientes quedan para revisión posterior.' : 'El cierre requiere causa, acción preventiva, horas reales y evidencia de horómetro cuando corresponda.'}
       </p>
       {message ? <StatePanel tone="error" title="No se pudo guardar" description={message} /> : null}
     </section>

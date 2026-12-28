@@ -22,7 +22,8 @@ function timerErrorResponse(error: { code?: string; message?: string } | null | 
 }
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if(!atomicClosePreviewAllowed(process.env)){const result=atomicCloseUnavailable();return NextResponse.json(result.body,{status:result.status});}
+  const previewAllowed = atomicClosePreviewAllowed(process.env);
+  if (process.env.VERCEL_ENV !== 'production' && !previewAllowed) { const result=atomicCloseUnavailable(); return NextResponse.json(result.body,{status:result.status}); }
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
 
@@ -36,8 +37,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const body = (await request.json().catch(() => null)) as { action?: string; notes?: string | null; expectedStart?: string; stoppedAt?: string } | null;
   const action = String(body?.action || '');
-  const notes = body?.notes?.trim() || null;
+  const notes = body?.notes?.trim() || (action === 'pause' ? 'Pausa registrada' : null);
   if (!TIMER_ACTIONS.has(action)) return NextResponse.json({ ok: false, error: 'Invalid action' }, { status: 400 });
+  if (process.env.VERCEL_ENV === 'production') {
+    // Production write is confined to the assigned mechanic. Authorization is
+    // checked again under the order lock inside the database function.
+    if (!executionAccess.ok) return executionAccess.response;
+    if (action === 'recover_stale') return NextResponse.json({ ok: false, error: 'La corrección histórica aún no está habilitada.' }, { status: 503 });
+    const { data, error } = await context.supabase.rpc('motil_assigned_timer_action_v1', {
+      p_organization_id: context.organizationId, p_work_order_id: workOrderId,
+      p_action: action, p_actor_id: context.userId,
+      p_actor_name: context.userName || context.userEmail || null, p_notes: notes,
+    });
+    if (error) return timerErrorResponse(error);
+    return NextResponse.json(data);
+  }
   // Only the isolated preview may use the MB-11 candidate. A missing
   // capability must not silently fall through to the legacy timer writer.
   if (process.env.VERCEL_ENV === 'preview') {
@@ -154,6 +168,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const totalMinutes = Math.floor(totalSeconds / 60);
   return NextResponse.json({
     ok: true,
+    directCloseEnabled: process.env.VERCEL_ENV === 'production',
     canEdit: Boolean(workOrder.created_by) && ['open','assigned','pending','planned','in_progress','paused'].includes(String(workOrder.status || '').toLowerCase()) && (assignedExecution.ok || (accessLevel === 'ED' && context.role !== 'tecnico')),
     record_scope: workOrder.created_by ? 'operational' : 'historical',
     current: {

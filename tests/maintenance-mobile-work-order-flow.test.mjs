@@ -22,7 +22,7 @@ test('the terrain flow blocks start before a canonical person is assigned', () =
   assert.match(flow, /canEdit && hasCanonicalAssignee && status !== 'completed'/);
 });
 
-test('the terrain flow preserves the start pause resume and evidence-gated close sequence', () => {
+test('the terrain flow supports start, pause, resume and assigned technical close', () => {
   assert.match(flow, /Iniciar trabajo/);
   assert.match(flow, /Pausar trabajo/);
   assert.match(flow, /Reanudar trabajo/);
@@ -37,7 +37,7 @@ test('the terrain flow preserves the start pause resume and evidence-gated close
   assert.match(flow, /fallbackForm\.append\('file', file\)/);
   assert.doesNotMatch(flow, /Tag de evidencia/);
   assert.doesNotMatch(flow, /evidenceTag/);
-  assert.match(flow, /ordenes-trabajo\/cierre\?workOrderId=/);
-  assert.match(flow, /causa, acción preventiva, horas reales y evidencia de horómetro/);
+  assert.match(flow, /work-orders\/\$\{workOrderId\}\/close/);
+  assert.match(flow, /antecedentes pendientes quedan para revisión/);
   assert.doesNotMatch(flow, /status:\s*'completed'/);
 });
