@@ -8,6 +8,8 @@ import {useModuleAccess} from '@/hooks/use-module-access';
 import {Button} from '@/components/ui/button';
 import {MINAS_PLANTA_API,MINAS_PLANTA_PATH,type MinasPlantaPeriod,type ShiftCoverageState,type ExtractionReference} from '@/lib/production/minas-planta-period.mjs';
 
+import {REPORTED_STOCK_API,reportedStockSnapshot,type ReportedStockSnapshot} from '@/lib/production/gerencia-reported-stock.mjs';
+
 const format=new Intl.NumberFormat('es-CL',{maximumFractionDigits:3});
 const date=new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',dateStyle:'medium'});
 const day=(value:string)=>date.format(new Date(value+'T12:00:00Z'));
@@ -20,6 +22,32 @@ const get=async ([url]:readonly [string,string,string]):Promise<MinasPlantaPerio
   if(!r.ok)throw Error('No se pudo verificar el corte de Minas y Planta.');
   return r.json();
 };
+
+const stockFormat=new Intl.NumberFormat('es-CL',{maximumFractionDigits:2});
+const stockFigure=(n:number|null)=>n===null?'Sin dato':stockFormat.format(n)+' t';
+const getStock=async ([url]:readonly [string,string,string]):Promise<ReportedStockSnapshot|null>=>{
+  const res=await fetch(url,{credentials:'include',cache:'no-store'});
+  if(!res.ok)throw Error('No se pudo consultar el stock.');
+  return reportedStockSnapshot(await res.json());
+};
+function ReportedStock({organizationId,userId}:{organizationId:string;userId:string}){
+  const {data,error,isLoading}=useSWR([REPORTED_STOCK_API,organizationId,userId] as const,getStock,{revalidateOnFocus:true,shouldRetryOnError:false});
+  const stock=error?null:data;
+  return <section aria-label="Stock de mineral informado" className="rounded-md bg-background/50 p-3">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <h3 className="text-sm font-medium">Stock de mineral informado</h3>
+      {stock&&<p className="text-xs text-muted-foreground">Corte: {day(stock.cutoff)} · {stock.age===0?'hoy':stock.age+' días de antigüedad'}</p>}
+    </div>
+    {!stock?<p role="status" className="mt-2 text-xs text-muted-foreground">{error?'No se pudo consultar el stock.':isLoading?'Consultando stock…':'Sin corte de stock verificable.'}</p>:<>
+      <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
+        <div><dt className="text-xs text-muted-foreground">Stock en Planta</dt><dd className="mt-0.5 text-lg font-semibold tabular-nums">{stockFigure(stock.plant)}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Stock mineral total</dt><dd className="mt-0.5 text-lg font-semibold tabular-nums">{stockFigure(stock.total)}</dd></div>
+      </dl>
+      <p className="mt-2 text-xs text-muted-foreground">Fuente: {stock.source}. Saldos informados, no se suman ni equivalen a tratamiento.</p>
+      <Link href={'/dashboard/produccion/minas?date='+encodeURIComponent(stock.cutoff)} prefetch={false} className="inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Ver cierre de stock <ArrowRight aria-hidden="true" className="size-3"/></Link>
+    </>}
+  </section>;
+}
 
 export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=null,focusGaps=false}:{workspace?:boolean;initialMonth?:string;initialCut?:string|null;focusGaps?:boolean}){
   const a=useModuleAccess();
@@ -89,6 +117,7 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
           </ul>
         </details>}
       </>}
+    {!workspace&&<ReportedStock organizationId={a.organizationId!} userId={a.userId!}/>}
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
       {workspace?<><Link href="/dashboard/produccion/minas" className="inline-flex min-h-10 items-center gap-1 underline">Abrir Minas</Link>
         <Link href="/dashboard/produccion/planta-metalurgia" className="inline-flex min-h-10 items-center gap-1 underline">Abrir Planta</Link></>:
