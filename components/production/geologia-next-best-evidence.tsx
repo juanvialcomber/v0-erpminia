@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+import { filterExceptions } from '@/lib/production/geology-exception-filter.mjs';
 import useSWR from 'swr';
 import { CircleDot, Info } from 'lucide-react';
 import { StatePanel } from '@/components/ui/state-panel';
@@ -51,11 +53,13 @@ const priorityLabel: Record<RecoveryPriority, string> = {
 };
 
 export function GeologiaNextBestEvidence() {
+  const [priority, setPriority] = useState('all');
   const { data, error, isLoading } = useSWR<Response>('/api/produccion/geologia/next-best-evidence', fetcher);
 
   if (error) return <StatePanel tone="error" title="No fue posible leer las excepciones" description="La evidencia canónica y la matriz permanecen disponibles; falló sólo esta capa derivada." className="min-h-0 py-5" />;
   if (isLoading || !data) return <StatePanel title="Leyendo evidencia canónica" description="Separando excepciones útiles de límites estructurales de la fuente." className="min-h-0 py-5" />;
 
+  const visible = filterExceptions(data.top, priority);
   return <div className="space-y-5">
     <section className="border-b pb-5">
       <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Excepciones de evidencia</p>
@@ -80,7 +84,16 @@ export function GeologiaNextBestEvidence() {
 
       <section className="overflow-hidden rounded-lg border bg-card">
         <div className="border-b px-5 py-4"><div className="flex items-center gap-2"><CircleDot className="h-4 w-4" /><p className="font-medium">Excepciones revisables</p></div></div>
-        <div className="divide-y">{data.top.map((row, index) => <div key={row.evidence} className="grid gap-3 px-5 py-4 lg:grid-cols-[50px_minmax(220px,1.3fr)_120px_100px_100px_minmax(260px,2fr)]">
+        <div className="flex flex-wrap items-center gap-3 border-b px-5 py-3 text-sm">
+          <label>Prioridad del listado
+            <select className="ml-2 rounded border bg-background p-2" value={priority} onChange={event => setPriority(event.target.value)}>
+              <option value="all">Todas</option>
+              {Object.entries(priorityLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <span role="status">{visible.length} de {data.top.length} excepciones del listado{!visible.length && ' · Sin coincidencias'}</span>
+        </div>
+        <div className="divide-y">{visible.map(({ row, index }: { row: Row; index: number }) => <div key={row.evidence} className="grid gap-3 px-5 py-4 lg:grid-cols-[50px_minmax(220px,1.3fr)_120px_100px_100px_minmax(260px,2fr)]">
           <p className="text-sm font-semibold tabular-nums">#{index + 1}</p>
           <div><p className="font-medium">{row.evidence}</p><p className="mt-1 text-xs text-muted-foreground">{row.pattern_types.join(' · ')}</p></div>
           <div><p className="text-xs text-muted-foreground">Nivel</p><p className="mt-1 text-sm font-medium">{priorityLabel[row.recovery_priority]}</p></div>
