@@ -25,6 +25,7 @@ import { MaintenanceOfflineDraft } from '@/components/maintenance/maintenance-of
 import { MaintenanceOfflinePhotos } from '@/components/maintenance/maintenance-offline-photos';
 import { MaintenanceTerrainPrepare } from '@/components/maintenance/maintenance-terrain-prepare';
 import { MobileWorkOrderFlow } from '@/components/maintenance/mobile-work-order-flow';
+import { TechnicalCloseReconciliation } from '@/components/maintenance/technical-close-reconciliation';
 import { WorkOrderEvidenceAndApproval } from '@/components/maintenance/work-order-evidence-and-approval';
 import { WorkOrderWastePanel } from '@/components/maintenance/work-order-waste-panel';
 import { WorkOrderFluidUsagePanel } from '@/components/maintenance/work-order-fluid-usage-panel';
@@ -188,6 +189,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
             {(workOrder.canonical_asset_id || workOrder.asset_id) ? <Button asChild variant="outline"><Link href={`/dashboard/mantenimiento/equipos/${workOrder.canonical_asset_id || workOrder.asset_id}`}>Ficha 360</Link></Button> : null}
           </div>
         </header>
+        {workOrder.status === 'completed' ? <TechnicalCloseReconciliation workOrderId={id} onReconciled={mutate} /> : null}
         <WorkOrderExecutionPanel workOrderId={id} canEditMeters={canEdit} onMetersSaved={mutate} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} readOnly />
         <WorkOrderFluidUsagePanel workOrderId={id} readOnly />
         <WorkOrderWastePanel workOrderId={id} readOnly={isExecution || workOrder.status === 'closed'} />
