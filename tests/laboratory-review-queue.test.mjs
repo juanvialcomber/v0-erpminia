@@ -54,7 +54,7 @@ test('exact row version and gate match, canonical date/shift unique, duplicates 
  const p=input.priority[0],f=input.facts[0],key=labRowKey(p);
  assert.equal(key,labRowKey(f));
  assert.ok(eligiblePlantGrains(input).some(x=>x.date===p.document_sample_date&&x.shift===f.sample_context));
- const canonical={organization_id:org,operation_date:p.document_sample_date,shift_code:f.sample_context,head_grade:0,metallurgy_state:'assayed',source_file:'synthetic.xlsx',source_row:1};
+ const canonical={organization_id:org,operation_date:p.document_sample_date,shift_code:f.sample_context,head_grade:0,plant_validation_status:'valid',metallurgy_state:'assayed',source_file:'synthetic.xlsx',source_row:1};
  let result=projectLabReview({...input,canonicalRows:[canonical],filters:params()});
  assert.equal(result.rows[0].comparison.state,'compare_exact_grain');
  assert.equal(result.rows[0].comparison.delta,0);
@@ -154,11 +154,11 @@ function uiFixture({initial=[queueNames[0],'all',1,null],error=null,sourceAvaila
  const {LaboratoryReviewQueue}=compile('components/production/laboratory-review-queue.tsx',{
   'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'fragment'},
   react:{useState:v=>{const i=cursor++;if(i>=state.length)state[i]=v;return [state[i],next=>{state[i]=next}]}},
-  swr:{__esModule:true,default:key=>{url=key;const filters=parseLabReviewFilters(new URL(key,'https://fixture.invalid').searchParams);return {data:projectLabReview({...input,filters,sourceAvailable}),error,isLoading:false,mutate(){}}}},
+  swr:{__esModule:true,default:key=>{assert.deepEqual(Array.from(key).slice(1),[org,actor]);url=key[0];const filters=parseLabReviewFilters(new URL(url,'https://fixture.invalid').searchParams);return {data:projectLabReview({...input,filters,sourceAvailable}),error,isLoading:false,mutate(){}}}},
   '@/components/ui/button':{Button:'Button'},'@/components/ui/badge':{Badge:'Badge'},'@/components/ui/state-panel':{StatePanel:'StatePanel'},
   '@/lib/production/laboratory-review.mjs':helper,
  });
- return {draw(){cursor=0;const tree=LaboratoryReviewQueue();assert.match(url,/review=laboratory/);return tree}};
+ return {draw(){cursor=0;const tree=LaboratoryReviewQueue({session:[org,actor]});assert.match(url,/review=laboratory/);return tree}};
 }
 const button=(tree,label)=>flatten(tree).find(n=>n.type==='Button'&&text(n)===label);
 test('actual queue TSX prioritizes 80, filters and paginates while missing values remain not zero, errors do not render counts',()=>{
@@ -175,4 +175,48 @@ test('actual queue TSX prioritizes 80, filters and paginates while missing value
  const e=uiFixture({error:{message:'Error sintético'}}).draw();
  assert.ok(flatten(e).some(n=>n.type==='StatePanel'&&n.props.tone==='error'));assert.doesNotMatch(text(e),/Filas para revisar242/);
  const noSource=uiFixture({sourceAvailable:false}).draw();assert.ok(flatten(noSource).some(n=>n.type==='StatePanel'&&n.props.tone==='warning'));assert.doesNotMatch(text(noSource),/Filas para revisar242/);
+});
+
+test('one grain per strict calendar day and turn; repeats and variants are counts, not averaged laws',()=>{
+ const input=rowsFixture(), out=projectLabReview({...input,filters:params()});
+ assert.equal(out.grainSummary.turns,2);assert.equal(out.grainSummary.days,1);
+ assert.equal(out.grainSummary.candidateRows,41);assert.equal(out.grainSummary.missingCounterpart,2);assert.equal(out.grainSummary.comparable,0);
+ const a=out.grainSummary.groups[0];assert.equal(a.reportedVariants,1);assert.equal(a.missingValues,0);
+ const exact={...params(queueNames[0],'planta_turno'),grain:{date:a.date,shift:a.shift}};
+ const page=projectLabReview({...input,filters:exact});
+ assert.equal(page.filteredCount,a.candidateRows);assert.ok(page.rows.every(r=>r.documentDate===a.date&&r.sampleContext===a.shift));
+ assert.equal(page.grainSummary.turns,2);
+ const q=new URLSearchParams('queue='+queueNames[0]+'&family=planta_turno&grainDate=2026-01-01&grainShift=A');
+ assert.deepEqual(parseLabReviewFilters(q),exact);
+ for(const invalid of ['grainDate=2026-02-30&grainShift=A','grainDate=2026-01-01','grainDate=2026-01-01&grainShift=X','grainDate=2026-01-01&grainShift=A&grainShift=B']){
+  assert.equal(parseLabReviewFilters(new URLSearchParams('family=planta_turno&'+invalid)),null);
+ }
+ assert.equal(parseLabReviewFilters(new URLSearchParams('family=cancha_o_chancado&grainDate=2026-01-01&grainShift=A')),null);
+ const unavailable=projectLabReview({...input,canonicalAvailable:false,filters:params()});
+ assert.equal(unavailable.grainSummary.missingCounterpart,0);assert.equal(unavailable.grainSummary.pending,2);
+ const facts=input.facts.map((f,i)=>i===2?{...f,raw_measurement:'1,25'}:i===4?{...f,raw_measurement:'150'}:f);
+ const variants=projectLabReview({...input,facts,filters:params()}).grainSummary.groups[0];
+ assert.equal(variants.reportedVariants,2);assert.equal(variants.missingValues,1);
+});
+test('invalid plant validation and nonphysical percentages cannot yield a numerical difference',()=>{
+ const input=rowsFixture(),p=input.priority[0],f=input.facts[0];
+ const base={organization_id:org,operation_date:p.document_sample_date,shift_code:f.sample_context,head_grade:0,metallurgy_state:'assayed',source_file:'fixture',source_row:1};
+ for(const row of [base,{...base,plant_validation_status:'rejected'},{...base,plant_validation_status:'valid',head_grade:101},{...base,plant_validation_status:'valid',head_grade:-1}]){
+  const result=projectLabReview({...input,canonicalRows:[row],filters:params()});
+  assert.equal(result.rows[0].comparison.state,'canonical_value_pending');assert.equal(result.rows[0].comparison.delta,null);
+ }
+ const real={...base,plant_validation_status:'valid'};
+ const r=projectLabReview({...input,canonicalRows:[real],filters:params()});
+ assert.equal(r.rows[0].comparison.delta,0);assert.equal(r.grainSummary.comparable,1);
+});
+test('actual queue opens exact grain and clears filter without mixing families or unverified states',()=>{
+ const h=uiFixture();let tree=h.draw();
+ assert.match(text(tree),/2 turnos documentales/);assert.match(text(tree),/41 filas/);
+ const exact=flatten(tree).find(n=>n.type==='Button'&&n.props['aria-label']==='Ver candidatos 01/01/2026 turno A');
+ assert.ok(exact);exact.props.onClick();tree=h.draw();
+ assert.match(text(tree),/Filtro exacto: 01\/01\/2026 · Turno A/);
+ assert.match(text(tree),/1–10 de 21/);
+ button(tree,'Quitar filtro de turno').props.onClick();tree=h.draw();
+ assert.doesNotMatch(text(tree),/Filtro exacto/);assert.match(text(tree),/1–10 de 41/);
+ assert.match(read('components/production/chemistry-dashboard.tsx'),/access.canView\('prod_quimica'\)&&access.canView\('prod_operaciones'\)/);
 });

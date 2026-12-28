@@ -27,7 +27,7 @@ const comparisonLabels:Record<string,string>={
 const n=(value:number)=>value.toLocaleString('es-CL');
 const sourceValue=(value:string|null|undefined)=>value==null||value===''?'No informado':value;
 const date=(value:string|null)=>value?value.split('-').reverse().join('/'):'Sin fecha respaldada';
-const fetcher=async(url:string):Promise<LabReviewData>=>{
+const fetcher=async([url]:readonly [string,string,string]):Promise<LabReviewData>=>{
  const response=await fetch(url,{credentials:'include',cache:'no-store'});
  const data=await response.json().catch(()=>null);
  if(!response.ok||!data)throw Error(data?.error||'No se pudo verificar la cola de ensayes.');
@@ -66,16 +66,19 @@ function RowDetails({row}:{row:LabReviewRow}){
  </div>;
 }
 
-export function LaboratoryReviewQueue(){
+export function LaboratoryReviewQueue({session}:{session:readonly [string,string]}){
  const [queue,setQueue]=useState(LAB_QUEUES[0]);
  const [family,setFamily]=useState('all');
  const [page,setPage]=useState(1);
  const [expanded,setExpanded]=useState<string|null>(null);
- const key='/api/produccion/quimica?review=laboratory&queue='+encodeURIComponent(queue)+'&family='+encodeURIComponent(family)+'&page='+page;
- const {data,error,isLoading,mutate,isValidating}=useSWR<LabReviewData>(key,fetcher,{revalidateOnFocus:false,refreshInterval:0});
- const filterQueue=(value:string)=>{setQueue(value);setPage(1);setExpanded(null)};
- const filterFamily=(value:string)=>{setFamily(value);setPage(1);setExpanded(null)};
+ const [grain,setGrain]=useState<{date:string;shift:string}|null>(null);
+ const key='/api/produccion/quimica?review=laboratory&queue='+encodeURIComponent(queue)+'&family='+encodeURIComponent(family)+'&page='+page+(grain?'&grainDate='+encodeURIComponent(grain.date)+'&grainShift='+encodeURIComponent(grain.shift):'');
+ const {data,error,isLoading,mutate,isValidating}=useSWR<LabReviewData>(session[0]&&session[1]?[key,...session] as const:null,fetcher,{revalidateOnFocus:true,refreshInterval:0,shouldRetryOnError:false});
+ const filterQueue=(value:string)=>{setQueue(value);setPage(1);setExpanded(null);setGrain(null)};
+ const filterFamily=(value:string)=>{setFamily(value);setPage(1);setExpanded(null);setGrain(null)};
  const step=(next:number)=>{setPage(next);setExpanded(null)};
+ const focusGrain=(date:string,shift:string)=>{setQueue(LAB_QUEUES[0]);setFamily('planta_turno');setGrain({date,shift});setPage(1);setExpanded(null)};
+ const grains=data?.grainSummary;
  return <section className="space-y-4" aria-label="Cola de conciliación de ensayes">
   <header className="flex flex-wrap items-start justify-between gap-3">
    <div><h2 className="text-xl font-semibold tracking-tight">Conciliación de ensayes</h2><p className="text-sm text-muted-foreground">Primero los candidatos con grano exacto. Ninguna conciliación automática ni importación a la base oficial.</p></div>
@@ -87,8 +90,21 @@ export function LaboratoryReviewQueue(){
     <div className="bg-card p-3"><p className="text-xs text-muted-foreground">Hechos estructurados</p><p className="text-2xl font-semibold">{n(data.summary.structuredCandidates)}</p><p className="text-xs">{n(data.summary.structuredValidated)} validados · denominador independiente</p></div>
     <div className="bg-card p-3"><p className="text-xs text-muted-foreground">Cotejo por grano</p><p className="text-2xl font-semibold">{n(data.queues.find(q=>q.key===LAB_QUEUES[0])?.count??0)}</p><p className="text-xs">Prioridad documental, no ensayes conciliados</p></div>
    </div>
-   {!data.canonicalAvailable?<p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">No se pudo verificar la fuente canónica. Candidatos visibles, cotejo pendiente; no se declara falta de coincidencias.</p>:null}
-   {data.summary.gateMismatch>0?<p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">{n(data.summary.gateMismatch)} filas sin control de importación exacto; quedan retenidas para revisión.</p>:null}
+   {!data.canonicalAvailable?<p role="alert" className="rounded-md border p-3 text-sm">No se pudo verificar la fuente canónica. Candidatos visibles, cotejo pendiente; no se declara falta de coincidencias.</p>:null}
+   {data.summary.gateMismatch>0?<p role="alert" className="rounded-md border p-3 text-sm">{n(data.summary.gateMismatch)} filas sin control de importación exacto; quedan retenidas para revisión.</p>:null}
+   {grains&&grains.turns>0&&<section className="rounded-lg border p-3" aria-label="Brechas de fuente por turno">
+    <h3 className="text-sm font-semibold">Ley cabeza · revisión por día y turno</h3>
+    <p className="mt-1 text-lg font-semibold tabular-nums">{n(grains.turns)} turnos documentales <span className="text-sm font-normal text-muted-foreground">· {n(grains.candidateRows)} filas · {n(grains.days)} días</span></p>
+    <p className="mt-1 text-xs text-muted-foreground">{data.canonicalAvailable?<>{n(grains.missingCounterpart)} sin contraparte · {n(grains.comparable)} cotejables · {n(grains.pending)} por verificar</>:'Fuente canónica no disponible; no se afirma ninguna ausencia.'} No son turnos oficiales ni promedios de ley.</p>
+    <details className="mt-2 text-sm">
+      <summary className="min-h-10 cursor-pointer font-medium">Ver fechas y turnos</summary>
+      <ul className="divide-y" aria-label="Turnos documentales">{grains.groups.map(g=><li key={g.date+'|'+g.shift} className="flex flex-wrap items-center justify-between gap-2 py-2">
+       <div className="min-w-0"><p className="font-medium">{date(g.date)} · Turno {g.shift}</p><p className="text-xs text-muted-foreground">{n(g.candidateRows)} filas · {n(g.reportedVariants)} valores distintos{g.missingValues?' · '+n(g.missingValues)+' sin valor válido':''} · {comparisonLabels[g.state]}</p></div>
+       <Button type="button" variant="outline" size="sm" className="min-h-11" aria-label={'Ver candidatos '+date(g.date)+' turno '+g.shift} onClick={()=>focusGrain(g.date,g.shift)}>Ver candidatos</Button>
+      </li>)}</ul>
+    </details>
+   </section>}
+   {grain&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted p-2 text-sm"><span>Filtro exacto: {date(grain.date)} · Turno {grain.shift}</span><Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={()=>{setGrain(null);setPage(1);setExpanded(null)}}>Quitar filtro de turno</Button></div>}
    <div className="flex flex-wrap gap-2" aria-label="Filtrar cola de revisión">
      <Button type="button" size="sm" className="min-h-11" variant={queue==='all'?'default':'outline'} aria-pressed={queue==='all'} onClick={()=>filterQueue('all')}>Todas ({n(data.summary.rows)})</Button>
      {data.queues.filter(q=>q.key!=='other'||q.count>0).map(q=><Button type="button" key={q.key} size="sm" className="min-h-11" variant={queue===q.key?'default':'outline'} aria-pressed={queue===q.key} onClick={()=>filterQueue(q.key)}>{labels[q.key]||q.key} ({n(q.count)})</Button>)}
@@ -107,7 +123,7 @@ export function LaboratoryReviewQueue(){
         <p className="text-sm text-muted-foreground">{row.sourceArea==='plant'?'Planta':'Mina'} · Mensaje {row.messageId} · tabla {row.tableIndex+1}, fila {row.rowIndex+1}{row.sampleContext?' · '+row.sampleContext:''}</p>
         <div className="flex flex-wrap gap-1">
          <Badge variant="outline">{labels[row.queue]||row.queue}</Badge>
-         {row.flags.formula?<Badge variant="destructive">Error de fórmula</Badge>:null}
+         {row.flags.formula?<Badge variant="outline">Error de fórmula</Badge>:null}
          {row.flags.structure?<Badge variant="outline">Estructura</Badge>:null}
          {row.flags.dateGap?<Badge variant="outline">Fecha pendiente</Badge>:null}
          {!row.approved?<Badge variant="secondary">No aprobado</Badge>:null}

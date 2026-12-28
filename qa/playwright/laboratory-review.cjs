@@ -76,6 +76,12 @@ async function exercise(browser,viewport,js,assets,cssLinks){
    return {overflow:document.documentElement.scrollWidth>innerWidth+1,filterOverflow:filter.scrollWidth>filter.clientWidth+1,smallTarget:controls.some(el=>el.getBoundingClientRect().height<44),width:root.getBoundingClientRect().width};
   });
   assert(!geometry.overflow&&!geometry.filterOverflow&&!geometry.smallTarget&&geometry.width>0,'LAB_FIXTURE_VIEWPORT_OR_TAP_TARGET');
+  await verify('GRAIN_GROUP',()=>page.getByText('Ver fechas y turnos',{exact:true}).click());
+  await verify('GRAIN_CANDIDATES',()=>page.getByRole('button',{name:'Ver candidatos 01/01/2026 turno A'}).click());
+  await verify('GRAIN_EXACT_FILTER',()=>page.getByText('Filtro exacto: 01/01/2026 · Turno A',{exact:true}).waitFor());
+  await verify('GRAIN_EXACT_COUNT',()=>page.getByText('1–10 de 12',{exact:true}).waitFor());
+  await verify('GRAIN_CLEAR',()=>page.getByRole('button',{name:'Quitar filtro de turno',exact:true}).click());
+  assert.equal(await page.getByText('Filtro exacto: 01/01/2026 · Turno A',{exact:true}).count(),0,'LAB_FIXTURE_GRAIN_CLEAR');
   mode='error';await page.reload();await verify('ERROR_STATE',()=>page.getByText('No se pudo verificar la cola',{exact:true}).waitFor());
   assert.equal(await page.getByText('Filas para revisar',{exact:true}).count(),0,'LAB_FIXTURE_ERROR_SHOWS_COUNTS');
   mode='unavailable';await page.reload();await verify('UNAVAILABLE_STATE',()=>page.getByText('Fuentes no disponibles',{exact:true}).waitFor());
