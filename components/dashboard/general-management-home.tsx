@@ -37,7 +37,7 @@ function DecisionCard({row}:{row:GeneralManagementCard}) {
     <p className="mt-2 break-words font-medium">{row.title}</p>
     <p className="mt-1 break-words text-sm text-muted-foreground">{row.detail}</p>
     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-      <p className={'text-xs '+(row.overdue?'font-medium text-destructive':'text-muted-foreground')}>
+      <p className={'text-xs '+(row.overdue?'font-medium text-foreground':'text-muted-foreground')}>
         {deadline?(row.overdue?'Vencida desde ':'Plazo: ')+deadline:'Sin plazo registrado'}
       </p>
       <Link href={row.href} prefetch={false} aria-label={'Abrir: '+row.title} className="inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -49,7 +49,7 @@ function DecisionCard({row}:{row:GeneralManagementCard}) {
 
 export function GeneralManagementPage() {
   const access=useModuleAccess();
-  if(access.error)return <StatePanel tone="error" title="No se pudieron verificar tus permisos"/>;
+  if(access.error)return <StatePanel tone="warning" title="No se pudieron verificar tus permisos"/>;
   if(!access.ready)return <StatePanel tone="loading" title="Cargando Gerencia"/>;
   if(!generalManagementMode(access))return <section className="space-y-3">
     <StatePanel tone="warning" title="Vista reservada a Gerencia General" description="No se mostraron antecedentes ni se cambiaron los permisos de tu cuenta."/>
@@ -96,7 +96,7 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
       </div>
       {complete&&!loading&&agenda.rows.length>0?<dl aria-label="Resumen de la agenda" className="grid grid-cols-3 gap-2">
         <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Pendientes</dt><dd className="text-lg font-semibold tabular-nums">{agenda.rows.length}</dd><button type="button" aria-pressed={agendaFilter==='all'} onClick={()=>selectAgenda('all')} className="mt-1 text-xs font-medium underline">Ver todos</button></div>
-        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Vencidos</dt><dd className={'text-lg font-semibold tabular-nums '+(overdueCount?'text-destructive':'')}>{overdueCount}</dd>{overdueCount>0&&<button type="button" aria-pressed={agendaFilter==='overdue'} onClick={()=>selectAgenda('overdue')} className="mt-1 min-h-9 text-xs font-medium underline">Revisar vencidos</button>}</div>
+        <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Vencidos</dt><dd className={'text-lg font-semibold tabular-nums '+(overdueCount?'text-foreground':'')}>{overdueCount}</dd>{overdueCount>0&&<button type="button" aria-pressed={agendaFilter==='overdue'} onClick={()=>selectAgenda('overdue')} className="mt-1 min-h-9 text-xs font-medium underline">Revisar vencidos</button>}</div>
         <div className="min-w-0 rounded-md bg-card p-2 sm:p-3"><dt className="text-xs text-muted-foreground">Críticos</dt><dd className={'text-lg font-semibold tabular-nums '+(criticalCount?'text-destructive':'')}>{criticalCount}</dd>{criticalCount>0&&<button type="button" aria-pressed={agendaFilter==='critical'} onClick={()=>selectAgenda('critical')} className="mt-1 min-h-9 text-xs font-medium underline">Revisar críticos</button>}</div>
       </dl>:null}
       {alerts.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Lectura incompleta: {alerts.join(' y ')}. Solo se muestran antecedentes comprobados; no significa que no haya pendientes.</p>:null}

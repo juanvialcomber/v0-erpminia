@@ -108,6 +108,6 @@ test('data comes first; agenda and urgent actions share one surface below it; so
  assert.match(ui,/ExecutiveFocus session=\{sessionKey\} agenda=\{agendaPanel\} dataSections=\{dataPanel\}/);
  assert.ok(focus.indexOf('aria-label="Cifras operacionales del corte"')<focus.lastIndexOf('{dataSections}')&&focus.lastIndexOf('{dataSections}')<focus.indexOf('aria-label="Acciones prioritarias"')&&focus.indexOf('aria-label="Acciones prioritarias"')<focus.lastIndexOf('{agenda}'));
  assert.match(ui,/href="#gerencia-acciones"/);
- assert.match(focus,/xl:grid-cols-/);assert.match(focus,/tone="error"[\s\S]+\{dataSections\}<div id="gerencia-acciones"[\s\S]+\{agenda\}<\/div><\/>/);
+ assert.match(focus,/xl:grid-cols-/);assert.match(focus,/tone="warning"[\s\S]+\{dataSections\}<div id="gerencia-acciones"[\s\S]+\{agenda\}<\/div><\/>/);
  const coverage=readFileSync('components/dashboard/gerencia-project-evidence-coverage.tsx','utf8');assert.match(coverage,/if\(!error&&data\?\.status==='not_enabled'\)return null/);
 });
