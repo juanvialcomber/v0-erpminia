@@ -244,7 +244,12 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const gate = await voucherContext(request);
-  if (!gate.ok) return gate.response;
+  if (!gate.ok) {
+    // Authorization failed before the writer was invoked. The explicit outcome
+    // is used only by the client to distinguish a rejection from lost replies.
+    const denied = await gate.response.json().catch(() => null);
+    return NextResponse.json({ error: denied?.error || 'No se pudo comprobar el acceso a vales.', outcome: 'rejected' }, { status: gate.response.status });
+  }
   let action: string;
   let payload;
   try {
@@ -257,7 +262,7 @@ export async function POST(request: NextRequest) {
       if (action === 'deliver' && (!uuid(payload.lineId) || !uuid(payload.qrReference) || !uuid(payload.receiverId) || payload.physicalConfirmed !== true)) throw new Error('Confirma la entrega física y el receptor del vale.');
     }
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Revisa los datos del vale.' }, { status: 400 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Revisa los datos del vale.', outcome: 'rejected' }, { status: 400 });
   }
   const { data, error } = await gate.context.supabase.rpc('warehouse_voucher_command_v1', { p_org: gate.context.organizationId, p_actor: gate.context.userId, p_action: action, p_payload: payload });
   if (error) {
@@ -275,8 +280,25 @@ export async function POST(request: NextRequest) {
       invalid_qr_or_state: 'El QR no corresponde a un vale aprobado y vigente.',
       exceeds_voucher: 'La cantidad supera el saldo pendiente del vale.',
       ambiguous_stock: 'Bodega debe confirmar la posición de inventario de este material.',
+      invalid_work_order: 'La OT no está vigente o no corresponde a esta organización.',
+      invalid_receiver: 'El receptor no está activo en esta organización.',
+      invalid_warehouse: 'Selecciona Bodega Central (002).',
+      invalid_product: 'El material no tiene identidad o unidad canónica válida.',
+      physical_confirmation_required: 'Confirma el receptor exacto y la entrega física.',
+      line_not_found: 'La línea no corresponde a este vale.',
+      voucher_not_found: 'El vale no corresponde a esta organización.',
+      invalid_quantity: 'Revisa la cantidad del material.',
+      reason_required: 'Indica un motivo válido.',
+      pilot_disabled: 'El módulo de vales no está habilitado.',
     };
-    return NextResponse.json({ error: known[error.message] || 'No se pudo registrar la acción. Revisa los datos y actualiza el vale.' }, { status: error.message === 'not_authorized' ? 403 : 409 });
+    // Only recognized SQL-raised rejections prove that this transaction rolled
+    // back. Transport/unknown errors and idempotency conflicts stay uncertain.
+    const rejected = error.code === 'P0001' && Object.hasOwn(known, error.message) && error.message !== 'idempotency_conflict';
+    return NextResponse.json({
+      error: Object.hasOwn(known, error.message) ? known[error.message] : 'No se pudo confirmar la acción. Reintenta el mismo intento.',
+      outcome: rejected ? 'rejected' : 'uncertain',
+    }, { status: rejected ? error.message === 'not_authorized' ? 403 : 409 : error.message === 'idempotency_conflict' ? 409 : 503 });
   }
-  return NextResponse.json({ voucher: data }, { status: action === 'create' ? 201 : 200 });
+  if (!data || typeof data.id !== 'string') return NextResponse.json({ error: 'No se pudo confirmar la respuesta del vale.', outcome: 'uncertain' }, { status: 503 });
+  return NextResponse.json({ voucher: data, outcome: 'committed', requestId: payload.requestId }, { status: action === 'create' ? 201 : 200 });
 }
