@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "project": "motil",
+  "repository": "juanvialcomber/v0-erpminia",
+  "policy": "CANDIDATO para revisión del dueño: seis turnos de treinta minutos; CI exacto por tarea, una sola rama y PR, sin proveedor pagado, sin escritura en producción ni auto-merge. No es el manifiesto activo.",
+  "protectedDraft": {
+    "number": 311,
+    "head": "9b2a09b85f94aa10a6a1dce119ef8885729ab073"
+  },
+  "tasks": [
+    {
+      "id": "geology-exception-priority-filter",
+      "priority": 1,
+      "area": "Geología",
+      "benefit": "La reunión puede aislar excepciones fundacionales, de validación o soporte sin revisar todas las tarjetas; mantiene el denominador, límites de fuente y rango original.",
+      "evidence": "components/production/geologia-next-best-evidence.tsx: data.top presenta todas las excepciones; recovery_priority ya viene del API y no hay control para filtrarlas.",
+      "paths": [
+        "components/production/geologia-next-best-evidence.tsx",
+        "lib/production/geology-exception-filter.mjs",
+        "tests/geology-exception-filter.test.mjs"
+      ],
+      "acceptance": [
+        "Filtro Todas/Fundacional/Validación/Soporte sobre data.top, sin cambiar orden ni rank original; resumen de filas visibles y total mostrado.",
+        "Los límites de fuente y las métricas canónicas permanecen intactos y separados; no transformar excepciones en tareas.",
+        "Sin nueva consulta, sin escrituras ni cambios de API; no confundir filas visibles con el universo completo.",
+        "Pruebas de las cuatro opciones, ranking estable, categorías desconocidas y resultado vacío; CI y preview si disponible.",
+        "Probar la proyección y el componente real con data.top de categorías mixtas, error de API y lista vacía: ninguna categoría debe ocultar el error o alterar los tres destacados ni las métricas."
+      ]
+    },
+    {
+      "id": "plant-evidence-review-reason-filter",
+      "priority": 2,
+      "area": "Planta / Metalurgia",
+      "benefit": "En la conciliación el equipo puede concentrarse en conflictos o evidencia incompleta sin perder el alcance de la jornada.",
+      "evidence": "components/production/plant-shift-evidence-reconciliation.tsx ya distingue estado, conflictos, OCR y fórmulas; shiftCases sólo filtra todos/jornada/sin identidad.",
+      "paths": [
+        "components/production/plant-shift-evidence-reconciliation.tsx",
+        "lib/production/plant-evidence-reason-filter.mjs",
+        "tests/plant-evidence-reason-filter.test.mjs"
+      ],
+      "acceptance": [
+        "Añadir filtro Todos/Conflictos/Mediciones faltantes/OCR/Fórmula/Columnas usando indicadores existentes, compuesto con alcance de fecha.",
+        "Conservar orden y evidencia de origen, mostrar número de casos filtrados y total de la selección anterior; no inventar valores ni reclasificar estados.",
+        "Sin nuevas consultas, sin tocar cálculo, base, API o datos oficiales.",
+        "Prueba de filtros combinados, casos con varias señales, falta de dato y resultado vacío; CI y preview si disponible.",
+        "Verificar la vista real con scope de jornada y motivos simultáneos, un caso recuperado con arrays de señales vacíos y fuente no disponible; los originales y sus enlaces siguen accesibles."
+      ]
+    },
+    {
+      "id": "minas-stock-period-exception-export",
+      "priority": 3,
+      "area": "Minas · MIN-02",
+      "benefit": "El equipo puede entregar a Planta y Gerencia la lista exacta de días con diferencias y faltantes del período sin transcribirlos ni transformar la conciliación documental en recepción física.",
+      "evidence": "Gantt MIN-02 (lib/gerencia/gantt-development-plan.mjs), components/production/minas-stock-period.tsx en main 62ff138dcc52ea73bf3a8ddfcdab7845451de00f: period.exceptions y corte fuente ya están disponibles; no existe descarga de la selección.",
+      "paths": [
+        "components/production/minas-stock-period.tsx",
+        "lib/production/minas-stock-period-exception-export.mjs",
+        "tests/minas-stock-period-exception-export.test.mjs"
+      ],
+      "acceptance": [
+        "Exportar un CSV de las excepciones del período ya visible: desde/hasta, planilla, corte, fecha, estado y ajuste de apertura en toneladas, sin consultar otra fuente. Mantener la identidad y alcance exactos de la vista.",
+        "Distinguir diferencia, continuidad y falta de evidencia; ajuste ausente queda vacío, cero comprobado conserva cero, negativos y decimales se conservan. No generar excepciones adicionales ni declarar recepción física.",
+        "Escapar CSV y evitar fórmulas en texto; no incluir datos o vínculos no presentes en la selección autorizada. Deshabilitar descarga cuando no hay excepciones. Sin persistencia, cambios API, cálculos ni permisos.",
+        "Tests con estados, ajuste nulo/cero/negativo, texto con delimitadores o fórmula, lista vacía; CI del commit exacto y preview si disponible.",
+        "Ejercitar la descarga desde MinasStockPeriod con la misma selección real del componente y cambio de período; el archivo anterior no debe reutilizarse, sin red, y el botón no se habilita durante error o ausencia de evidencia."
+      ]
+    },
+    {
+      "id": "plant-stock-trace-review-filter",
+      "priority": 4,
+      "area": "Planta / Minas · PLA-02 / MIN-02",
+      "benefit": "Separar días con diferencias comparables de días con fuentes faltantes para revisar la recepción registrada sin confundir falta de evidencia con saldo cero.",
+      "evidence": "components/production/plant-stock-trace.tsx en main f2630f17: TraceResults sólo ofrece Todos/Solo días con diferencia y descarta nominalDelta=null del segundo filtro; trace.daily contiene estados explícitos de stock y transporte, source y comparación.",
+      "paths": [
+        "components/production/plant-stock-trace.tsx",
+        "lib/production/plant-stock-trace-review-filter.mjs",
+        "tests/plant-stock-trace-review-filter.test.mjs"
+      ],
+      "acceptance": [
+        "Ofrecer Todos, Diferencias comparables y Sin cruce verificable sobre trace.daily ya cargado; usar los estados explícitos y preservar orden y fecha. Distinguir cero comparable de dato ausente y respetar la precisión textual sin convertir toneladas a Number.",
+        "Mostrar visibles/total del período y mantener exactamente los cuatro totales, días comparables, corte, fuente y advertencia sobre recepción física. Cambio de período reinicia selección; no cambiar el buscador de viajes ni disparar nuevas lecturas.",
+        "Ejercitar el componente real y el selector con filas paired cero/positiva/negativa, missing_stock, duplicate_stock, unverified_stock, transport_overlap y missing_transport; manejar desconocido como no verificado, vacío y error sin cero falso. Pruebas focalizadas y CI exacto."
+      ]
+    },
+    {
+      "id": "dispatch-document-lot-focus",
+      "priority": 5,
+      "area": "Despacho · DES-01",
+      "benefit": "Ubicar un lote o una diferencia de peso en el cotejo existente antes de revisar guía y pesaje, sin recorrer la tabla completa.",
+      "evidence": "components/production/dispatch-document-review.tsx en main f2630f17: review.rows se renderiza completa; ya contiene lot, date, originWetKg, destinationWetKg, differenceKg y sourceRow, con archivo/hoja y receptor.",
+      "paths": [
+        "components/production/dispatch-document-review.tsx",
+        "lib/production/dispatch-document-lot-focus.mjs",
+        "tests/dispatch-document-lot-focus.test.mjs"
+      ],
+      "acceptance": [
+        "Buscar por lote o fila de origen identificable y filtrar Todos/Con diferencia/Cuadrados localmente. Aplicar sobre el documento abierto (archivo o cotejo guardado), sin agregar registros, leer red o cambiar el guardado. Conservar orden e identidad de filas y las unidades originales.",
+        "Indicar filas visibles del total y mantener rango completo, archivo, hoja y receptor; un filtro vacío no significa ausencia de diferencia en el documento. Restablecer filtros al cambiar documento y no exponer un resultado anterior al fallar una apertura.",
+        "Validar interacción en el componente real y lógica con lotes distintos, diferencias positivas/negativas y cero, búsquedas vacías, sin coincidencias, cambio de documento y apertura fallida; preservar advertencia de que el cotejo no acredita entrega ni permiso de escritura. CI exacto."
+      ]
+    },
+    {
+      "id": "geology-recovery-worklist-source-context",
+      "priority": 6,
+      "area": "Geología · GEO-01",
+      "benefit": "Impedir que el equipo confunda una bandeja no disponible o datos de otra categoría con una lista de sondajes revisados, conservando evidencia y enlace a la fuente.",
+      "evidence": "components/production/geologia-evidence-recovery-worklist.tsx en main f2630f17: renderiza data incluso si error existe, Response incluye category; búsqueda local sobre máximo 100 filas por categoría y URL de revisión.",
+      "paths": [
+        "components/production/geologia-evidence-recovery-worklist.tsx",
+        "lib/production/geology-recovery-worklist-source-context.mjs",
+        "tests/geology-recovery-worklist-source-context.test.mjs"
+      ],
+      "acceptance": [
+        "Sólo mostrar filas como vigentes si la respuesta válida pertenece a la categoría activa y no hay error. Distinguir cargando, error de lectura, respuesta incompatible, categoría verificada sin filas y búsqueda sin coincidencias; nunca transformar faltantes de fuente en ausencia geológica.",
+        "Mantener búsqueda, URL, categoría, orden, enlace al sondaje disponible y la advertencia máximo 100. Mostrar visibles/total recibido sin afirmar cobertura completa; no refetch adicional ni persistencia.",
+        "Probar componente real con categoría A seguida de respuesta B tardía, error con datos cacheados, respuesta válida vacía, filtro con/sin resultado, y enlace del sondaje exacto. No certificar coordenadas, logging ni ensayes; CI exacto."
+      ]
+    },
+    {
+      "id": "production-source-cutoff-context",
+      "priority": 7,
+      "area": "Producción · Control de fuentes",
+      "benefit": "Mostrar cortes distintos de extracción y stock sin presentar el más reciente como corte común.",
+      "evidence": "Main f6a37e664bb984f24e3f0a8cf33d1a926f4bc101 · production-source-snapshot.tsx: el encabezado toma max(stats.cutoff, stock.cutoff), mientras tarjetas tienen cortes individuales.",
+      "paths": [
+        "components/production/production-source-snapshot.tsx",
+        "lib/production/production-source-cutoff-context.mjs",
+        "tests/production-source-cutoff-context.test.mjs"
+      ],
+      "acceptance": [
+        "Presentar fecha común únicamente si ambas fuentes tienen la misma fecha válida; en cualquier otro caso, marcar cortes distintos y separar cada fecha/antigüedad.",
+        "No reemplazar dato faltante, fecha futura o error por fecha actual; preservar valores, advertencia y frecuencia existente.",
+        "Pruebas de fechas iguales, diferentes, nulas, futuras; componente real y sin nuevos accesos."
+      ]
+    },
+    {
+      "id": "topography-evidence-error-context",
+      "priority": 8,
+      "area": "Topografía · Evidencia",
+      "benefit": "Evitar copiar requerimientos desde una respuesta cacheada no verificable tras error de actualización.",
+      "evidence": "Main f6a37e664bb984f24e3f0a8cf33d1a926f4bc101 · topografia-evidence-queue.tsx: renderiza data.rows incluso si error está activo y conserva el botón de copiar; complete/loaded distinguen muestra.",
+      "paths": [
+        "components/production/topografia-evidence-queue.tsx",
+        "lib/production/topography-evidence-error-context.mjs",
+        "tests/topography-evidence-error-context.test.mjs"
+      ],
+      "acceptance": [
+        "Ante error o respuesta inválida, separar el estado de fuente y no ofrecer filas ni acciones copiables como vigentes.",
+        "Mantener estados de cobertura parcial correctamente etiquetados, filtro/búsqueda/paginación, mensajes sin brechas y enlaces válidos en respuesta comprobada.",
+        "Tests de refresco con data cacheada/error, parcial, recuperación, vacío y resultado válido; no nueva red ni cambios de contratos."
+      ]
+    },
+    {
+      "id": "geology-immediate-task-focus",
+      "priority": 9,
+      "area": "Geología · Cola inmediata",
+      "benefit": "Concentrar la revisión humana por sondaje, categoría y prioridad, sin cambiar orden ni denominadores.",
+      "evidence": "Main f6a37e664bb984f24e3f0a8cf33d1a926f4bc101 · geologia-immediate-task-queue.tsx: tasks ordenadas y métricas por categoría pero se renderiza la lista completa sin filtros.",
+      "paths": [
+        "components/production/geologia-immediate-task-queue.tsx",
+        "lib/production/geology-immediate-task-focus.mjs",
+        "tests/geology-immediate-task-focus.test.mjs"
+      ],
+      "acceptance": [
+        "Filtros locales por código de sondaje y categoría/prioridad; mantener orden, tareas originales y métricas canónicas, mostrando visibles/total.",
+        "No interpretar un filtro vacío como ausencia de tareas ni cambiar checkpoints humanos o permisos de Ficha 360.",
+        "Pruebas de filtros combinados, categoría desconocida, coincidencias, datos vacíos/error, enlaces originales."
+      ]
+    },
+    {
+      "id": "plant-report-turn-focus",
+      "priority": 10,
+      "area": "Planta · Reportes",
+      "benefit": "Aislar turnos y versiones en el período cargado para revisar conflictos usando el original.",
+      "evidence": "Main f6a37e664bb984f24e3f0a8cf33d1a926f4bc101 · plant-report-review.tsx: filas filtrables por corte y excepciones; turnos, fecha y sourceSeries están presentes en review.turns, sin filtro de turno.",
+      "paths": [
+        "components/production/plant-report-review.tsx",
+        "lib/production/plant-report-turn-focus.mjs",
+        "tests/plant-report-turn-focus.test.mjs"
+      ],
+      "acceptance": [
+        "Agregar filtro local por turno/fuente sobre filas existentes, compuesto con corte y excepciones; mostrar visibles/total y distinguir período sin datos.",
+        "No alterar valores, orden de conflicto, cálculo de recuperación ni acceso a originales. Mantener alcance y controles de subtotales.",
+        "Pruebas de fechas y fuentes mixtas, conflicto, filtro vacío, cambios de período y error; CI exacto."
+      ]
+    },
+    {
+      "id": "minas-program-evidence-focus",
+      "priority": 11,
+      "area": "Minas · Programación documental",
+      "benefit": "Distinguir faenas con programa aprobado y comparaciones no acreditadas sin inventar cumplimiento.",
+      "evidence": "Main f6a37e664bb984f24e3f0a8cf33d1a926f4bc101 · minas-program-evidence.tsx: assessMineProgramEvidence produce estados explícitos por faena y se muestran tarjetas sin resumen de estados.",
+      "paths": [
+        "components/production/minas-program-evidence.tsx",
+        "lib/production/minas-program-evidence-focus.mjs",
+        "tests/minas-program-evidence-focus.test.mjs"
+      ],
+      "acceptance": [
+        "Mostrar recuentos de estados de programa por faena, con filtro local opcional que preserva tarjetas y origen.",
+        "No equiparar programa mensual aprobado con programa diario ni calcular cumplimiento, no alterar extracción o estados.",
+        "Pruebas de aprobado, pendiente, conflicto, fuera de período, sin fuente/fecha, y filtro local."
+      ]
+    },
+    {
+      "id": "transport-day-source-coverage",
+      "priority": 12,
+      "area": "Transporte · Jornada",
+      "benefit": "Mostrar fuente disponible y faltante separadamente por fecha, incluyendo fechas sólo con stock o sólo con viajes.",
+      "evidence": "Main f6a37e664bb984f24e3f0a8cf33d1a926f4bc101 · transport-day.tsx: unión de fechas y selección por URL; trip se toma con find, stock se muestra sin estado explícito de cobertura.",
+      "paths": [
+        "components/production/transport-day.tsx",
+        "lib/production/transport-day-source-coverage.mjs",
+        "tests/transport-day-source-coverage.test.mjs"
+      ],
+      "acceptance": [
+        "Clasificar fecha elegida como ambas fuentes, sólo stock, sólo viajes o sin evidencia, conservando fecha pedida aun sin registros.",
+        "No combinar cifras ni inferir recepción de Planta; respetar cero, nulo, fecha no disponible y enlaces de operación.",
+        "Tests de fechas cruzadas, valores nulos/cero, fecha inexistente y selección directa; sin cambios de API ni consultas nuevas."
+      ]
+    }
+  ],
+  "maxBlocksPerNight": 6,
+  "daytimeCompleted": [
+    {
+      "taskId": "minas-stock-period-exception-export",
+      "pr": 682,
+      "branch": "feature/minas-stock-period-exception-export",
+      "mergeSha": "f6a37e664bb984f24e3f0a8cf33d1a926f4bc101"
+    }
+  ],
+  "capacityPolicy": "six-half-hour-v1"
+}

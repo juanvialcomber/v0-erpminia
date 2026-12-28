@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {CHECKS} from './motil-nightly-report.mjs';
 
 const REPO='juanvialcomber/v0-erpminia';
+export const SIX_SLOT_POLICY='six-half-hour-v1';
 export const AUDIT_MAX_AGE_MS=5*60*60000;
 export const MANUAL_OWNER='juanvialcomber';
 const SHA=/^[a-f0-9]{40}$/;
@@ -30,7 +31,7 @@ export function auditNight(value){
   return l.date===night || (l.date===day && l.minute<240) ? night : null;
 }
 export function validateManifest(m){
-  if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||m.maxBlocksPerNight!==3||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
+  if(m?.schemaVersion!==1||m.repository!==REPO||m.project!=='motil'||!(m.maxBlocksPerNight===3&&m.capacityPolicy===undefined||m.maxBlocksPerNight===6&&m.capacityPolicy===SIX_SLOT_POLICY)||m.protectedDraft?.number!==311||!SHA.test(m.protectedDraft.head)||!Array.isArray(m.tasks)||m.tasks.length>20)throw Error('invalid MOTIL value manifest');
   const ids=new Set(),priorities=new Set();
   for(const t of m.tasks){
     if(!ID.test(t.id)||ids.has(t.id)||!Number.isSafeInteger(t.priority)||t.priority<=0||priorities.has(t.priority)||
@@ -126,6 +127,7 @@ export async function chooseValue({manifest,report,run,now,read}){
       if(await read.branch(branchFor(task.id)))return no('orphan_branch');
     }
     return {status:'candidate',branch,tasks:planned,night:auditNight(now),maxBlocks:manifest.maxBlocksPerNight,
+      ...(manifest.capacityPolicy===SIX_SLOT_POLICY?{capacityPolicy:SIX_SLOT_POLICY}:{}),
       ...(manualRecoveryRun(run)?{manualRecovery:{night:run.manualRecoveryNight,actor:MANUAL_OWNER}}:{})};
   }
   return no('backlog_exhausted');
