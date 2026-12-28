@@ -15,7 +15,9 @@ test('execution roles stay in the dedicated simple work-order workspace on every
 test('execution workspace exposes only job context, timer and controlled finish action', () => {
   assert.match(flow, />Equipo</);
   assert.match(flow, />Qué hacer</);
-  assert.match(flow, />Tiempo registrado</);
+  assert.match(flow, /timerView\.liveEstimate \? 'Tiempo en curso \(estimado\)' : 'Tiempo consolidado'/);
+  assert.match(flow, /Tramo pendiente de revisión/);
+  assert.match(flow, /no está sumado al total consolidado/);
   assert.match(flow, /Iniciar trabajo/);
   assert.match(flow, /Pausar trabajo/);
   assert.match(flow, /Reanudar trabajo/);

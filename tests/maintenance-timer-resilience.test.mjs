@@ -29,8 +29,10 @@ test('assigned work exposes running timer age to terrain UI', () => {
   assert.match(priority, /timerStartedAt: row\.timer_start_time/);
   assert.match(mobile, /runningElsewhereAgeSeconds/);
   assert.match(mobile, /runningElsewherePossiblyStale/);
-  assert.match(mobile, /más de 12 horas activo/);
-  assert.match(mobile, /MOTIL no corregirá horas automáticamente/);
+  assert.match(mobile, /al menos 12 horas activo/);
+  assert.match(mobile, /Ese tramo está pendiente de revisión, no es trabajo consolidado/);
+  assert.match(mobile, /La corrección de la hora real se revisará después/);
+  assert.match(mobile, /if \(!runningElsewhere \|\| runningElsewherePossiblyStale \|\| directTimerDenied\) return/);
 });
 
 test('switching work is one server-side atomic handoff', () => {
