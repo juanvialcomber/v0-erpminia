@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {chooseHourlyBlock,chileSlot} from '../scripts/motil-nightly-hourly-block.mjs';
 
-const liveManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
+const liveManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog-v1.archive.json',import.meta.url),'utf8');
 // Historical 3-slot suite, before the separately delivered daytime task.
 const historical=JSON.parse(liveManifest);
 delete historical.daytimeCompleted;

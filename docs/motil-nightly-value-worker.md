@@ -1,5 +1,17 @@
 # MOTIL · programación nocturna por bloques de una hora
 
+> **Política prospectiva six-half-hour-v1**: el manifiesto canónico propone
+> hasta seis tareas, 23:15–02:15 Chile, un slot de 30 minutos cada una.
+> Sólo un PR draft, scopes disjuntos y CI exacto previo. Exige una autorización
+> verificada de capacidad que vincule night/runId/baseSha/manifestDigest/expiry.
+> El límite de cinco horas y la expiración de los permisos anteriores se
+> conservan. Las referencias de tres bloques de una hora y ventanas de
+> recuperación siguientes documentan el contrato histórico; no autorizar
+> por ellas un nuevo turno o permiso. La activación efectiva del horario
+> depende de la configuración verificada del único ejecutor existente.
+> Ver docs/motil-nightly-capacity-v2.md.
+
+
 El chequeo único de las 00:17 UTC (21:17 Chile en verano, 20:17 en invierno) conserva un solo job/build. Luego de aprobar los diez controles de calidad, en el primer intento programado o en el fallback manual explícito aquí descrito, selecciona hasta tres funcionalidades reales, ordenadas por prioridad, de un manifiesto revisado por el dueño. Las rutas de cada bloque deben ser disjuntas; no se inventan tareas. Hoy hay tres candidatas verificadas: Geología, Planta y Minas (MIN-02, exportación del listado de excepciones visible). Ninguna comparte archivos ni cambia datos oficiales.
 
 El ejecutor ChatGPT/Codex despierta a las 23:15, 00:15 y 01:15 de Chile. Cada bloque es `[inicio, siguiente :15)`, hasta las 02:15 exclusivas; los minutos previos a cada corte pertenecen al bloque anterior, no habilitan una reserva nueva. Usa únicamente el recibo de la noche asociada a esa ocurrencia UTC, aunque la fecha civil cambie. Una auditoría que llega antes de terminar los bloques puede admitir trabajo pendiente en el siguiente bloque; fuera de la ventana el guard mantiene el bloqueo. El primer bloque crea una rama estable `codex/motil-value-<primer-id>` y un único PR en borrador. Los siguientes bloques se agregan como commits separados al mismo PR **solo** si el SHA del bloque anterior tiene CI completo verde, el PR sigue draft, main es idéntico al del recibo y los archivos son disjuntos. Revalidar todos los permisos y no tocar #311. Máximo tres bloques; no correr CI artificial ni abrir más PR. El único merge es decisión de Juan; si mergea antes de terminar, el worker detiene la noche. 

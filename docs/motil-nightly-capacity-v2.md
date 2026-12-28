@@ -1,6 +1,6 @@
 # Contrato candidato de capacidad nocturna MOTIL
 
-Propuesta de 28/12/2026, aún no activada:
+Contrato prospectivo preparado el 28/12/2026. La promoción del manifiesto no certifica ni inicia ejecución:
 - Misma ventana operativa 23:15–02:15 Chile: seis slots exclusivos de 30 min
   (23:15, 23:45, 00:15, 00:45, 01:15, 01:45).
 - Una rama y un PR en borrador; cada tarea tiene archivos disjuntos, su
@@ -10,9 +10,10 @@ Propuesta de 28/12/2026, aún no activada:
   capacidad restante). Fecha de corte del recibo, fin del slot y expiraciones
   autorizadas se aplican por mínimo.
 - El JSON `motil-nightly-value-backlog-v2.candidate.json` es una propuesta;
-  el manifiesto principal conserva tres slots. El productor puede probar el
-  candidato como fixture pero no se emite un plan de seis desde el manifiesto
-  activo. No debe usarse el candidato como autorización.
+  el manifiesto principal contiene los mismos scopes revisados y puede
+  producir un plan de seis, pero el consumidor exige la autorización exacta
+  de capacidad (no es suficiente el manifiesto o un plan candidato).
+  La versión de tres slots está en el archivo histórico.
 - La política `six-half-hour-v1` exige una aprobación del dueño verificada e
   inequívoca del alcance, exacta al recibo (noche, runId, baseSha, digest,
   expiresAt) para el consumidor. No suponerla por QA verde, copiar autorizaciones
@@ -20,11 +21,12 @@ Propuesta de 28/12/2026, aún no activada:
   Reservar la capacidad con una única línea MOTIL_VALUE_CAPACITY=six-half-hour-v1
   en el PR, y comprobarla antes de cada append; es una declaración verificable
   del formato, no prueba de autorización.
-- Falta preparar la vinculación al ejecutor real y a Control Tower para leer
-  los seis slots sin simular certificación, revisar el backlog con Juan y
-  aprobar el cambio del manifiesto canónico antes de la noche. Mantener
-  pruebas de 3 slots y replay histórico. No ejecutar un nuevo run por este
-  documento.
+- La configuración real del ejecutor debe verificar el merge, el SHA de main
+  y el manifiesto canónico exactos. Eliminar solapamiento con los tres turnos
+  anteriores antes de habilitar seis. Mantener pruebas históricas; no declarar
+  agenda activa a partir de este documento ni ejecutar auditorías nuevas.
+  El permiso natural exacto nunca cubre un fallback manual sin aprobación
+  independiente, o una recuperación fuera de 23:15–02:15.
 - Tres CI reales del 28/12 duración creación→cierre: 52208444298 2,97 min,
   52216220216 2,85 min, 52280814534 2,68 min. El presupuesto propuesto es 25
   min de trabajo+CI y 5 min de margen por bloque, no una promesa de duración.

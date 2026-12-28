@@ -6,9 +6,10 @@ import {chooseValue,validateManifest,SIX_SLOT_POLICY} from '../scripts/motil-nig
 import {chooseHourlyBlock,chileSlot} from '../scripts/motil-nightly-hourly-block.mjs';
 import {createReport,CHECKS} from '../scripts/motil-nightly-report.mjs';
 
-const rawManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog-v2.candidate.json',import.meta.url),'utf8');
+const rawManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
 const manifest=JSON.parse(rawManifest);
-const active=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
+const legacy=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog-v1.archive.json',import.meta.url),'utf8'));
+const candidate=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog-v2.candidate.json',import.meta.url),'utf8'));
 const night='2026-12-28',base='a'.repeat(40),run={sha:base,id:'123',attempt:1,event:'schedule',createdAt:'2026-12-29T00:17:00Z'};
 const protect={number:311,draft:true,base:{ref:'main'},head:{sha:manifest.protectedDraft.head}};
 const stamp='2026-12-29T00:20:00Z';
@@ -21,11 +22,12 @@ const shaFor=i=>(i+1).toString(16).repeat(40);
 const starts=['02:15','02:45','03:15','03:45','04:15','04:45'];
 const labels=['23','23-45','00','00-45','01','01-45'];
 
-test('default manifest remains three slots, reviewed candidate carries nine remaining and six disjoint selections',async()=>{
- assert.equal(active.maxBlocksPerNight,3);assert.equal(active.capacityPolicy,undefined);
+test('legacy fixture remains three slots, promoted manifest preserves nine candidate scopes and six disjoint selections',async()=>{
+ assert.equal(legacy.maxBlocksPerNight,3);assert.equal(legacy.capacityPolicy,undefined);
+ assert.deepEqual(manifest.tasks,candidate.tasks);assert.deepEqual(manifest.daytimeCompleted,candidate.daytimeCompleted);assert.equal(manifest.capacityPolicy,candidate.capacityPolicy);
  assert.equal(manifest.tasks.length,12);assert.equal(manifest.maxBlocksPerNight,6);
  assert.equal(new Set(manifest.tasks.flatMap(t=>t.paths)).size,manifest.tasks.flatMap(t=>t.paths).length);
- assert.throws(()=>validateManifest({...active,maxBlocksPerNight:6}));
+ assert.throws(()=>validateManifest({...legacy,maxBlocksPerNight:6}));
  assert.throws(()=>validateManifest({...manifest,capacityPolicy:'arbitrary'}));
  const p=await chooseValue({manifest,report,run,now:new Date('2026-12-29T00:21:00Z'),read:reader});
  assert.equal(p.status,'candidate');assert.equal(p.capacityPolicy,SIX_SLOT_POLICY);

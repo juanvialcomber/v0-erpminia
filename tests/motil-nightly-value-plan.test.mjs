@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createReport,CHECKS} from '../scripts/motil-nightly-report.mjs';
 import {chooseValue,greenNight,validateManifest,auditNight,manualRecoveryRun} from '../scripts/motil-nightly-value-plan.mjs';
 
-const currentManifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
+const currentManifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog-v1.archive.json',import.meta.url),'utf8'));
 // Historical tests retain the pre-recovery manifest; current retired scope has its own exact evidence tests.
 const {daytimeCompleted,...manifest}=currentManifest;
 const sha='a'.repeat(40);
