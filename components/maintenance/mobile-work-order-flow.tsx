@@ -15,6 +15,7 @@ import { createClient as createSupabaseClient } from '@/lib/supabase/client';
 import { TerrainWorkOrderMeter } from '@/components/maintenance/terrain-work-order-meter';
 import { StaleTimerRecovery } from '@/components/maintenance/stale-timer-recovery';
 import { isStaleWorkOrderTimer } from '@/lib/maintenance/work-order-terrain-input.mjs';
+import { workOrderTimerPresentation } from '@/lib/maintenance/work-order-timer-presentation.mjs';
 
 type EvidenceResponse = {
   evidence?: Array<{
@@ -27,6 +28,7 @@ type EvidenceResponse = {
 
 type TimerResponse = {
   directCloseEnabled?: boolean;
+  canExecuteAssignedTimer?: boolean;
   current?: {
     timer_status?: 'idle' | 'running' | 'paused';
     timer_start_time?: string | null;
@@ -81,7 +83,8 @@ const evidenceFetcher = async (url: string): Promise<EvidenceResponse> => {
   return payload as EvidenceResponse;
 };
 
-function duration(totalSeconds: number) {
+function duration(totalSeconds: number | null) {
+  if (totalSeconds === null) return 'No disponible';
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(safe / 3600);
   const minutes = Math.floor((safe % 3600) / 60);
@@ -176,6 +179,7 @@ export function MobileWorkOrderFlow({
   const [showPauseForm, setShowPauseForm] = useState(false);
   const [pauseReason, setPauseReason] = useState('');
   const [pauseDetail, setPauseDetail] = useState('');
+  const directTimerDenied = data?.directCloseEnabled === true && data.canExecuteAssignedTimer !== true;
   const timerStatus = data?.current?.timer_status || 'idle';
   const baseSeconds = Number(data?.current?.total_seconds ?? (Number(data?.current?.total_minutes || 0) * 60));
   const timerStartTime = data?.current?.timer_start_time || null;
@@ -191,10 +195,7 @@ export function MobileWorkOrderFlow({
     return () => window.clearInterval(id);
   }, [timerStatus, timerStartTime]);
 
-  const runningSeconds = timerStatus === 'running' && timerStartTime
-    ? Math.max(0, Math.floor((nowMs - new Date(timerStartTime).getTime()) / 1000))
-    : 0;
-  const displaySeconds = baseSeconds + runningSeconds;
+  const timerView = workOrderTimerPresentation(baseSeconds, timerStatus, timerStartTime, nowMs);
   const currentTimerStale = timerStatus === 'running' && isStaleWorkOrderTimer(timerStartTime, nowMs);
   async function refreshAfterRecovery() {
     await Promise.all([refreshAssignedWork(), onWorkOrderChange(), mutate()]);
@@ -277,7 +278,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function startWork() {
-    if (!hasCanonicalAssignee) return;
+    if (!hasCanonicalAssignee || directTimerDenied) return;
     if (!assignmentReady) {
       setMessage('No se pudo verificar tu asignación. Actualiza la página antes de iniciar.');
       return;
@@ -310,6 +311,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function timerAction(action: 'play' | 'pause' | 'resume', notes?: string) {
+    if (directTimerDenied) return;
     if ((action === 'play' || action === 'resume') && (!assignmentReady || runningElsewhere)) {
       setMessage(runningElsewhere ? 'Primero registra la pausa de ' + runningElsewhere.title + '.' : 'No se pudo verificar tu trabajo asignado.');
       return;
@@ -342,7 +344,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function pauseOtherBeforeSwitch() {
-    if (!runningElsewhere || runningElsewherePossiblyStale) return;
+    if (!runningElsewhere || runningElsewherePossiblyStale || directTimerDenied) return;
     const comment = switchComment.trim();
     if (comment.length < 5) {
       setMessage('Describe por qué interrumpes la otra OT (mínimo 5 caracteres).');
@@ -370,6 +372,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function finishWork() {
+    if (directTimerDenied) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -421,9 +424,9 @@ export function MobileWorkOrderFlow({
         <div className="space-y-3 rounded-lg border p-4" aria-label="Cambio de orden de trabajo">
           <p className="font-semibold">Primero pausa la OT actual</p>
           {runningElsewherePossiblyStale && runningElsewhere.timerStartedAt ? <>
-            <p className="text-sm text-muted-foreground">{runningElsewhere.title} lleva más de 12 horas activo{runningElsewhereAgeSeconds === null ? '' : ` (${duration(runningElsewhereAgeSeconds)})`}. MOTIL no corregirá horas automáticamente. Regulariza la pausa anterior antes de iniciar esta OT.</p>
-            <StaleTimerRecovery key={runningElsewhere.id} orderId={runningElsewhere.id}
-              timerStartedAt={runningElsewhere.timerStartedAt} onRecovered={refreshAfterRecovery} />
+            <p className="text-sm text-muted-foreground">{runningElsewhere.title} lleva al menos 12 horas activo{runningElsewhereAgeSeconds === null ? '' : ` (${duration(runningElsewhereAgeSeconds)})`}. Ese tramo está pendiente de revisión, no es trabajo consolidado.</p>
+            {data?.directCloseEnabled ? <p className="text-sm text-muted-foreground">Abre la OT en ejecución y registra su pausa o cierre antes de iniciar esta. La corrección de la hora real se revisará después.</p> : <StaleTimerRecovery key={runningElsewhere.id} orderId={runningElsewhere.id}
+              timerStartedAt={runningElsewhere.timerStartedAt} onRecovered={refreshAfterRecovery} />}
           </> : <>
             <p className="text-sm text-muted-foreground">
               {runningElsewhere.title} sigue registrando tiempo. Para pasar a esta OT, deja un comentario: MOTIL pausará la anterior y arrancará esta orden.
@@ -434,7 +437,7 @@ export function MobileWorkOrderFlow({
                 minLength={5} maxLength={500} required rows={3} placeholder="Explica el cambio de prioridad y el estado del trabajo que dejas pendiente"
                 className="flex min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" />
             </div>
-            <Button className="h-12 w-full" disabled={switchBusy || switchComment.trim().length < 5 || Boolean(assignedWorkError)}
+            <Button className="h-12 w-full" disabled={directTimerDenied || switchBusy || switchComment.trim().length < 5 || Boolean(assignedWorkError)}
               onClick={() => void pauseOtherBeforeSwitch()}>
               <CirclePause className="mr-2 h-4 w-4" />{switchBusy ? 'Cambiando de OT...' : 'Pausar OT actual e iniciar esta'}
             </Button>
@@ -517,14 +520,21 @@ export function MobileWorkOrderFlow({
           <div className="flex items-center gap-3">
             <Clock3 className="h-5 w-5 text-muted-foreground" />
             <div>
-              <p className="text-xs text-muted-foreground">Tiempo registrado</p>
-              <p className="font-mono text-4xl font-semibold tabular-nums">{duration(displaySeconds)}</p>
+              <p className="text-xs text-muted-foreground">{timerView.liveEstimate ? 'Tiempo en curso (estimado)' : 'Tiempo consolidado'}</p>
+              <p className="font-mono text-4xl font-semibold tabular-nums">{duration(timerView.displaySeconds)}</p>
+              {timerView.liveEstimate ? <p className="mt-1 text-xs text-muted-foreground">Consolidado: {duration(timerView.consolidatedSeconds)} · Tramo activo: {duration(timerView.runningSeconds)}</p> : null}
+              {timerView.pendingReview ? <div className="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
+                <p className="font-medium">Tramo pendiente de revisión: {duration(timerView.runningSeconds)}</p>
+                <p className="text-xs">Tiempo transcurrido sin confirmar; no está sumado al total consolidado.</p>
+              </div> : null}
             </div>
           </div>
 
-          {!data?.directCloseEnabled && currentTimerStale && timerStartTime ? (
+          {directTimerDenied ? (
+            <StatePanel tone="neutral" title="Ejecución no autorizada" description="Solo la persona asignada puede iniciar, pausar o cerrar esta OT." />
+          ) : !data?.directCloseEnabled && currentTimerStale && timerStartTime ? (
             <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={timerStartTime} onRecovered={refreshAfterRecovery} />
-          ) : status !== 'in_progress' && status !== 'paused' ? (
+          ) : status !== 'in_progress' && status !== 'paused' && !currentTimerStale ? (
             <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignmentReady || Boolean(runningElsewhere)} onClick={() => void startWork()}>
               <CirclePlay className="mr-2 h-5 w-5" />
               {busy ? 'Iniciando...' : 'Iniciar trabajo'}
@@ -591,7 +601,7 @@ export function MobileWorkOrderFlow({
             </div>
           )}
 
-          {((data?.directCloseEnabled && ['open','assigned','pending','planned','in_progress','paused'].includes(status || '')) || (status === 'in_progress' && !currentTimerStale)) ? (
+          {!directTimerDenied && ((data?.directCloseEnabled && ['open','assigned','pending','planned','in_progress','paused'].includes(status || '')) || (status === 'in_progress' && !currentTimerStale)) ? (
             <Button size="lg" variant={timerStatus === 'idle' && baseSeconds > 0 ? 'default' : 'outline'} className="h-14 w-full text-base" disabled={busy} onClick={() => void finishWork()}>
               <SquareStop className="mr-2 h-5 w-5" />
               {timerStatus === 'idle' && baseSeconds > 0 ? 'Continuar al cierre' : 'Terminar y cerrar OT'}
