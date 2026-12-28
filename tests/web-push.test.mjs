@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import { createECDH } from 'node:crypto';
 import webpush from 'web-push';
 
 const source = readFileSync(new URL('../lib/notifications/web-push.ts', import.meta.url), 'utf8');
-const moduleSource = stripTypeScriptTypes(source).replace("from 'web-push'", "from '" + import.meta.resolve('web-push') + "'");
+const moduleSource = transpileTypeScript(source).replace("from 'web-push'", "from '" + import.meta.resolve('web-push') + "'");
 const { getWebPushConfigError, sendWebPush } = await import('data:text/javascript;base64,' + Buffer.from(moduleSource).toString('base64'));
 const generate = () => { const e = createECDH('prime256v1'); e.generateKeys(); const privateKey = e.getPrivateKey(); const padded = Buffer.concat([Buffer.alloc(32), privateKey]).subarray(-32); return { pub: e.getPublicKey().toString('base64url'), priv: padded.toString('base64url') }; };
 

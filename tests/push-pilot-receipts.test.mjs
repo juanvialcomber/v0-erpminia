@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 const source = readFileSync(new URL('../lib/notifications/pilot-receipts.ts', import.meta.url), 'utf8');
 const { createPilotReceipt, validPilotReceipt, authenticPilotReceipt, pilotReceiptPatch, PILOT_RECEIPT_WINDOW_MS } =
-  await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(source)).toString('base64'));
+  await import('data:text/javascript;base64,' + Buffer.from(transpileTypeScript(source)).toString('base64'));
 
 test('receipt proof is random, hashed, current and not forgeable from a test identifier', () => {
   const receipt = createPilotReceipt();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createClient } from '@supabase/supabase-js';
@@ -12,7 +12,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 
 const engineSource = readFileSync(new URL('../lib/finance/daniel-master-engine.ts', import.meta.url), 'utf8');
-const engine = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(engineSource)).toString('base64'));
+const engine = await import('data:text/javascript;base64,' + Buffer.from(transpileTypeScript(engineSource)).toString('base64'));
 
 function loadModule(path, dependencies = {}) {
   const { outputText } = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {

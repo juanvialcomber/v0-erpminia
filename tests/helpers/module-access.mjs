@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './transpile-typescript.mjs';
 import vm from 'node:vm';
 
 const raw = readFileSync(new URL('../../lib/api/module-access.ts', import.meta.url), 'utf8');
-const source = stripTypeScriptTypes(raw.replace(/^import\s+(?:[\s\S]*?\sfrom\s+)?['"][^'"]+['"];?\r?\n/gm, '')).replace(/export /g, '');
+const source = transpileTypeScript(raw.replace(/^import\s+(?:[\s\S]*?\sfrom\s+)?['"][^'"]+['"];?\r?\n/gm, '')).replace(/export /g, '');
 
 // Execute the production functions; only the network and signed session boundary are mocked.
 export function loadModuleAccess(client, session = { user: { id: 'user-a' }, role: 'worker' }) {

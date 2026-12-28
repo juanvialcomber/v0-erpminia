@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes} from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import {Script} from 'node:vm';
 
 const source=readFileSync(new URL('../components/dashboard/native-invoice-dossier-page.tsx',import.meta.url),'utf8');
@@ -11,7 +11,7 @@ const move=(id,amountClp,reconciledAt=at)=>({id,amountClp,reconciledAt});
 function subtotal(rows){
   const fn=source.match(/^function reconciledSubtotalClp\([\s\S]+?^}/m)?.[0];
   assert.ok(fn,'La ficha debe calcular el subtotal');
-  return new Script(stripTypeScriptTypes(fn)+'\nreconciledSubtotalClp(rows)').runInNewContext({rows},{timeout:1000});
+  return new Script(transpileTypeScript(fn)+'\nreconciledSubtotalClp(rows)').runInNewContext({rows},{timeout:1000});
 }
 
 test('la ficha suma CLP exactos más allá del entero seguro',()=>{

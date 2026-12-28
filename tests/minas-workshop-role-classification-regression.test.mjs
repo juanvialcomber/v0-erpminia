@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes} from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import {runInNewContext} from 'node:vm';
 const root=process.env.N3_WORKSHOP_BASELINE==='1'?new URL('file:///tmp/n3-preflight/base/'):new URL('../',import.meta.url);
 const source=readFileSync(new URL('lib/maintenance/workshop-site-scope.ts',root),'utf8');
@@ -9,7 +9,7 @@ const start='export function workshopSiteFromRoleTitle(',end='export type Worksh
 const i=source.indexOf(start),j=source.indexOf(end,i);
 assert.ok(i>=0&&j>i&&source.indexOf(start,i+1)===-1);
 const region=source.slice(i,j).trimEnd().replace(/^export /,'');
-const classify=runInNewContext(stripTypeScriptTypes(region,{mode:'strip'})+'\nworkshopSiteFromRoleTitle',{}, {timeout:1000,contextCodeGeneration:{strings:false,wasm:false}});
+const classify=runInNewContext(transpileTypeScript(region)+'\nworkshopSiteFromRoleTitle',{}, {timeout:1000,contextCodeGeneration:{strings:false,wasm:false}});
 const cases=[['MECANICO DON JAIME','Don Jaime'],['JEFE DE TALLER PEUMO','Peumo'],['TALLER SAN PEDRO','San Pedro'],['MECÁNICO PEUMO','Peumo']];
 const allowed=(title,site)=>{const value=classify(title);return !value||value===site};
 test('explicit workshop and mechanic labels without MINA cannot evade same-mine assignment',()=>{

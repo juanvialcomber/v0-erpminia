@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes} from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import {runInNewContext} from 'node:vm';
 import {test} from 'node:test';
 
@@ -11,7 +11,7 @@ const [focus,comparison]=await Promise.all([
  import('../lib/legal/contract-control.mjs'),
 ]);
 function routeBody(text){
- return stripTypeScriptTypes(text.replace(/^import [^\n]+\n/gm,'').replace(/^export /gm,''));
+ return transpileTypeScript(text.replace(/^import [^\n]+\n/gm,'').replace(/^export /gm,''));
 }
 const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222',project='33333333-3333-4333-8333-333333333333',otherProject='44444444-4444-4444-8444-444444444444';
 const foreign='org-b',org='org-a',fixtureUrl='https://example.invalid/private-contract';
