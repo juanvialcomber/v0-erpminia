@@ -6,7 +6,9 @@ import {chooseHourlyBlock,chileSlot} from '../scripts/motil-nightly-hourly-block
 
 const liveManifest=readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8');
 // Historical 3-slot suite, before the separately delivered daytime task.
-const {daytimeCompleted,...historical}=JSON.parse(liveManifest),rawManifest=JSON.stringify(historical);
+const historical=JSON.parse(liveManifest);
+delete historical.daytimeCompleted;
+const rawManifest=JSON.stringify(historical);
 const manifest=JSON.parse(rawManifest),tasks=manifest.tasks.slice(0,manifest.maxBlocksPerNight);
 const base='a'.repeat(40),head='b'.repeat(40),head2='c'.repeat(40),head3='d'.repeat(40);
 const night='2026-12-25',branch='codex/motil-value-'+tasks[0].id;
