@@ -9,8 +9,7 @@ import {GERENCIA_PROJECT_COVERAGE_URL,readGerenciaProjectCoverage} from '@/lib/p
 const number=new Intl.NumberFormat('es-CL');
 const date=new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',dateStyle:'medium'});
 const clock=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',timeStyle:'short'});
-const tone={documented:'bg-emerald-700/80 dark:bg-emerald-300/70',reference:'bg-slate-500 dark:bg-slate-400/75',
-  review:'bg-amber-600 dark:bg-amber-300/80',missing:'bg-stone-500/70 dark:bg-stone-500'};
+const tone={documented:'bg-secondary/80',reference:'bg-muted-foreground/50',review:'bg-primary/80',missing:'bg-muted-foreground/25'};
 const read=async ([url]:readonly [string,string,string])=>{
   const response=await fetch(url,{credentials:'include',cache:'no-store'});
   if(response.status===403)return {status:'not_enabled' as const};
@@ -23,7 +22,7 @@ export function GerenciaProjectEvidenceCoverage({session,canOpen=false}:{session
     {revalidateOnFocus:true,refreshInterval:120_000,shouldRetryOnError:false});
   if(!error&&data?.status==='not_enabled')return null;
   const snapshot=!error&&data?.status==='ready'?readGerenciaProjectCoverage(data.payload,Date.now()):null;
-  return <section aria-labelledby="gerencia-project-coverage" className="space-y-4 rounded-lg bg-muted/55 p-4 sm:p-5">
+  return <section aria-labelledby="gerencia-project-coverage" className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
     <header className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 id="gerencia-project-coverage" className="flex items-center gap-2 font-heading text-lg font-light">
@@ -40,11 +39,11 @@ export function GerenciaProjectEvidenceCoverage({session,canOpen=false}:{session
       {snapshot.total>0&&<div aria-hidden="true" className="flex h-2.5 gap-px overflow-hidden rounded-sm bg-muted">
         {snapshot.entries.filter(row=>row.count>0).map(row=><span key={row.key} className={tone[row.key]} style={{flexBasis:0,flexGrow:row.count}}/>)}
       </div>}
-      <dl className="grid gap-2 sm:grid-cols-2">
-        {snapshot.entries.map(row=>{const href=row.count>0?projectEvidenceFocusHref(snapshot.cut,row.key,canOpen,projectChileDate()):null;return <div key={row.key} className="flex min-w-0 items-start justify-between gap-3 rounded-md bg-background/40 p-3">
+      <dl className="grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-2">
+        {snapshot.entries.map(row=>{const href=row.count>0?projectEvidenceFocusHref(snapshot.cut,row.key,canOpen,projectChileDate()):null;return <div key={row.key} className="flex min-w-0 items-start justify-between gap-3 bg-card p-3">
           <dt className="text-sm font-medium">{row.label}
             {row.count>0&&<span className="mt-1 block text-xs font-normal text-muted-foreground">{row.action}</span>}
-            {href&&<Link href={href} prefetch={false} className="mt-2 inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Ver proyectos visibles <ArrowRight aria-hidden="true" className="size-3"/></Link>}
+            {href&&<Link href={href} prefetch={false} aria-label={'Ver proyectos visibles: '+row.label} className="mt-2 inline-flex min-h-11 items-center gap-1 text-xs font-medium underline underline-offset-4">Ver proyectos visibles <ArrowRight aria-hidden="true" className="size-3"/></Link>}
           </dt>
           <dd className="shrink-0 text-sm font-medium tabular-nums">{number.format(row.count)}</dd>
         </div>})}

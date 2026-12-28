@@ -96,3 +96,15 @@ test('compact Gerencia cards keep actionable nonzero attention and hide only opt
   assert.match(coverage,/Tu cuenta tiene acceso al resumen, no al expediente/);
   assert.match(coverage,/Actualizar cobertura/);
 });
+
+test('area navigation uses one module entry, clear permitted-only scope and brand tokens',()=>{
+ const ui=readFileSync('components/dashboard/management-module-summary.tsx','utf8');
+ assert.match(ui,/Áreas de trabajo/);assert.match(ui,/leading.length>0&&<h3[^>]*>Otras áreas/);
+ assert.match(ui,/href=\{destination\} prefetch=\{false\} aria-label=\{'Abrir '\+module.label\}/);
+ assert.doesNotMatch(ui,/Ver módulo|Más módulos|bg-amber-|bg-emerald-|bg-slate-/);
+ assert.match(ui,/module.detail/);assert.match(ui,/min-h-14/);
+ const project=readFileSync('components/dashboard/gerencia-project-evidence-coverage.tsx','utf8');
+ assert.match(project,/if\(!error&&data\?\.status==='not_enabled'\)return null/);
+ assert.doesNotMatch(project,/bg-amber-|bg-emerald-|bg-slate-/);
+ assert.match(project,/aria-label=\{'Ver proyectos visibles: '\+row.label\}/);
+});
