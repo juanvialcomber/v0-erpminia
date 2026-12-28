@@ -524,7 +524,7 @@ export function MobileWorkOrderFlow({
 
           {!data?.directCloseEnabled && currentTimerStale && timerStartTime ? (
             <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={timerStartTime} onRecovered={refreshAfterRecovery} />
-          ) : status !== 'in_progress' ? (
+          ) : status !== 'in_progress' && status !== 'paused' ? (
             <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignmentReady || Boolean(runningElsewhere)} onClick={() => void startWork()}>
               <CirclePlay className="mr-2 h-5 w-5" />
               {busy ? 'Iniciando...' : 'Iniciar trabajo'}
@@ -591,7 +591,7 @@ export function MobileWorkOrderFlow({
             </div>
           )}
 
-          {status === 'in_progress' && (data?.directCloseEnabled || !currentTimerStale) ? (
+          {((data?.directCloseEnabled && ['open','assigned','pending','planned','in_progress','paused'].includes(status || '')) || (status === 'in_progress' && !currentTimerStale)) ? (
             <Button size="lg" variant={timerStatus === 'idle' && baseSeconds > 0 ? 'default' : 'outline'} className="h-14 w-full text-base" disabled={busy} onClick={() => void finishWork()}>
               <SquareStop className="mr-2 h-5 w-5" />
               {timerStatus === 'idle' && baseSeconds > 0 ? 'Continuar al cierre' : 'Terminar y cerrar OT'}
@@ -602,7 +602,7 @@ export function MobileWorkOrderFlow({
 
       <p className="flex gap-2 px-2 text-xs leading-5 text-muted-foreground">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-        Puedes cerrar tu OT. Los antecedentes pendientes quedan para revisión posterior.
+        {data?.directCloseEnabled ? 'Puedes cerrar tu OT. Los antecedentes pendientes quedan para revisión posterior.' : 'El cierre requiere causa, acción preventiva, horas reales y evidencia de horómetro cuando corresponda.'}
       </p>
       {message ? <StatePanel tone="error" title="No se pudo guardar" description={message} /> : null}
     </section>
