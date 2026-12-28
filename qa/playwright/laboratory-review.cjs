@@ -27,10 +27,10 @@ async function exercise(browser,viewport,js,assets,cssLinks){
   const req=route.request(),url=new URL(req.url());
   if(!['GET','HEAD'].includes(req.method())){writes.push(req.method());return route.abort();}
   if(url.origin!==origin){invalid.push(url.origin);return route.abort();}
-  if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">'+cssLinks+'</head><body><main id="fixture-root"></main><script src="/fixture.js"></script></body></html>'});
+  if(url.pathname==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">'+cssLinks+'</head><body><main id="fixture-root"></main><script src="/fixture.js"></script></body></html>'});
   const asset=assets.get(url.pathname);
   if(asset)return route.fulfill({contentType:asset.contentType,body:asset.body});
-  if(url.pathname==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:js});
+  if(url.pathname==='/fixture.js')return route.fulfill({contentType:'application/javascript; charset=utf-8',body:js});
   if(url.pathname==='/api/produccion/quimica'&&url.searchParams.get('review')==='laboratory'){
    if(mode==='error')return route.fulfill({status:503,json:{error:'Fuente sintética no disponible'}});
    const filters=parseLabReviewFilters(url.searchParams);
@@ -49,12 +49,14 @@ async function exercise(browser,viewport,js,assets,cssLinks){
   await verify('FIRST_PAGE',()=>page.getByText('1–10 de 13',{exact:true}).waitFor());
   assert.equal(await page.getByRole('link',{name:'Original',exact:true}).count(),9,'LAB_FIXTURE_EVIDENCE_LINK_COUNT');
   const labRows=page.locator('[aria-label="Candidatos de laboratorio"] article');
-  const evidenceStats=await labRows.evaluateAll(rows=>({rows:rows.length,expected:rows.filter(row=>row.textContent.includes('Sin contraparte en la fuente canónica disponible')).length,states:rows.filter(row=>row.querySelector('[data-comparison-state="no_canonical_counterpart"]')).length,zeros:rows.filter(row=>row.querySelector('strong')?.textContent==='0').length}));
-  console.log('LAB synthetic browser DOM '+viewport.width+' '+JSON.stringify(evidenceStats));
+  const expectedLabel='Sin contraparte en la fuente canónica disponible';
+  const evidenceStats=await labRows.evaluateAll((rows,label)=>({rows:rows.length,expected:rows.filter(row=>row.textContent.includes(label)).length,states:rows.filter(row=>row.querySelector('[data-comparison-state="no_canonical_counterpart"]')).length,zeros:rows.filter(row=>row.querySelector('strong')?.textContent==='0').length}),expectedLabel);
+  console.log('LAB synthetic browser DOM '+viewport.width+' '+JSON.stringify({...evidenceStats,charset:await page.evaluate(()=>document.characterSet)}));
+  if(evidenceStats.expected!==10){const label=await labRows.first().locator('[data-comparison-state="no_canonical_counterpart"]').textContent().catch(()=>null);console.log('LAB public static label codepoints '+JSON.stringify({actual:label===null?null:Array.from(label,c=>c.codePointAt(0)),expected:Array.from(expectedLabel,c=>c.codePointAt(0))}));}
   assert.deepEqual(evidenceStats,{rows:10,expected:10,states:10,zeros:10},'LAB_FIXTURE_COMPARISON_CONTENT');
   const comparison=labRows.locator('[data-comparison-state="no_canonical_counterpart"]');
   await verify('NO_COUNTERPART',()=>comparison.first().waitFor({state:'visible'}));
-  assert.equal(await comparison.first().textContent(),'Sin contraparte en la fuente canónica disponible','LAB_FIXTURE_COMPARISON_TEXT');
+  assert.equal(await comparison.first().textContent(),expectedLabel,'LAB_FIXTURE_COMPARISON_TEXT');
   const zero=labRows.locator('strong').filter({hasText:/^0$/});
   assert.equal(await zero.count(),10,'LAB_FIXTURE_LITERAL_ZERO_COUNT');
   await verify('LITERAL_ZERO',()=>zero.first().waitFor({state:'visible'}));
