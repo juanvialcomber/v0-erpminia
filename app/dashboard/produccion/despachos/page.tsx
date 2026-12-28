@@ -16,6 +16,6 @@ export default function DespachosNovedadesPage(){
         href="/dashboard/produccion">Volver a Producción</Link>
     </div>
     <DispatchDocumentReview />
-    <WhatsappOperationalUpdates mode="dispatch"/>
+    <section id="novedades-despacho" className="scroll-mt-20"><WhatsappOperationalUpdates mode="dispatch"/></section>
   </main>;
 }

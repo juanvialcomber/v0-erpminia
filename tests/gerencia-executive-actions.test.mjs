@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {executiveActions,equipmentReportAnchor} from '../lib/gerencia/executive-actions.mjs';
+import {equipmentReports} from '../lib/gerencia/executive-source-signals.mjs';
+const base={environment:{status:'not_enabled'},metallurgy:{status:'not_enabled'},budget:{status:'not_enabled'}};
+test('all priority actions carry a permitted direct destination and actual safety reports come first',()=>{
+ const f={...base,environment:{status:'available',items:[{key:'p1',label:'Piscina 1',state:'clean_low',stale:false},{key:'p2',label:'Piscina 2',state:'unknown',stale:false}]},metallurgy:{status:'available',grade:{date:'2026-09-10',shifts:[{shift:'A',balanceIncomplete:true}],ambiguous:false,stale:false}},operations:{status:'available',dispatch:{qualityRequest:{reference:'lunes 7'}},equipment:[{mine:'Don Jaime',status:'reported',date:'2026-09-08',out:1,risks:[]},{mine:'San Pedro',status:'reported',date:'2026-09-08',out:0,risks:['Fuga reportada']},{mine:'Peumo',status:'reported',date:'2026-09-08',out:0,risks:[]}]}};
+ const actions=executiveActions(f);
+ assert.equal(actions[0].title,'Confirmar estado de equipos · San Pedro');assert.equal(actions.length,5);
+ assert.equal(actions.find(x=>x.id==='dispatch-quality').href,'/dashboard/produccion/despachos#novedades-despacho');
+ assert.equal(actions.find(x=>x.id==='environment-missing').href,'/dashboard/produccion/planta-metalurgia#novedades-planta');
+ assert.equal(actions.find(x=>x.id==='grade').href,'/dashboard/produccion/quimica');
+ assert.ok(actions.every(x=>x.cta&&x.href));assert.ok(actions.filter(x=>x.report).every(x=>x.href==='#'+x.report));
+ assert.equal(equipmentReportAnchor('No verificado'),null);assert.equal(executiveActions(base).length,0);
+});
+test('row detail retains source positions and sanitized risks, never raw asset names or issues',()=>{
+ const m={id:'a',source_sha256:'a'.repeat(64),source_cutoff_date:'2026-09-10',email_sent_at:'2026-09-10T14:00:00Z',download_state:'downloaded',ingest_state:'staged',source_profile:{meter_rows:1}};
+ const data=equipmentReports([m],[{source_manifest_id:'a',source_file_sha256:m.source_sha256,mine_name:'San Pedro',report_date:m.source_cutoff_date,asset_name_raw:'private-id',reported_equipment_status:'OPERATIVO',reported_issue:'private note: fuga en estanque de combustible',source_row:12,source_sheet:'Reporte Diario',evidence_status:'email_workbook_no_meter_photo'}],'2026-09-11').find(x=>x.mine==='San Pedro');
+ assert.deepEqual(data.attentionRows,[{row:12,sheet:'Reporte Diario',state:'Observación de seguridad',risks:['Fuga de combustible reportada']}]);assert.doesNotMatch(JSON.stringify(data),/private/);
+});
+
+test('alert CTA paths resolve to real anchored sections and agenda counters filter in place',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const [view,agenda,plant,dispatch]=await Promise.all([
+  'components/dashboard/executive-focus.tsx','components/dashboard/general-management-home.tsx',
+  'components/production/plant-metallurgy-dashboard.tsx','app/dashboard/produccion/despachos/page.tsx'
+ ].map(path=>readFile(path,'utf8')));
+ assert.match(view,/actions\.map\(action=>/);
+ assert.match(view,/onClick=\{\(\)=>openReport\(action\.report!\)\}/);
+ assert.match(view,/href=\{action\.href\}/);
+ assert.match(view,/element\.open=true/);
+ assert.match(plant,/id="novedades-planta"/);
+ assert.match(plant,/newsRef\.current\.open=true/);
+ assert.match(dispatch,/id="novedades-despacho"/);
+ assert.match(agenda,/onClick=\{\(\)=>selectAgenda\('overdue'\)\}/);
+ assert.match(agenda,/onClick=\{\(\)=>selectAgenda\('critical'\)\}/);
+});

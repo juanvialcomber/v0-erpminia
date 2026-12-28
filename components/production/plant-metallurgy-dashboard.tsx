@@ -1,5 +1,6 @@
 'use client';
 
+import {useEffect,useRef} from 'react';
 import useSWR from 'swr';
 import Link from 'next/link';
 import { Activity, AlertTriangle, Factory, Gauge, Layers3 } from 'lucide-react';
@@ -28,6 +29,8 @@ const date=(v:string|null|undefined)=>v?new Intl.DateTimeFormat('es-CL',{dateSty
 
 export function PlantMetallurgyDashboard(){
   const {data,error,isLoading,mutate}=useSWR('/api/produccion/planta-metalurgia',fetcher);
+  const newsRef=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{const open=()=>{if(window.location.hash==='#novedades-planta'&&newsRef.current){newsRef.current.open=true;newsRef.current.scrollIntoView({block:'start',behavior:'instant'});}};open();window.addEventListener('hashchange',open);return ()=>window.removeEventListener('hashchange',open);},[]);
   const p=data?.period;
   const validShipmentRows=data?.daily?.reduce((sum,row)=>sum+row.validShipmentRows,0)??0;
   const metrics=[
@@ -54,7 +57,7 @@ export function PlantMetallurgyDashboard(){
   return <div className="space-y-6">
     <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Planta</PageHeaderEyebrow><PageHeaderTitle>Planta</PageHeaderTitle><PageHeaderDescription>{p?`Histórico de planta hasta ${date(p.dataThrough)}. La extracción y el stock más recientes se muestran aparte.`:'Tratamiento, ley, recuperación y cobre fino.'}</PageHeaderDescription></PageHeaderContent></PageHeader>
     <PlantReportReview officialCutoff={p?.dataThrough}/>
-    <details className="border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver novedades de Planta</summary><WhatsappOperationalUpdates mode="plant"/></details>
+    <details id="novedades-planta" ref={newsRef} className="scroll-mt-20 border-t"><summary className="cursor-pointer py-3 text-sm font-medium">Ver novedades de Planta</summary><WhatsappOperationalUpdates mode="plant"/></details>
     <PlantSourceCutoff/>
     {error?<StatePanel tone="error" title="No fue posible cargar Planta" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}
     <section className="grid gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3" aria-label="Indicadores de producción fino">{metrics.map(m=>{const Icon=m.icon;return <div key={m.label} className="bg-card px-5 py-4"><div className="flex items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{m.label}</p><Icon className="h-4 w-4 text-muted-foreground"/></div><p className="mt-2 text-2xl font-semibold tracking-tight">{isLoading?'—':m.value}</p><p className="mt-1 text-xs text-muted-foreground">{m.detail}</p></div>})}</section>

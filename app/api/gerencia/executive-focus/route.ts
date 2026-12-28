@@ -66,7 +66,7 @@ export async function GET(request:NextRequest){
         if(!manifest.data.length)equipment=equipmentReports([],[],today);
         else{
           const reports=await ctx.supabase.from('motil_email_equipment_meter_stage')
-            .select('source_manifest_id,source_file_sha256,mine_name,report_date,asset_name_raw,reported_equipment_status,reported_issue,evidence_status',{count:'exact'})
+            .select('source_manifest_id,source_file_sha256,mine_name,report_date,source_sheet,source_row,asset_name_raw,reported_equipment_status,reported_issue,evidence_status',{count:'exact'})
             .eq('organization_id',ctx.organizationId).in('source_manifest_id',manifest.data.map(r=>r.id)).limit(1000);
           if(!reports.error&&reports.data&&reports.count===reports.data.length)equipment=equipmentReports(manifest.data,reports.data,today);
         }
