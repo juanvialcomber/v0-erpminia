@@ -123,17 +123,17 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
   }, [workOrderId, onActionComplete, canOperate]);
 
   const pauseWork = useCallback(async () => {
-    if (!pauseReason) {
+    if (!productionTimer && !pauseReason) {
       setMessage('Selecciona el motivo de la pausa.');
       return;
     }
-    if (pauseReason === 'Otro' && !pauseDetail.trim()) {
+    if (!productionTimer && pauseReason === 'Otro' && !pauseDetail.trim()) {
       setMessage('Describe el motivo de la pausa.');
       return;
     }
-    const notes = pauseDetail.trim() ? `${pauseReason} — ${pauseDetail.trim()}` : pauseReason;
+    const notes = [pauseReason, pauseDetail.trim()].filter(Boolean).join(' — ');
     await handleAction('pause', notes);
-  }, [handleAction, pauseDetail, pauseReason]);
+  }, [handleAction, pauseDetail, pauseReason, productionTimer]);
 
   const timerView = workOrderTimerPresentation(totalSeconds, timerStatus, startTime, nowMs);
   const stale = timerStatus === 'running' && isStaleWorkOrderTimer(startTime, nowMs);
@@ -165,7 +165,7 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
       ) : timerStatus === 'running' && pauseOpen ? (
         <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
           <div>
-            <label htmlFor={`pause-reason-${workOrderId}`} className="text-xs font-medium">Motivo de la pausa</label>
+            <label htmlFor={`pause-reason-${workOrderId}`} className="text-xs font-medium">Motivo de la pausa{productionTimer ? ' (opcional)' : ''}</label>
             <select
               id={`pause-reason-${workOrderId}`}
               value={pauseReason}
@@ -187,7 +187,7 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
           />
           <div className="grid grid-cols-2 gap-2">
             <Button variant="ghost" size="sm" disabled={loading} onClick={() => { setPauseOpen(false); setMessage(null); }}>Cancelar</Button>
-            <Button size="sm" disabled={loading || !pauseReason} onClick={() => void pauseWork()}>
+            <Button size="sm" disabled={loading || (!productionTimer && !pauseReason)} onClick={() => void pauseWork()}>
               <Pause className="mr-2 h-4 w-4" />
               Confirmar pausa
             </Button>
@@ -209,18 +209,19 @@ export function WorkOrderTimer({ workOrderId, onActionComplete }: WorkOrderTimer
               </Button>
               <Button onClick={() => void handleAction('terminate')} disabled={loading} className="flex-1 gap-2" variant="outline" size="sm">
                 <StopCircle className="h-4 w-4" />
-                Terminar
+                Detener cronómetro
               </Button>
             </>
           )}
           {timerStatus === 'paused' && (
             <Button onClick={() => void handleAction('terminate')} disabled={loading} className="w-full gap-2" variant="outline" size="sm">
               <StopCircle className="h-4 w-4" />
-              Terminar
+              Detener cronómetro
             </Button>
           )}
         </div>
       )}
+      {productionTimer && canOperate && (timerStatus === 'running' || timerStatus === 'paused') ? <p className="text-xs text-muted-foreground">Detener el cronómetro no cierra la OT.</p> : null}
       {timerStatus === 'paused' && lastPauseReason ? (
         <div className="rounded-md border bg-muted/20 p-2 text-xs">
           <span className="text-muted-foreground">Motivo pausa: </span>

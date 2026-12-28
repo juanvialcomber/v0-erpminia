@@ -72,8 +72,8 @@ function mobile(timer, {error=false, directClose=true, canEdit=true, assigned=tr
  }, {fetch:mockFetch(requests),window:{crypto:{randomUUID:()=> 'request-fixture'}}});
  return MobileWorkOrderFlow({workOrderId:'fixture',assignedPersonId:'fixture-assignee',status:'in_progress',hasCanonicalAsset:false,canEdit,onWorkOrderChange(){}});
 }
-function desktop(timer, {canEdit=true, directClose=false, assigned=true, permissionOrderId='fixture', pauseOpen=false, requests=[]}={}){
- let i=0;const fixture=[timer.timer_status,timer.total_seconds,timer.timer_start_time,canEdit,now,{workOrderId:permissionOrderId,directCloseEnabled:directClose,canExecuteAssignedTimer:assigned},false,pauseOpen,'Entró una OT más crítica',''];
+function desktop(timer, {canEdit=true, directClose=false, assigned=true, permissionOrderId='fixture', pauseOpen=false, pauseReason='Entró una OT más crítica', pauseDetail='', requests=[]}={}){
+ let i=0;const fixture=[timer.timer_status,timer.total_seconds,timer.timer_start_time,canEdit,now,{workOrderId:permissionOrderId,directCloseEnabled:directClose,canExecuteAssignedTimer:assigned},false,pauseOpen,pauseReason,pauseDetail];
  const useState=v=>[i<fixture.length?fixture[i++]:typeof v==='function'?v():v,()=>{}];
  const {WorkOrderTimer}=compile(source('work-order-timer.tsx'),{...common,react:{useState,useEffect(){},useCallback:v=>v}},{fetch:mockFetch(requests)});
  return WorkOrderTimer({workOrderId:'fixture'});
@@ -142,20 +142,38 @@ test('production assigned stale desktop can pause and terminate; general ED, unk
  const staleDesktop=desktop(staleTimer,{directClose:true,assigned:true,requests});
  assert.ok(!flatten(staleDesktop).some(n=>n.type===recovery));
  assert.ok(findButton(staleDesktop,'Pausar'));
- findButton(staleDesktop,'Terminar').props.onClick();
+ assert.match(textContent(staleDesktop),/Detener el cronómetro no cierra la OT/);
+ findButton(staleDesktop,'Detener cronómetro').props.onClick();
  await tick();
  assert.deepEqual(requests,[['/api/maintenance/work-orders/fixture/timer',{action:'terminate',notes:null}]]);
  const paused=desktop(staleTimer,{directClose:true,assigned:true,pauseOpen:true,requests});
  findButton(paused,'Confirmar pausa').props.onClick();
  await tick();
  assert.deepEqual(requests[1],['/api/maintenance/work-orders/fixture/timer',{action:'pause',notes:'Entró una OT más crítica'}]);
+ const noReason=desktop(staleTimer,{directClose:true,assigned:true,pauseOpen:true,pauseReason:'',requests});
+ const confirm=findButton(noReason,'Confirmar pausa');
+ assert.equal(confirm.props.disabled,false);
+ assert.match(textContent(noReason),/Motivo de la pausa \(opcional\)/);
+ confirm.props.onClick();
+ await tick();
+ assert.deepEqual(requests[2],['/api/maintenance/work-orders/fixture/timer',{action:'pause',notes:null}]);
+ const another=desktop(staleTimer,{directClose:true,assigned:true,pauseOpen:true,pauseReason:'Otro',requests});
+ assert.equal(findButton(another,'Confirmar pausa').props.disabled,false);
+ findButton(another,'Confirmar pausa').props.onClick();
+ await tick();
+ assert.deepEqual(requests[3],['/api/maintenance/work-orders/fixture/timer',{action:'pause',notes:'Otro'}]);
+ const preview=desktop(freshTimer,{directClose:false,pauseOpen:true,pauseReason:'',requests});
+ assert.equal(findButton(preview,'Confirmar pausa').props.disabled,true);
+ findButton(preview,'Confirmar pausa').props.onClick();
+ await tick();
+ assert.equal(requests.length,4);
  for(const options of [{assigned:false},{assigned:null},{assigned:true,permissionOrderId:'other'}]){
    const denied=desktop(staleTimer,{directClose:true,canEdit:true,requests,...options});
    assert.ok(!findButton(denied,'Pausar'));
-   assert.ok(!findButton(denied,'Terminar'));
+   assert.ok(!findButton(denied,'Detener cronómetro'));
    assert.ok(!flatten(denied).some(x=>x.type===recovery));
  }
- assert.equal(requests.length,2);
+ assert.equal(requests.length,4);
 });
 test('assigned stale mobile executes direct pause and close through existing routes only',async()=>{
  const requests=[];
