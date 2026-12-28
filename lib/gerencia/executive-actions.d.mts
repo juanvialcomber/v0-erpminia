@@ -3,3 +3,4 @@ export type ExecutiveAction={id:string;tone:'urgent'|'review';title:string;detai
 export function equipmentReportAnchor(mine:string):string|null;
 export function executiveActions(focus:ManagementFocus):ExecutiveAction[];
 export function executiveActionGroups(actions:ExecutiveAction[]):{area:string;total:number;urgent:number}[];
+export function executiveSourceGaps(focus:ManagementFocus):string[];
