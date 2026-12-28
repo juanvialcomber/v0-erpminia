@@ -1,24 +1,29 @@
 import {createHash} from 'node:crypto';
-import {validateManifest,auditNight,MANUAL_OWNER,AUDIT_MAX_AGE_MS} from './motil-nightly-value-plan.mjs';
+import {validateManifest,auditNight,MANUAL_OWNER,AUDIT_MAX_AGE_MS,SIX_SLOT_POLICY} from './motil-nightly-value-plan.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
 const marker=(body,key)=>String(body??'').split(/\r?\n/).filter(line=>line.startsWith(key+'=')).map(line=>line.slice(key.length+1));
 const stop=reason=>({status:'no_action',reason});
 
-export function chileSlot(now,{includeRecovery=false}={}){
-  if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return null;
+const normalHours=policy=>policy===SIX_SLOT_POLICY?['23','23-45','00','00-45','01','01-45']:['23','00','01'];
+export function chileSlot(now,{includeRecovery=false,capacityPolicy}={}){
+  if(!(now instanceof Date)||!Number.isFinite(now.getTime())||
+    (capacityPolicy!==undefined&&capacityPolicy!==SIX_SLOT_POLICY))return null;
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(p=>[p.type,p.value]));
   const hour=Number(parts.hour), minute=Number(parts.minute), wall=hour*60+minute;
-  // The schedule starts at :15, not at the top of the civil hour.
-  if(wall>=135&&wall<1395&&!(includeRecovery===true&&wall>=180&&wall<240))return null;
+  const elapsed=(wall-1395+1440)%1440;
   const recovery=includeRecovery===true&&wall>=180&&wall<240;
-  const slotHour=recovery?3:(hour+(minute<15?23:0))%24;
-  if(!(recovery?[3]:[23,0,1]).includes(slotHour))return null;
+  if(elapsed>=180&&!recovery)return null;
+  const interval=capacityPolicy===SIX_SLOT_POLICY?30:60;
+  const index=Math.floor(elapsed/interval);
+  const label=recovery?'03':normalHours(capacityPolicy)[index];
   let night=parts.year+'-'+parts.month+'-'+parts.day;
   if(hour<4){
     const d=new Date(night+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-1);night=d.toISOString().slice(0,10);
   }
-  return {night,slot:night+'-'+String(slotHour).padStart(2,'0'),...(recovery?{recovery:true,deadlineAt:new Date(now.getTime()+(240-wall)*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds()).toISOString()}:{})};
+  const duration=recovery?240-wall:interval-elapsed%interval;
+  return {night,slot:night+'-'+label,...(recovery?{recovery:true}:{}),
+    deadlineAt:new Date(now.getTime()+duration*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds()).toISOString()};
 }
 
 // Only the caller's already-verified owner decision can enable this bounded
@@ -84,12 +89,12 @@ function manualReceiptValid(auth,slot,plan,audit,now,currentMain){
 
 // Inputs are independently verified REST metadata and exact local manifest bytes.
 // This pure function is a second fail-closed gate: no GitHub mutations or network.
-export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,auditRuns,auditInventoryComplete}){
+export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,capacityAuthorization,auditRuns,auditInventoryComplete}){
   const manifest=JSON.parse(rawManifest);
   const tasks=validateManifest(manifest);
-  const slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true});
+  const slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true,capacityPolicy:manifest.capacityPolicy});
   if(!slot||plan?.status!=='candidate'||plan.schemaVersion!==1||plan.repository!==manifest.repository||
-     plan.night!==slot.night||plan.maxBlocks!==manifest.maxBlocksPerNight||!SHA.test(plan.commit)||plan.commit!==currentMain||
+     plan.night!==slot.night||plan.capacityPolicy!==manifest.capacityPolicy||plan.maxBlocks!==manifest.maxBlocksPerNight||!SHA.test(plan.commit)||plan.commit!==currentMain||
      plan.manifestDigest!==createHash('sha256').update(rawManifest).digest('hex')||
      audit?.sha!==currentMain||audit.id!==plan.runId||audit.attempt!==1||!['schedule','workflow_dispatch'].includes(audit.event)||audit.night!==slot.night||
      audit.conclusion!=='success'||audit.reportUploaded!==true||audit.planUploaded!==true||audit.allTenChecksPassed!==true||plan.runAttempt!==1)
@@ -100,6 +105,10 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   }else if(plan.manualRecovery!==undefined)return stop('baseline_or_receipt_invalid');
   if(!manual&&!slot.recovery&&!receiptValid(slot,plan,audit,now))return stop('baseline_or_receipt_invalid');
   if(slot.recovery&&!recoveryValid(recoveryAuthorization,slot,plan,audit,now,currentMain))return stop('recovery_authorization_or_receipt_invalid');
+  // The new capacity is inert without the explicit owner decision bound to
+  // the verified night, base, run and digest; cannot reuse expired permissions.
+  const compact=manifest.capacityPolicy===SIX_SLOT_POLICY;
+  if(compact&&!recoveryValid(capacityAuthorization,slot,plan,audit,now,currentMain))return stop('capacity_authorization_invalid');
   const lane=auditLane({audit,plan,slot,currentPR,auditRuns,auditInventoryComplete,now});
   if(lane)return stop(lane);
   if(!Array.isArray(plan.tasks)||plan.tasks.length===0||plan.tasks.length>manifest.maxBlocksPerNight)return stop('plan_invalid');
@@ -131,14 +140,15 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   }
   // Revalidate before every external effect, using the earliest of the slot,
   // receipt freshness and exact written approval(s); never extend an approval.
-  const nextSlot=now.getTime()+(((15-now.getUTCMinutes()+59)%60)+1)*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds();
-  const deadline=Math.min(slot.recovery?Date.parse(slot.deadlineAt):nextSlot,
+  const deadline=Math.min(Date.parse(slot.deadlineAt),
     Date.parse(audit.reportGeneratedAt)+AUDIT_MAX_AGE_MS,
     slot.recovery?Date.parse(recoveryAuthorization.expiresAt):Infinity,
-    manual?Date.parse(manualAuthorization.expiresAt):Infinity);
+    manual?Date.parse(manualAuthorization.expiresAt):Infinity,
+    compact?Date.parse(capacityAuthorization.expiresAt):Infinity);
   if(deadline<=now.getTime())return stop('baseline_or_receipt_invalid');
   const recoveryEvidence={deadlineAt:new Date(deadline).toISOString(),
     ...(slot.recovery?{recovery:true}:{}),
+    ...(compact?{capacityPolicy:SIX_SLOT_POLICY}:{}),
     ...(manual?{manualRecovery:true,runId:plan.runId}:{})};
   if(!currentPR){
     if(candidates.length||branches[plan.tasks[0].id]||plan.tasks.some(t=>old.has(t.id)))return stop('history_or_branch_changed');
@@ -148,12 +158,13 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
       !SHA.test(currentPR.head?.sha)||!branches[plan.tasks[0].id]||
       marker(currentPR.body,'MOTIL_VALUE_RUN').join()!==plan.runId||
       marker(currentPR.body,'MOTIL_VALUE_NIGHT').join()!==slot.night||
-      marker(currentPR.body,'MOTIL_VALUE_BASE').join()!==currentMain)return stop('draft_changed');
+      marker(currentPR.body,'MOTIL_VALUE_BASE').join()!==currentMain||
+      marker(currentPR.body,'MOTIL_VALUE_CAPACITY').join()!==(compact?SIX_SLOT_POLICY:''))return stop('draft_changed');
   const done=marker(currentPR.body,'MOTIL_VALUE_TASK'),slots=marker(currentPR.body,'MOTIL_VALUE_SLOT');
   if(done.length===0||done.length>plan.tasks.length||done.some((id,i)=>id!==plan.tasks[i].id)||
-      slots.length!==done.length||new Set(slots).size!==slots.length||slots.some(s=>!['23','00','01','03'].some(h=>s===slot.night+'-'+h)))return stop('reservation_invalid');
+      slots.length!==done.length||new Set(slots).size!==slots.length||slots.some(s=>![...normalHours(manifest.capacityPolicy),'03'].some(h=>s===slot.night+'-'+h)))return stop('reservation_invalid');
   if(slots.includes(slot.slot))return stop('slot_used');
-  const order=['23','00','01','03'].map(h=>slot.night+'-'+h);
+  const order=[...normalHours(manifest.capacityPolicy),'03'].map(h=>slot.night+'-'+h);
   if(slots.some((s,i)=>i>0&&order.indexOf(s)<=order.indexOf(slots[i-1]))||order.indexOf(slots.at(-1))>=order.indexOf(slot.slot))return stop('slot_order_invalid');
   // Every reserved task must have committed exactly its own allowed files,
   // in order, contiguous with main. Corrections may share the same task ID.
