@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary} from '../lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches} from '../lib/gerencia/executive-actions.mjs';
 import {equipmentReports} from '../lib/gerencia/executive-source-signals.mjs';
 const base={environment:{status:'not_enabled'},metallurgy:{status:'not_enabled'},budget:{status:'not_enabled'}};
 test('all priority actions carry a permitted direct destination and actual safety reports come first',()=>{
@@ -59,7 +59,7 @@ test('source coverage distinguishes missing, partial, denied and verified empty 
 });
 test('compact focus keeps source gaps and critical filters actionable without opening the evidence by default',async()=>{
  const {readFile}=await import('node:fs/promises');const ui=await readFile('components/dashboard/executive-focus.tsx','utf8');
- assert.match(ui,/setUrgentOnly\(urgent\);setAreaFilter\(null\)/);assert.match(ui,/setAreaFilter\(area\|\|null\);setUrgentOnly\(false\)/);assert.match(ui,/Actualizar fuentes/);
+ assert.match(ui,/setPriorityFilter\(priority\);setAreaFilter\(null\)/);assert.match(ui,/setAreaFilter\(area\|\|null\);setPriorityFilter\('all'\)/);assert.match(ui,/Actualizar fuentes/);
  assert.match(ui,/aria-label="Cifras operacionales del corte"/); assert.match(ui,/no certifica inspección/);
  assert.match(ui,/<details className="rounded-md border p-3">/);assert.match(ui,/if\(outer\)outer.open=true;element.open=true/);
 });
@@ -69,4 +69,28 @@ test('attributed and unattributed trip reports are never summed as distinct trip
  assert.deepEqual(executiveTripPlanSummary([{mine:null,trips:5}]),{named:[],unattributed:5});
  assert.deepEqual(executiveTripPlanSummary([]),{named:[],unattributed:0});
  assert.equal(executiveTripPlanSummary(null),null);assert.equal(executiveTripPlanSummary([{mine:'Peumo',trips:-1}]),null);
+});
+
+test('data-first equipment and dispatch summaries retain dates, uncertainty and actionable alerts',async()=>{
+ const {readFile}=await import('node:fs/promises');const ui=await readFile('components/dashboard/executive-focus.tsx','utf8');
+ assert.ok(ui.indexOf('Equipos reportados por faena')<ui.indexOf('aria-label="Acciones prioritarias"'));
+ assert.match(ui,/r.out>0&&anchor\?<button[\s\S]+onClick=\{\(\)=>openReport\(anchor\)\}/);
+ assert.match(ui,/Ver aviso de seguridad · /);assert.match(ui,/No se suman cortes de fechas diferentes/);
+ assert.match(ui,/r.status==='missing'\?'Sin reporte reciente'/);
+ assert.match(ui,/Camiones solicitados hoy/);assert.match(ui,/no acredita carga/);
+ assert.match(ui,/\/dashboard\/produccion\/despachos#novedades-despacho/);
+});
+
+test('only reported safety risks are critical; downtime, dispatch requests and data gaps stay noncritical',async()=>{
+ const f={...base,operations:{status:'available',dispatch:{qualityRequest:{}},equipment:[{mine:'Don Jaime',status:'reported',date:'2026-12-24',out:4,risks:[]},{mine:'Peumo',status:'reported',date:'2026-12-24',out:1,risks:[]},{mine:'San Pedro',status:'reported',date:'2026-12-24',out:1,risks:['Fuga de combustible reportada','Falta sistema hombre muerto']}]}};
+ const actions=executiveActions(f);assert.equal(actions.filter(a=>a.critical).length,1);
+ assert.equal(actions.filter(a=>executiveActionMatches(a,'critical',null))[0].area,'Minas / Mantenimiento');
+ assert.equal(actions.filter(a=>executiveActionMatches(a,'priority',null)).length,4);
+ assert.equal(executiveActionGroups(actions).reduce((n,g)=>n+g.critical,0),1);
+ assert.ok(actions.every(a=>a.cta&&a.href));
+ const {readFile}=await import('node:fs/promises');const ui=await readFile('components/dashboard/executive-focus.tsx','utf8');const agenda=await readFile('components/dashboard/general-management-home.tsx','utf8');
+ assert.match(ui,/action.critical\?'text-destructive'/);assert.doesNotMatch(ui,/action.tone==='urgent'\?'text-destructive'/);
+ assert.doesNotMatch(ui,/urgentCount\?'text-destructive/);assert.match(ui,/criticalCount>0&&<button/);
+ const outage=ui.split('r.out>0&&anchor?')[1].split(':<span>')[0];assert.doesNotMatch(outage,/text-destructive/);
+ assert.doesNotMatch(agenda,/overdueCount\?'text-destructive|row.overdue\?'font-medium text-destructive/);
 });

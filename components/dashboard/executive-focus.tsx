@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import {useState,type ReactNode} from 'react';
 import {ArrowRight,AlertTriangle} from 'lucide-react';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary} from '@/lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches} from '@/lib/gerencia/executive-actions.mjs';
 import useSWR from 'swr';
 import {StatePanel} from '@/components/ui/state-panel';
 import type {ManagementFocus,ReportState,ReportedGradeDay,GradeDay} from '@/lib/gerencia/executive-focus.mjs';
@@ -23,22 +23,23 @@ function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
 }
 export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [string,string]|null;agenda?:ReactNode;dataSections?:ReactNode}){
  const [areaFilter,setAreaFilter]=useState<string|null>(null);
- const [urgentOnly,setUrgentOnly]=useState(false);
+ const [priorityFilter,setPriorityFilter]=useState<'all'|'critical'|'priority'>('all');
  const focus=useSWR(session?['/api/gerencia/executive-focus',...session] as const:null,get,{revalidateOnFocus:true,shouldRetryOnError:false});
  const columns=agenda?"grid items-start gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]":"space-y-3";
  if(!session)return <>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
  if(focus.isLoading)return <><StatePanel tone="loading" title="Consultando datos operacionales"/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
- if(focus.error||!focus.data)return <><StatePanel tone="error" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
+ if(focus.error||!focus.data)return <><StatePanel tone="warning" title="No se pudo verificar el estado operacional" description="No significa que las actividades estén cerradas." actions={<button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>void focus.mutate()}>Reintentar consulta</button>}/>{dataSections}<div id="gerencia-acciones" className="scroll-mt-20">{agenda}</div></>;
  const {environment,metallurgy,budget,operations,generatedAt}=focus.data;
  const actions=executiveActions(focus.data);
  const groups=executiveActionGroups(actions);
  const gaps=executiveSourceGaps(focus.data);
  const tripSummary=operations?.status==='available'?executiveTripPlanSummary(operations.minePlans):null;
- const selectPriority=(urgent:boolean)=>{setUrgentOnly(urgent);setAreaFilter(null);};
- const selectArea=(area:string)=>{setAreaFilter(area||null);setUrgentOnly(false);};
+ const selectPriority=(priority:'all'|'critical'|'priority')=>{setPriorityFilter(priority);setAreaFilter(null);};
+ const selectArea=(area:string)=>{setAreaFilter(area||null);setPriorityFilter('all');};
  const activeArea=groups.some(g=>g.area===areaFilter)?areaFilter:null;
  const urgentCount=actions.filter(a=>a.tone==='urgent').length;
- const visibleActions=actions.filter(a=>(!activeArea||a.area===activeArea)&&(!urgentOnly||a.tone==='urgent'));
+ const criticalCount=actions.filter(a=>a.critical).length;
+ const visibleActions=actions.filter(a=>executiveActionMatches(a,priorityFilter,activeArea));
  const openReport=(id:string)=>{const element=document.getElementById(id);if(element instanceof HTMLDetailsElement){const outer=element.parentElement?.closest("details");if(outer)outer.open=true;element.open=true;element.scrollIntoView({block:"start",behavior:"instant"});element.querySelector("summary")?.focus({preventScroll:true});}};
  return <section aria-labelledby="executive-focus-title" className="space-y-3">
    <header className="flex flex-wrap items-start justify-between gap-2">
@@ -51,14 +52,35 @@ export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [
       <div><p className="font-medium">Lectura parcial de fuentes</p><p className="mt-1 text-xs text-muted-foreground">{gaps.join(' · ')}. No implica ausencia de pendientes.</p></div>
       <button type="button" disabled={focus.isValidating} className="min-h-10 rounded-md border bg-card px-3 text-xs font-medium" onClick={()=>void focus.mutate()}>{focus.isValidating?'Consultando…':'Actualizar fuentes'}</button>
    </div>}
-   <section aria-label="Cifras operacionales del corte" className="grid gap-2 sm:grid-cols-3">
+   <section aria-label="Cifras operacionales del corte" className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
      {tripSummary&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Viajes programados hoy</h3>
        {tripSummary.named.length?tripSummary.named.map(row=><p key={row.mine} className="mt-1 text-sm font-semibold tabular-nums">{row.mine}: {amount.format(row.trips)}</p>):<p className="mt-1 text-sm font-medium">Sin programación atribuida</p>}
        {tripSummary.unattributed>0&&<p className="mt-1 text-xs text-muted-foreground">{amount.format(tripSummary.unattributed)} informados sin faena · no conciliados</p>}
        <p className="mt-1 text-xs text-muted-foreground">No acredita viajes ejecutados.</p></article>}
      {metallurgy.status==='available'&&metallurgy.grade?.date&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Ley cabeza · {day.format(new Date(metallurgy.grade.date+'T12:00:00Z'))}</h3><p className="mt-1 flex flex-wrap gap-x-3 text-sm font-semibold tabular-nums">{['A','B'].map(shift=>{const row=metallurgy.grade?.shifts.find(r=>r.shift===shift);return <span key={shift}>{shift}: {row?amount.format(row.headGradePct)+'%':'Sin dato'}</span>})}</p><p className="mt-1 text-xs text-muted-foreground">Fuente canónica{metallurgy.grade.stale?' · histórica':''}</p></article>}
      {environment.status==='available'&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Instalaciones con reporte reciente</h3><p className="mt-1 text-xl font-semibold tabular-nums">{environment.items.filter(row=>row.state!=='unknown'&&!row.stale).length}/{environment.items.length}</p><p className="text-xs text-muted-foreground">Últimas 48 h · no certifica inspección</p></article>}
+     {operations?.status==='available'&&operations.dispatch!==null&&<article className="rounded-md bg-muted/40 p-3"><h3 className="text-xs font-medium text-muted-foreground">Camiones solicitados hoy</h3>
+       <p className="mt-1 text-xl font-semibold tabular-nums">{operations.dispatch.trucks?amount.format(operations.dispatch.trucks.count):'Sin dato'}</p>
+       <p className="text-xs text-muted-foreground">{operations.dispatch.trucks?`Reporte ${clock.format(new Date(operations.dispatch.trucks.reportedAt))} · no acredita carga`:'Sin solicitud identificada hoy'}</p>
+       <Link href="/dashboard/produccion/despachos#novedades-despacho" prefetch={false} className="mt-1 inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Ver coordinación <ArrowRight aria-hidden="true" className="size-3"/></Link>
+     </article>}
    </section>
+   {operations?.status==='available'&&operations.equipment!==null&&<section aria-label="Equipos reportados por faena" className="rounded-md border p-3">
+     <div className="flex flex-wrap items-baseline justify-between gap-2"><h3 className="text-sm font-semibold">Equipos por faena</h3><p className="text-xs text-muted-foreground">Último reporte recibido por mina</p></div>
+     <ul className="mt-1 divide-y" aria-label="Estado informado por faena">
+       {operations.equipment.map(r=>{const anchor=equipmentReportAnchor(r.mine);return <li key={r.mine} className="grid gap-1 py-2 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)] sm:items-center">
+         <div className="min-w-0"><p className="text-sm font-medium">{r.mine}</p><p className="text-xs text-muted-foreground">{r.status==='missing'?'Sin reporte reciente':day.format(new Date(r.date+'T12:00:00Z'))}</p></div>
+         {r.status==='reported'?<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+           <span>{r.operational} operativos</span><span>{r.observation} con obs.</span>
+           {r.out>0&&anchor?<button type="button" className="min-h-9 rounded-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring" aria-label={'Ver '+r.out+' equipos fuera de servicio · '+r.mine} onClick={()=>openReport(anchor)}>{r.out} fuera de servicio</button>:<span>{r.out} fuera de servicio</span>}
+           {r.standby>0&&<span>{r.standby} standby</span>}{r.unknown>0&&<span>{r.unknown} sin estado</span>}
+           {r.risks.length>0&&anchor&&<button type="button" className="min-h-9 rounded-sm font-medium text-destructive underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(anchor)} aria-label={'Ver aviso de seguridad · '+r.mine}>Aviso de seguridad</button>}
+         </div>:r.status==='ambiguous'&&anchor?<button type="button" className="justify-self-start min-h-9 text-xs font-medium underline" onClick={()=>openReport(anchor)}>Contrastar reporte ambiguo</button>:<p className="text-xs text-muted-foreground">No se presenta un conteo.</p>}
+       </li>})}
+     </ul>
+     {operations.equipment.length===0&&<p className="mt-2 text-xs text-muted-foreground">Sin reportes identificados.</p>}
+     <p className="mt-2 text-xs text-muted-foreground">Conteos de filas del reporte, no disponibilidad mecánica actual. No se suman cortes de fechas diferentes.</p>
+   </section>}
    <details className="rounded-md border p-3">
    <summary className="cursor-pointer font-medium text-sm">Datos de respaldo operacional</summary>
    <div className="mt-3 grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
@@ -139,19 +161,20 @@ export function ExecutiveFocus({session,agenda,dataSections}:{session:readonly [
      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Qué requiere atención</h3><span className="text-xs text-muted-foreground">{actions.length} acciones identificadas</span></div>
      {actions.length>0&&<div className="mt-3 space-y-2">
        <div className="flex flex-wrap gap-2" aria-label="Filtrar acciones por impacto">
-         <button type="button" aria-pressed={!urgentOnly&&!activeArea} onClick={()=>selectPriority(false)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(!urgentOnly&&!activeArea?'bg-muted':'')}>Todas · {actions.length}</button>
-         <button type="button" aria-pressed={urgentOnly} onClick={()=>selectPriority(true)} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(urgentCount?'text-destructive ':'')+(urgentOnly?'bg-muted':'')}>Prioritarias · {urgentCount}</button>
+         <button type="button" aria-pressed={priorityFilter==='all'&&!activeArea} onClick={()=>selectPriority('all')} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(priorityFilter==='all'&&!activeArea?'bg-muted':'')}>Todas · {actions.length}</button>
+         <button type="button" aria-pressed={priorityFilter==='priority'} onClick={()=>selectPriority('priority')} className={'min-h-10 rounded-md border px-3 text-xs font-medium '+(priorityFilter==='priority'?'bg-muted':'')}>Prioritarias · {urgentCount}</button>
+         {criticalCount>0&&<button type="button" aria-pressed={priorityFilter==='critical'} onClick={()=>selectPriority('critical')} className={'min-h-10 rounded-md border px-3 text-xs font-medium text-destructive '+(priorityFilter==='critical'?'bg-muted':'')}>Críticas · {criticalCount}</button>}
        </div>
        <label className="flex flex-wrap items-center gap-2 text-xs font-medium">Área de seguimiento
          <select aria-label="Filtrar por área de atención" value={activeArea??''} onChange={event=>selectArea(event.target.value)} className="min-h-10 max-w-full rounded-md border bg-background px-2 text-xs">
            <option value="">Todas las áreas</option>
-           {groups.map(g=><option key={g.area} value={g.area}>{g.area} · {g.total}{g.urgent>0?` (${g.urgent} prior.)`:''}</option>)}
+           {groups.map(g=><option key={g.area} value={g.area}>{g.area} · {g.total}{g.critical>0?` (${g.critical} crít.)`:g.urgent>0?` (${g.urgent} prior.)`:''}</option>)}
          </select>
        </label>
        <p className="text-xs text-muted-foreground">No son asignaciones personales. Mostrando {visibleActions.length} de {actions.length}.</p>
      </div>}
      {visibleActions.length?<ul className="mt-2 divide-y">{visibleActions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.tone==='urgent'?'text-destructive':'text-foreground')}><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/><span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
+       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.critical?'text-destructive':'text-foreground')}>{action.critical&&<AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/>}<span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}{action.critical?' · Verificación crítica':''}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
        {action.report?<button type="button" className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} prefetch={false} className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
      </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}
    </section>
