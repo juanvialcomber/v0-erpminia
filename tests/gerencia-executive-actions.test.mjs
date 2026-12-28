@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups} from '../lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps} from '../lib/gerencia/executive-actions.mjs';
 import {equipmentReports} from '../lib/gerencia/executive-source-signals.mjs';
 const base={environment:{status:'not_enabled'},metallurgy:{status:'not_enabled'},budget:{status:'not_enabled'}};
 test('all priority actions carry a permitted direct destination and actual safety reports come first',()=>{
@@ -46,4 +46,20 @@ test('area focus reconciles all actions without asserting individual responsibil
  assert.equal(actions.find(a=>a.tone==='review').impact,'Calidad del dato');
  assert.ok(!JSON.stringify(actions).includes('assignee'));
  assert.deepEqual(executiveActionGroups([]),[]);
+});
+
+test('one chemistry decision contains both incomplete canonical balance and subsequent cited receipt',()=>{
+ const f={...base,metallurgy:{status:'available',grade:{date:'2026-12-26',stale:false,ambiguous:false,shifts:[{shift:'A',balanceIncomplete:true}]},reportedGrades:{latest:{date:'2026-12-27'}}}};
+ const actions=executiveActions(f);assert.equal(actions.length,1);assert.match(actions[0].detail,/2026-12-26/);assert.match(actions[0].detail,/2026-12-27/);assert.equal(actions[0].href,'/dashboard/produccion/quimica');
+});
+test('source coverage distinguishes missing, partial, denied and verified empty inputs',()=>{
+ assert.deepEqual(executiveSourceGaps(base),[]);
+ assert.deepEqual(executiveSourceGaps({...base,operations:{status:'available',minePlans:[],dispatch:null,equipment:null},environment:{status:'available',truncated:true,items:[]},metallurgy:{status:'available',grade:null,reportSource:'unavailable'},budget:{status:'unavailable'}}),['Coordinación de Despachos','Reportes de equipos','Instalaciones ambientales (consulta parcial)','Leyes canónicas','Respaldo de Química','Presupuesto 2027']);
+ assert.deepEqual(executiveSourceGaps({...base,operations:{status:'available',minePlans:[],dispatch:{},equipment:[]}}),[]);
+});
+test('compact focus keeps source gaps and critical filters actionable without opening the evidence by default',async()=>{
+ const {readFile}=await import('node:fs/promises');const ui=await readFile('components/dashboard/executive-focus.tsx','utf8');
+ assert.match(ui,/setUrgentOnly\(urgent\);setAreaFilter\(null\)/);assert.match(ui,/setAreaFilter\(activeArea===area\?null:area\);setUrgentOnly\(false\)/);assert.match(ui,/Actualizar fuentes/);
+ assert.match(ui,/aria-label="Cifras operacionales del corte"/); assert.match(ui,/no certifica inspección/);
+ assert.match(ui,/<details className="rounded-md border p-3">/);assert.match(ui,/if\(outer\)outer.open=true;element.open=true/);
 });
