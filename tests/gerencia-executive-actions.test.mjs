@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches} from '../lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches,executiveInitialActions} from '../lib/gerencia/executive-actions.mjs';
 import {equipmentReports} from '../lib/gerencia/executive-source-signals.mjs';
 const base={environment:{status:'not_enabled'},metallurgy:{status:'not_enabled'},budget:{status:'not_enabled'}};
 test('all priority actions carry a permitted direct destination and actual safety reports come first',()=>{
@@ -93,4 +93,26 @@ test('only reported safety risks are critical; downtime, dispatch requests and d
  assert.doesNotMatch(ui,/urgentCount\?'text-destructive/);assert.match(ui,/criticalCount>0&&<button/);
  const outage=ui.split('r.out>0&&anchor?')[1].split(':<span>')[0];assert.doesNotMatch(outage,/text-destructive/);
  assert.doesNotMatch(agenda,/overdueCount\?'text-destructive|row.overdue\?'font-medium text-destructive/);
+});
+
+test('initial summary is three actions unless more critical warnings must remain visible',()=>{
+ const action=(id,critical=false)=>({id,critical});
+ const rows=[action('routine-a'),action('critical-a',true),action('routine-b'),action('critical-b',true),action('routine-c')];
+ assert.deepEqual(executiveInitialActions(rows).map(a=>a.id),['critical-a','critical-b','routine-a']);
+ const many=[action('routine'),...Array.from({length:5},(_,i)=>action('critical-'+i,true))];
+ assert.equal(executiveInitialActions(many).length,5);
+ assert.ok(executiveInitialActions(many).every(a=>a.critical));
+ assert.deepEqual(executiveInitialActions([]),[]);
+ assert.deepEqual(executiveInitialActions(rows.slice(0,1)),rows.slice(0,1));
+ assert.equal(rows.length,5);
+});
+test('full list and original filters remain reachable and collapse restores the summary',async()=>{
+ const {readFile}=await import('node:fs/promises');const ui=await readFile('components/dashboard/executive-focus.tsx','utf8');
+ assert.match(ui,/useState\(false\)/);
+ assert.match(ui,/expanded\?actions\.filter[\s\S]+:executiveInitialActions\(actions\)/);
+ assert.match(ui,/aria-expanded=\{expanded\}/);assert.match(ui,/aria-controls="gerencia-lista-acciones"/);
+ assert.match(ui,/id="gerencia-lista-acciones"/);assert.match(ui,/Ver todas/);
+ assert.match(ui,/setExpanded\(value=>!value\);selectPriority\('all'\)/);
+ assert.match(ui,/expanded&&actions.length>0/);
+ assert.match(ui,/críticas en total/);
 });
