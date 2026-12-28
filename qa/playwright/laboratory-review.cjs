@@ -15,14 +15,14 @@ function synthetic(){
   const flags={has_formula_error:formula,has_structure_error:false,has_date_gap:false};
   priority.push({...ids,...flags,document_sample_date:'2026-01-01',whatsapp_sent_date_cl:'2026-01-02',canonical_cutoff_date:'2026-01-03',matching_content_rows:1,content_fingerprint:'synthetic-'+i,headers:['Valor'],source_cells:[formula?'#DIV/0!':0],review_queue:formula?'review_excel_formula_errors':'validate_against_canonical_by_grain',approved_for_canonical_import:false});
   gates.push({...ids,...flags,resolved_sample_date:'2026-01-01',date_resolution:'document',next_action:formula?'review_formula_error':'awaiting_canonical_source_validation',approved_for_canonical_import:false});
-  if(i!==20)facts.push({...ids,sample_date_candidate:'2026-01-01',measurement_kind:family==='planta_turno'?'ley_cabeza_pct':'valor_concentrado_sin_unidad_confirmada',sample_context:family==='planta_turno'?'A':'fixture',raw_measurement:formula?'#DIV/0!':'0',original_value:formula?'#DIV/0!':'0',validated_for_official_use:false});
-  sources.set(ids.attachment_id,{messageId:String(i),mode:i%2?'plant':'mine',available:i!==1,sha256:i<=6?'a'.repeat(64):i<=12?'b'.repeat(64):'c'.repeat(64)});
+  if(i!==20)facts.push({...ids,sample_date_candidate:'2026-01-01',measurement_kind:family==='planta_turno'?'ley_cabeza_pct':'valor_concentrado_sin_unidad_confirmada',sample_context:family==='planta_turno'?'A':'fixture',raw_measurement:formula?'#DIV/0!':i===12?'1,25':'0',original_value:formula?'#DIV/0!':i===12?'1,25':'0',validated_for_official_use:false});
+  sources.set(ids.attachment_id,{messageId:String(i),mode:i%2?'plant':'mine',available:i!==1,mimeType:'image/jpeg',sha256:i<=6?'a'.repeat(64):i<=12?'b'.repeat(64):'c'.repeat(64)});
  }
  return {organizationId,priority,gates,facts,sources};
 }
 async function exercise(browser,viewport,js,assets,cssLinks){
  const fixture=synthetic(),context=await browser.newContext({viewport,locale:'es-CL',serviceWorkers:'block'});
- const invalid=[],writes=[],errors=[];let mode='ok';
+ const invalid=[],writes=[],errors=[];let mode='ok',originalRequests=0;
  await context.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url());
   if(!['GET','HEAD'].includes(req.method())){writes.push(req.method());return route.abort();}
@@ -36,6 +36,10 @@ async function exercise(browser,viewport,js,assets,cssLinks){
    const filters=parseLabReviewFilters(url.searchParams);
    assert(filters,'LAB_FIXTURE_FILTERS');
    return route.fulfill({status:200,json:projectLabReview({...fixture,filters,sourceAvailable:mode==='ok'})});
+  }
+  if(url.pathname.startsWith('/api/produccion/whatsapp-evidence/')){
+   originalRequests++;
+   return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXn8AAAAASUVORK5CYII=','base64')});
   }
   if(url.pathname.startsWith('/_next/static/'))return route.fulfill({status:404,body:''});
   invalid.push(url.pathname);return route.abort();
@@ -80,6 +84,20 @@ async function exercise(browser,viewport,js,assets,cssLinks){
   await verify('ORIGINALS_DISCLOSURE',()=>page.getByText('Ver originales (2)',{exact:true}).click());
   const originals=page.getByRole('list',{name:'Originales únicos de ley cabeza'});
   assert.equal(await originals.getByRole('link',{name:/Abrir original único/}).count(),2,'LAB_FIXTURE_DEDUP_ORIGINALS');
+  assert.equal(originalRequests,0,'LAB_FIXTURE_ORIGINAL_NOT_LAZY');
+  await verify('VISUAL_INSPECTOR',()=>originals.getByRole('button',{name:'Inspeccionar original 2'}).click());
+  const inspector=page.getByLabel('Inspección visual del original 2');
+  await verify('VISUAL_SOURCE',()=>inspector.getByRole('img',{name:'Documento original 2 de ley cabeza'}).waitFor({state:'visible'}));
+  await verify('VISUAL_LOADED',()=>page.waitForFunction(()=>{const img=document.querySelector('[aria-label="Inspección visual del original 2"] img');return img?.complete&&img?.naturalWidth>0}));
+  assert.equal(originalRequests,1,'LAB_FIXTURE_ONE_ORIGINAL_REQUEST');
+  await verify('VISUAL_CONFLICT',()=>inspector.getByText(/1,25 % \(1 fila\)/).waitFor());
+  await verify('VISUAL_ZOOM',()=>inspector.getByRole('button',{name:'250%',exact:true}).click());
+  assert.equal(await inspector.getByRole('button',{name:'250%',exact:true}).getAttribute('aria-pressed'),'true','LAB_FIXTURE_ZOOM');
+  assert.equal(await inspector.getByRole('img').evaluate(el=>el.style.width),'250%','LAB_FIXTURE_ZOOM_WIDTH');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'LAB_FIXTURE_VISUAL_PAGE_OVERFLOW');
+  await verify('VISUAL_CLOSE',()=>originals.getByRole('button',{name:'Inspeccionar original 2'}).click());
+  assert.equal(await inspector.count(),0,'LAB_FIXTURE_VISUAL_CLOSE');
+
   await verify('ORIGINALS_COLLAPSE',()=>page.getByText('Ver originales (2)',{exact:true}).click());
   await verify('GRAIN_GROUP',()=>page.getByText('Ver fechas y turnos',{exact:true}).click());
   await verify('GRAIN_CANDIDATES',()=>page.getByRole('button',{name:'Ver candidatos 01/01/2026 turno A'}).click());

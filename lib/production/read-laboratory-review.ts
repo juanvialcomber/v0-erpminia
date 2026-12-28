@@ -69,7 +69,7 @@ export async function readLaboratoryReview(ctx:OrganizationSuccessContext,filter
   // Restrict lab source rows to the exact, already-authorized Planta and Mina groups.
   // No new group allowlist and no storage locator returned to the client.
   if(!mode)continue;
-  sources.set(file.id,{messageId:labMessageKey(row.message_id)!,mode,sha256:file.sha256??null,
+  sources.set(file.id,{messageId:labMessageKey(row.message_id)!,mode,sha256:file.sha256??null,mimeType:file.mime_type??null,
    available:file.download_status==='stored'&&MIME.has(file.mime_type||'')&&Boolean(file.storage_path?.startsWith(org+'/'))});
  }
  // Re-check enabled/group routing after source reads, as the existing document

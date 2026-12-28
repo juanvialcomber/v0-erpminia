@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { StatePanel } from '@/components/ui/state-panel';
-import { LAB_QUEUES, type LabReviewData, type LabReviewRow } from '@/lib/production/laboratory-review.mjs';
+import { LAB_QUEUES, type LabReviewData, type LabReviewRow, type LabOriginal } from '@/lib/production/laboratory-review.mjs';
 
 const labels:Record<string,string>={
  validate_against_canonical_by_grain:'Cotejar por grano exacto',review_cross_group_versions:'Versiones entre grupos',
@@ -66,12 +66,38 @@ function RowDetails({row}:{row:LabReviewRow}){
  </div>;
 }
 
+const zoomOptions=[{label:'Ajustar',width:'100%'},{label:'150%',width:'150%'},{label:'250%',width:'250%'},{label:'Tamaño original',width:'auto'}] as const;
+function OriginalInspector({original}:{original:LabOriginal}){
+ const [zoom,setZoom]=useState(0);
+ const [failed,setFailed]=useState(false);
+ const [loaded,setLoaded]=useState(false);
+ return <div className="min-w-0 w-full space-y-2 rounded-md border bg-background p-2" aria-label={'Inspección visual del original '+original.number}>
+  <p className="text-xs text-muted-foreground">Imagen original, sin reprocesamiento. Amplía para contrastar las lecturas; ninguna variante es una ley aprobada.</p>
+  <div className="flex flex-wrap gap-1" aria-label="Ampliación del original">
+   {zoomOptions.map((z,i)=><Button key={z.label} type="button" size="sm" variant={zoom===i?'default':'outline'} className="min-h-11" aria-pressed={zoom===i} onClick={()=>setZoom(i)}>{z.label}</Button>)}
+  </div>
+  {failed?<p role="status" className="text-sm">No se pudo mostrar el original. Usa Abrir original para consultarlo en otra pestaña.</p>:<div tabIndex={0} className="max-h-[65vh] min-w-0 max-w-full overflow-auto rounded-md border bg-muted/30" aria-label="Imagen desplazable del original">
+   {!loaded&&<p role="status" className="p-2 text-xs text-muted-foreground">Abriendo evidencia autorizada…</p>}
+   {/* Protected evidence route reauthorizes each request; next/image would proxy
+       a private source. Native img deliberately retains the original pixels. */}
+   {/* eslint-disable-next-line @next/next/no-img-element */}
+   <img src={original.href!} alt={'Documento original '+original.number+' de ley cabeza'} referrerPolicy="no-referrer" draggable={false} className="block h-auto max-w-none" style={{width:zoomOptions[zoom].width}} onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)}/>
+  </div>}
+  {original.conflictGrains.length>0&&<div className="space-y-1"><h4 className="text-sm font-semibold">Lecturas a contrastar</h4>
+   <ul className="divide-y text-sm" aria-label="Variantes por fecha y turno">{original.conflictGrains.map(g=><li key={g.date+'|'+g.shift} className="py-2"><p className="font-medium">{date(g.date)} · Turno {g.shift}</p>
+    <p className="mt-0.5 text-xs text-muted-foreground">{g.variants?.map(v=>v.value.toLocaleString('es-CL',{maximumFractionDigits:10})+' % ('+n(v.rows)+' '+(v.rows===1?'fila':'filas')+')').join(' · ')}{g.missingValues?' · '+n(g.missingValues)+' sin valor válido':''}</p></li>)}</ul>
+   <p className="text-xs text-muted-foreground">La cantidad de filas no da mayor validez a una lectura. Contrasta la celda con su fecha y turno originales.</p>
+  </div>}
+ </div>;
+}
+
 export function LaboratoryReviewQueue({session}:{session:readonly [string,string]}){
  const [queue,setQueue]=useState(LAB_QUEUES[0]);
  const [family,setFamily]=useState('all');
  const [page,setPage]=useState(1);
  const [expanded,setExpanded]=useState<string|null>(null);
  const [grain,setGrain]=useState<{date:string;shift:string}|null>(null);
+ const [inspected,setInspected]=useState<{number:number;href:string}|null>(null);
  const key='/api/produccion/quimica?review=laboratory&queue='+encodeURIComponent(queue)+'&family='+encodeURIComponent(family)+'&page='+page+(grain?'&grainDate='+encodeURIComponent(grain.date)+'&grainShift='+encodeURIComponent(grain.shift):'');
  const {data,error,isLoading,mutate,isValidating}=useSWR<LabReviewData>(session[0]&&session[1]?[key,...session] as const:null,fetcher,{revalidateOnFocus:true,refreshInterval:0,shouldRetryOnError:false});
  const filterQueue=(value:string)=>{setQueue(value);setPage(1);setExpanded(null);setGrain(null)};
@@ -104,7 +130,10 @@ export function LaboratoryReviewQueue({session}:{session:readonly [string,string
        <ul className="divide-y" aria-label="Originales únicos de ley cabeza">{grains.originals.items.map(o=><li key={o.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <div className="min-w-0"><p className="font-medium">Original {o.number} · {date(o.firstDate)} al {date(o.lastDate)}</p><p className="text-xs text-muted-foreground">{n(o.turns)} turnos · {n(o.rows)} filas · {n(o.attachmentCount)} adjuntos</p>
         {o.conflictGrains.length>0&&<p className="mt-1 break-words text-xs">Verificar visualmente: {o.conflictGrains.map(g=>date(g.date)+' '+g.shift).join(' · ')}</p>}</div>
-        {o.href?<Button asChild variant="outline" size="sm" className="min-h-11"><a href={o.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label={'Abrir original único '+o.number}>Abrir original</a></Button>:<span className="text-xs text-muted-foreground">Respaldo no disponible</span>}
+        {o.href?<div className="flex flex-wrap gap-2">
+          {o.mediaKind==='image'&&<Button type="button" size="sm" variant="outline" className="min-h-11" aria-label={'Inspeccionar original '+o.number} aria-expanded={inspected?.number===o.number&&inspected.href===o.href} onClick={()=>setInspected(inspected?.number===o.number&&inspected.href===o.href?null:{number:o.number,href:o.href!})}>{inspected?.number===o.number&&inspected.href===o.href?'Cerrar inspección':'Inspeccionar'}</Button>}
+          <Button asChild variant="ghost" size="sm" className="min-h-11"><a href={o.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label={'Abrir original único '+o.number}>Abrir original</a></Button></div>:<span className="text-xs text-muted-foreground">Respaldo no disponible</span>}
+        {o.href&&o.mediaKind==='image'&&inspected?.number===o.number&&inspected.href===o.href&&<OriginalInspector original={o} key={o.href}/>}
        </li>)}</ul>
       </details>}
     </div>}
