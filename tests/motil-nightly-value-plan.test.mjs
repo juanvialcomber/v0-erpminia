@@ -28,7 +28,9 @@ test('never dispatches on manually triggered, retried, incomplete, failed or mis
 test('Chile midnight and daylight saving cutoff are handled by the local timezone',()=>{
   assert.equal(greenNight(report,run,now),true);
   assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:00Z')),true);
-  assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:01Z')),false);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T06:29:59.999Z')),true);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T06:30:00Z')),false);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T01:29:59Z')),false);
   const winter={...report,generatedAt:'2026-07-26T02:30:00Z'};
   assert.equal(greenNight(winter,{...run,createdAt:'2026-07-26T00:17:00Z'},new Date('2026-07-26T03:00:00Z')),true);
   assert.equal(greenNight({...report,generatedAt:'2026-12-26T00:16:59Z'},run,now),false);
@@ -132,7 +134,7 @@ test('a schedule audit delayed past 02:15 Chile to 05:46 UTC keeps its occurrenc
  assert.equal((await choose({report:delayedReport,run:{...delayedRun,attempt:2},now:delayedNow,read:reader({main:async()=>delayedRun.sha})})).reason,'invalid_or_incomplete_night');
  assert.equal((await choose({report:{...delayedReport,trigger:'workflow_dispatch'},run:{...delayedRun,event:'workflow_dispatch'},now:delayedNow,read:reader({main:async()=>delayedRun.sha})})).reason,'invalid_or_incomplete_night');
  const earlyReport={...delayedReport,generatedAt:'2026-12-27T05:20:00Z'};
- assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:01Z')),false);
+ assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:01Z')),true);
  assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:00Z')),true);
 });
 

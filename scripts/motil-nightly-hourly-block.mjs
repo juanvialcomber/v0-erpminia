@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {validateManifest,auditNight,MANUAL_OWNER} from './motil-nightly-value-plan.mjs';
+import {validateManifest,auditNight,MANUAL_OWNER,AUDIT_MAX_AGE_MS} from './motil-nightly-value-plan.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
 const marker=(body,key)=>String(body??'').split(/\r?\n/).filter(line=>line.startsWith(key+'=')).map(line=>line.slice(key.length+1));
@@ -24,14 +24,19 @@ export function chileSlot(now,{includeRecovery=false}={}){
 // Only the caller's already-verified owner decision can enable this bounded
 // recovery lane. The pure gate cannot authenticate that decision or reserve a
 // remote ref. Do not synthesize this object from a candidate or a QA result.
-function recoveryValid(auth,slot,plan,audit,now,currentMain){
-  const report=Date.parse(audit?.reportGeneratedAt),generated=Date.parse(plan?.generatedAt),created=Date.parse(audit?.createdAt),expires=Date.parse(auth?.expiresAt);
+function receiptValid(slot,plan,audit,now){
+  const report=Date.parse(audit?.reportGeneratedAt),generated=Date.parse(plan?.generatedAt),created=Date.parse(audit?.createdAt);
   const n=now.getTime();
-  return auth?.ownerApproved===true&&auth.night===slot.night&&auth.runId===plan.runId&&auth.baseSha===currentMain&&
-    auth.manifestDigest===plan.manifestDigest&&Number.isFinite(expires)&&n<expires&&
-    auditNight(expires-1)===slot.night&&Number.isFinite(created)&&Number.isFinite(report)&&Number.isFinite(generated)&&
-    created<=report&&report<=generated&&generated<=n&&n-report<=90*60000&&
+  return Number.isFinite(created)&&Number.isFinite(report)&&Number.isFinite(generated)&&
+    created<=report&&report<=generated&&generated<=n&&n-report<AUDIT_MAX_AGE_MS&&
     [created,report,generated,n].every(t=>auditNight(t)===slot.night);
+}
+
+function recoveryValid(auth,slot,plan,audit,now,currentMain){
+  const expires=Date.parse(auth?.expiresAt);
+  return auth?.ownerApproved===true&&auth.night===slot.night&&auth.runId===plan.runId&&auth.baseSha===currentMain&&
+    auth.manifestDigest===plan.manifestDigest&&Number.isFinite(expires)&&now.getTime()<expires&&
+    auditNight(expires-1)===slot.night&&receiptValid(slot,plan,audit,now);
 }
 
 // REST inventory is the complete current-night history for this main workflow.
@@ -93,6 +98,7 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   if(manual){
     if(!manualReceiptValid(manualAuthorization,slot,plan,audit,now,currentMain))return stop('manual_authorization_or_receipt_invalid');
   }else if(plan.manualRecovery!==undefined)return stop('baseline_or_receipt_invalid');
+  if(!manual&&!slot.recovery&&!receiptValid(slot,plan,audit,now))return stop('baseline_or_receipt_invalid');
   if(slot.recovery&&!recoveryValid(recoveryAuthorization,slot,plan,audit,now,currentMain))return stop('recovery_authorization_or_receipt_invalid');
   const lane=auditLane({audit,plan,slot,currentPR,auditRuns,auditInventoryComplete,now});
   if(lane)return stop(lane);
@@ -123,16 +129,17 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
     if(branches?.[t.id]!==true&&branches?.[t.id]!==false)return stop('branch_inventory_invalid');
     if(branches[t.id]&&!list.length&&(!currentPR||plan.branch!=='codex/motil-value-'+t.id))return stop('orphan_branch');
   }
-  const recoveryEvidence=slot.recovery?{recovery:true,deadlineAt:new Date(Math.min(Date.parse(recoveryAuthorization.expiresAt),Date.parse(slot.deadlineAt))).toISOString()}:{};
-  if(manual){
-    // A manual fallback is explicitly time bounded, even within a normal slot.
-    // :15 marks the next slot; the caller must revalidate before each effect.
-    const nextSlot=now.getTime()+(((15-now.getUTCMinutes()+59)%60)+1)*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds();
-    const end=slot.recovery?Date.parse(recoveryEvidence.deadlineAt):nextSlot;
-    const deadline=Math.min(end,Date.parse(manualAuthorization.expiresAt),Date.parse(audit.reportGeneratedAt)+90*60000);
-    if(deadline<=now.getTime())return stop('manual_authorization_or_receipt_invalid');
-    Object.assign(recoveryEvidence,{manualRecovery:true,runId:plan.runId,deadlineAt:new Date(deadline).toISOString()});
-  }
+  // Revalidate before every external effect, using the earliest of the slot,
+  // receipt freshness and exact written approval(s); never extend an approval.
+  const nextSlot=now.getTime()+(((15-now.getUTCMinutes()+59)%60)+1)*60000-now.getUTCSeconds()*1000-now.getUTCMilliseconds();
+  const deadline=Math.min(slot.recovery?Date.parse(slot.deadlineAt):nextSlot,
+    Date.parse(audit.reportGeneratedAt)+AUDIT_MAX_AGE_MS,
+    slot.recovery?Date.parse(recoveryAuthorization.expiresAt):Infinity,
+    manual?Date.parse(manualAuthorization.expiresAt):Infinity);
+  if(deadline<=now.getTime())return stop('baseline_or_receipt_invalid');
+  const recoveryEvidence={deadlineAt:new Date(deadline).toISOString(),
+    ...(slot.recovery?{recovery:true}:{}),
+    ...(manual?{manualRecovery:true,runId:plan.runId}:{})};
   if(!currentPR){
     if(candidates.length||branches[plan.tasks[0].id]||plan.tasks.some(t=>old.has(t.id)))return stop('history_or_branch_changed');
     return {status:'execute',kind:'create',...recoveryEvidence,slot:slot.slot,branch:plan.branch,parentSha:currentMain,task:plan.tasks[0]};

@@ -10,8 +10,8 @@ const {daytimeCompleted,...historical}=JSON.parse(liveManifest),rawManifest=JSON
 const manifest=JSON.parse(rawManifest),tasks=manifest.tasks.slice(0,manifest.maxBlocksPerNight);
 const base='a'.repeat(40),head='b'.repeat(40),head2='c'.repeat(40),head3='d'.repeat(40);
 const night='2026-12-25',branch='codex/motil-value-'+tasks[0].id;
-const plan={schemaVersion:1,repository:manifest.repository,status:'candidate',runId:'123',runAttempt:1,commit:base,night,maxBlocks:3,tasks,branch,manifestDigest:createHash('sha256').update(rawManifest).digest('hex')};
-const audit={id:'123',attempt:1,sha:base,event:'schedule',night,createdAt:'2026-12-26T00:17:00Z',conclusion:'success',reportUploaded:true,planUploaded:true,allTenChecksPassed:true};
+const plan={schemaVersion:1,repository:manifest.repository,status:'candidate',runId:'123',runAttempt:1,generatedAt:'2026-12-26T00:26:00Z',commit:base,night,maxBlocks:3,tasks,branch,manifestDigest:createHash('sha256').update(rawManifest).digest('hex')};
+const audit={id:'123',attempt:1,sha:base,event:'schedule',night,createdAt:'2026-12-26T00:17:00Z',reportGeneratedAt:'2026-12-26T00:25:00Z',conclusion:'success',reportUploaded:true,planUploaded:true,allTenChecksPassed:true};
 const runSummary=(a,overrides={})=>({id:a.id,attempt:a.attempt,sha:a.sha,event:a.event,createdAt:a.createdAt,status:'completed',conclusion:'success',candidate:true,...overrides});
 const protectedPR={number:311,draft:true,base:{ref:'main'},head:{sha:manifest.protectedDraft.head}};
 const blankHistory=Object.fromEntries(manifest.tasks.map(t=>[t.id,[]])),blankBranches=Object.fromEntries(manifest.tasks.map(t=>[t.id,false]));
@@ -103,7 +103,7 @@ test('actual late receipt admits a new recovery slot only with exact approved sc
     assert.equal(chooseHourlyBlock({...late,audit:{...lateAudit,...patch}}).status,'no_action');
   assert.equal(chooseHourlyBlock({...late,now:new Date('2026-12-26T07:00:00Z')}).status,'no_action');
   // Report freshness applies independently of the 04:00 local cutoff.
-  const stale={...late,audit:{...lateAudit,createdAt:'2026-12-26T03:00:00Z',reportGeneratedAt:'2026-12-26T03:30:00Z'},plan:{...latePlan,generatedAt:'2026-12-26T03:35:00Z'}};
+  const stale={...late,audit:{...lateAudit,createdAt:'2026-12-26T00:17:00Z',reportGeneratedAt:'2026-12-26T00:20:00Z'},plan:{...latePlan,generatedAt:'2026-12-26T00:21:00Z'}};
   assert.equal(chooseHourlyBlock(stale).reason,'recovery_authorization_or_receipt_invalid');
 });
 test('single recovery slot preserves one draft, previous exact CI and no duplicate reservation',()=>{
@@ -153,8 +153,10 @@ test('explicit first-attempt owner manual fallback is admitted in a real normal 
    assert.equal(chooseHourlyBlock({...manual,audit}).status,'no_action');
  }
  assert.equal(chooseHourlyBlock({...manual,plan:{...manualPlan,manualRecovery:undefined}}).status,'no_action');
- assert.equal(chooseHourlyBlock({...manual,now:new Date('2026-12-26T03:24:00Z')}).status,'no_action');
- assert.equal(chooseHourlyBlock({...manual,now:new Date('2026-12-26T03:23:59Z')}).deadlineAt,'2026-12-26T03:24:00.000Z');
+  const narrow={...manual,manualAuthorization:{...manualAuthorization,expiresAt:'2026-12-26T03:24:00Z'}};
+ assert.equal(chooseHourlyBlock({...narrow,now:new Date('2026-12-26T03:24:00Z')}).status,'no_action');
+ assert.equal(chooseHourlyBlock({...narrow,now:new Date('2026-12-26T03:23:59Z')}).deadlineAt,'2026-12-26T03:24:00.000Z');
+ assert.equal(chooseHourlyBlock({...manual,now:new Date('2026-12-26T04:15:00Z')}).deadlineAt,'2026-12-26T05:15:00.000Z');
  assert.equal(chooseHourlyBlock({...manual,currentMain:head}).status,'no_action');
 });
 test('no manual authorization by green ordinary diagnosis, no generic or wrong-night manual admission',()=>{
@@ -163,10 +165,10 @@ test('no manual authorization by green ordinary diagnosis, no generic or wrong-n
  assert.equal(chooseHourlyBlock({...initial,plan:{...plan,manualRecovery:manualPlan.manualRecovery}}).status,'no_action');
 });
 test('complete night inventory resolves two lanes deterministically before any reservation, or stops for unknown evidence',()=>{
- const laterNatural={...audit,createdAt:'2026-12-26T02:00:00Z'};
+ const laterNatural={...audit,createdAt:'2026-12-26T02:00:00Z',reportGeneratedAt:'2026-12-26T02:05:00Z'};
  const both=[runSummary(laterNatural),runSummary(manualAudit)];
  assert.equal(chooseHourlyBlock({...manual,auditRuns:both}).status,'execute');
- assert.equal(chooseHourlyBlock({...initial,audit:laterNatural,auditRuns:both}).reason,'different_audit_selected');
+ assert.equal(chooseHourlyBlock({...initial,audit:laterNatural,plan:{...plan,generatedAt:'2026-12-26T02:06:00Z'},auditRuns:both}).reason,'different_audit_selected');
  const earlier=[runSummary(audit),runSummary(manualAudit)];
  assert.equal(chooseHourlyBlock({...manual,auditRuns:earlier}).reason,'different_audit_selected');
  assert.equal(chooseHourlyBlock({...manual,auditInventoryComplete:false}).reason,'audit_inventory_incomplete');
@@ -184,7 +186,7 @@ test('natural arrival after manual claim cannot replace or append across receipt
  const ctx={...continued,...manual,now:new Date('2026-12-26T03:15:00Z'),auditRuns:both,currentPR:manualPR,
   open:[protectedPR,manualPR],history:{...blankHistory,[tasks[0].id]:[manualPR]},branches:{...blankBranches,[tasks[0].id]:true},commits:[commit],ci};
  assert.deepEqual([chooseHourlyBlock(ctx).kind,chooseHourlyBlock(ctx).task.id],['append',tasks[1].id]);
- assert.equal(chooseHourlyBlock({...ctx,plan,audit:{...audit,createdAt:'2026-12-26T02:30:00Z'}}).reason,'draft_changed');
+ assert.equal(chooseHourlyBlock({...ctx,plan:{...plan,generatedAt:'2026-12-26T02:36:00Z'},audit:{...audit,createdAt:'2026-12-26T02:30:00Z',reportGeneratedAt:'2026-12-26T02:35:00Z'}}).reason,'draft_changed');
  assert.equal(chooseHourlyBlock({...ctx,commits:[]}).reason,'reservation_not_committed');
  assert.equal(chooseHourlyBlock({...ctx,ci:{...ci,conclusion:'failure'}}).reason,'prior_ci_not_green');
  assert.equal(chooseHourlyBlock({...initial,history:{...blankHistory,[tasks[0].id]:[{...manualPR,state:'closed'}]},auditRuns:[runSummary(audit)]}).reason,'night_already_closed');
@@ -201,4 +203,16 @@ test('manual receipt does not itself extend execution to the authorized 03:00 re
 
 test('current manifest rejects a plan that tries to repeat the delivered daytime Minas task',()=>{
  assert.equal(chooseHourlyBlock({...initial,rawManifest:liveManifest,plan:{...plan,manifestDigest:createHash('sha256').update(liveManifest).digest('hex')}}).reason,'task_already_retired');
+});
+
+
+test('natural receipt covers third slot but never expires later than five hours or the slot',()=>{
+ const early={...audit,reportGeneratedAt:'2026-12-26T00:18:00Z'};
+ const ctx={...initial,audit:early,plan:{...plan,generatedAt:'2026-12-26T00:19:00Z'},auditRuns:[runSummary(early)]};
+ assert.equal(chooseHourlyBlock({...ctx,now:new Date('2026-12-26T04:15:00Z')}).deadlineAt,'2026-12-26T05:15:00.000Z');
+ assert.equal(chooseHourlyBlock({...ctx,now:new Date('2026-12-26T05:14:59Z')}).status,'execute');
+ for(const invalid of [null,'2026-12-26T00:16:00Z','2026-12-26T03:00:00Z'])
+   assert.equal(chooseHourlyBlock({...ctx,audit:{...early,reportGeneratedAt:invalid}}).status,'no_action');
+ const aged={...ctx,now:new Date('2026-12-26T06:00:00Z'),recoveryAuthorization};
+ assert.equal(chooseHourlyBlock(aged).status,'no_action');
 });
