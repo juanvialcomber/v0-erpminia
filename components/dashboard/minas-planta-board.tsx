@@ -21,30 +21,32 @@ const get=async ([url]:readonly [string,string,string]):Promise<MinasPlantaPerio
   return r.json();
 };
 
-export function MinasPlantaBoard({workspace=false,initialMonth='',focusGaps=false}:{workspace?:boolean;initialMonth?:string;focusGaps?:boolean}){
+export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=null,focusGaps=false}:{workspace?:boolean;initialMonth?:string;initialCut?:string|null;focusGaps?:boolean}){
   const a=useModuleAccess();
   const allowed=a.ready&&a.canView('prod_operaciones')&&a.organizationId&&a.userId;
   const [selected,setSelected]=useState(initialMonth);
+  const [selectedCut,setSelectedCut]=useState(initialCut);
   const [input,setInput]=useState(initialMonth);
   const gapRef=useRef<HTMLDetailsElement>(null);
-  const key=allowed?[MINAS_PLANTA_API+(selected?'?mes='+encodeURIComponent(selected):''),a.organizationId!,a.userId!] as const:null;
+  const key=allowed?[MINAS_PLANTA_API+(selected?'?mes='+encodeURIComponent(selected):'')+(selectedCut?'&corte='+encodeURIComponent(selectedCut):''),a.organizationId!,a.userId!] as const:null;
   const {data,error,isLoading,mutate}=useSWR(key,get,{revalidateOnFocus:true,shouldRetryOnError:false});
   useEffect(()=>{if(workspace&&focusGaps&&!error&&data?.plant.gaps.length&&gapRef.current){gapRef.current.open=true;gapRef.current.scrollIntoView({block:'start'});}},[workspace,focusGaps,error,data?.month,data?.plant.gaps.length]);
   if(!a.ready)return workspace?<p role="status">Verificando acceso a Producción…</p>:null;
   if(!allowed)return workspace?<p role="status">Se requiere acceso al módulo de Producción.</p>:null;
-  const report=!error&&data&&(!selected||data.month===selected)?data:null;
+  const report=!error&&data&&(!selected||data.month===selected)&&(!selectedCut||data.through===selectedCut)?data:null;
   const max=report&&report.difference!==null?Math.max(report.extraction.value??0,report.plant.value??0):0;
   return <section aria-labelledby="minas-planta-corte" className="space-y-4 rounded-lg bg-muted/55 p-4 sm:p-5">
     <div>
       <h2 id="minas-planta-corte" className="flex items-center gap-2 font-heading text-xl font-light"><Mountain aria-hidden="true" className="size-4 text-primary"/> Minas y Planta · mineral extraído y tratado</h2>
       <p className="mt-1 text-sm text-muted-foreground">Extracción reportada por mina y tratamiento total de Planta. No se asigna el mineral tratado a una mina sin evidencia.</p>
     </div>
-    {workspace&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();if(input===selected)void mutate();else if(input)setSelected(input);}}>
+    {workspace&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();if(input===selected&&!selectedCut)void mutate();else if(input){setSelectedCut(null);setSelected(input);}}}>
       <label className="grid gap-1 text-sm">Mes
         <input type="month" required value={input||selected||report?.month||''} onChange={e=>setInput(e.target.value)}
           className="min-h-10 rounded-md bg-background px-3"/>
       </label>
       <Button type="submit">Consultar mes</Button>
+      {selectedCut&&<p className="basis-full text-xs text-muted-foreground">Corte seleccionado: {day(selectedCut)}. <button type="button" className="font-medium underline" onClick={()=>setSelectedCut(null)}>Ver último corte del mes</button></p>}
     </form>}
     {!report?<p role="status" className="text-sm text-muted-foreground">{isLoading?'Consultando las fuentes…':'No se pudo verificar el corte de Minas y Planta.'}</p>:
       <>
@@ -66,7 +68,7 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',focusGaps=fals
             {max>0&&<div aria-hidden="true" className="h-2 rounded-sm bg-emerald-700 dark:bg-emerald-300/75" style={{width:((report.plant.value??0)*100/max)+'%'}}/>}
             <p className="text-xs text-muted-foreground">{report.plant.state==='unavailable'?'Cobertura de turnos no verificada.':report.plant.sourceRows===0?'Sin registros de tratamiento seco en la fuente para el corte.':`${report.plant.coveredDays} de ${report.plant.expectedDays} días con ambos turnos y base seca verificada.`}</p>
             {report.plant.value===null&&report.plant.observedSubtotal!==null&&<p className="text-xs">Subtotal de días completos: {figure(report.plant.observedSubtotal,'TMS')}. No representa todo el período.</p>}
-            {!workspace&&report.plant.value===null&&report.plant.state!=='unavailable'&&report.plant.gaps.length>0&&<Link href={MINAS_PLANTA_PATH+'?mes='+encodeURIComponent(report.month)+'&cobertura=1#brechas-turnos'} prefetch={false} className="inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Revisar {report.plant.gaps.length} días sin cobertura completa <ArrowRight aria-hidden="true" className="size-3"/></Link>}
+            {!workspace&&report.plant.value===null&&report.plant.state!=='unavailable'&&report.plant.gaps.length>0&&<Link href={MINAS_PLANTA_PATH+'?mes='+encodeURIComponent(report.month)+'&corte='+encodeURIComponent(report.through)+'&cobertura=1#brechas-turnos'} prefetch={false} className="inline-flex min-h-9 items-center gap-1 text-xs font-medium underline underline-offset-4">Revisar {report.plant.gaps.length} días sin cobertura completa <ArrowRight aria-hidden="true" className="size-3"/></Link>}
           </section>
         </div>
         <div className="rounded-md bg-background/40 p-3 text-sm">

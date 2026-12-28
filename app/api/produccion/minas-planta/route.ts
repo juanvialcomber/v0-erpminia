@@ -4,7 +4,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {getOrganizationContext} from '@/lib/api/organization-context';
 import {MODULE_KEYS,requireModuleAccess} from '@/lib/api/module-access';
 import {currentChileDate} from '@/lib/production/engineering-plan-period.mjs';
-import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds} from '@/lib/production/minas-planta-period.mjs';
+import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds,minasPlantaPinnedCut} from '@/lib/production/minas-planta-period.mjs';
 
 const headers={'Cache-Control':'private, no-store'};
 const respond=(body:unknown,status=200)=>NextResponse.json(body,{status,headers});
@@ -19,17 +19,21 @@ export async function GET(request:NextRequest){
   const months=request.nextUrl.searchParams.getAll('mes');
   const today=currentChileDate(),month=months[0]??today.slice(0,7);
   const window=minasPlantaBounds(month,today);
-  if(months.length>1||!window)return respond({error:'Selecciona un mes válido y no futuro.'},400);
+  const cuts=request.nextUrl.searchParams.getAll('corte');
+  const pinned=cuts.length===1?minasPlantaPinnedCut(month,today,cuts[0]):null;
+  if(months.length>1||!window||cuts.length>1||cuts.length===1&&!pinned)return respond({error:'Selecciona un mes válido y no futuro.'},400);
   const org=context.organizationId,db=context.supabase;
   try{
-    const docs=await db.from('production_source_documents').select('source_file,source_file_sha256,period_start,period_end')
+    let docQuery=db.from('production_source_documents').select('source_file,source_file_sha256,period_start,period_end')
       .eq('organization_id',org).eq('canonical_role','canonical').eq('source_kind','actual').ilike('source_file','ESTADISTICAS DE PRODUCCION %.xlsx')
       .eq('period_start',window.start).gte('period_end',window.start).lte('period_end',window.end)
       .order('period_end',{ascending:false}).order('source_file_sha256').limit(2);
+    if(pinned)docQuery=docQuery.eq('period_end',pinned);
+    const docs=await docQuery;
     const latest=docs.data?.[0];
     const conflict=Boolean(latest&&docs.data?.[1]?.period_end===latest.period_end);
     const doc=docs.error||conflict?null:latest??null;
-    const through=latest?.period_end??window.end;
+    const through=pinned??latest?.period_end??window.end;
     const [extraction,plant]=await Promise.all([
       doc?db.from('production_source_normalized_records').select('record_type,source_sheet,source_row,normalized_values',{count:'exact'})
         .eq('organization_id',org).eq('source_file_sha256',doc.source_file_sha256).eq('semantic_status','source_reported')
