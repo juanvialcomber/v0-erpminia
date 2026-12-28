@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 
 const ts = await readFile(new URL('../lib/engineering/request-approval-policy.ts', import.meta.url), 'utf8');
-const policy = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(stripTypeScriptTypes(ts, { mode: 'strip' })));
+const policy = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(transpileTypeScript(ts)));
 const api = await readFile(new URL('../app/api/ingenieria/proyectos/route.ts', import.meta.url), 'utf8');
 const request = (changesApprovedProgram=false, priority='normal', approvals=[], state='en_revision_supervision') => ({
   id:'req-1', organizationId:'la-patagua', requestingDepartmentId:'operaciones',

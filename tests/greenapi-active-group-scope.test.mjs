@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes} from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 
 const read=(path)=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
-const transpiled=stripTypeScriptTypes(read('lib/messages/greenapi-group-scope.ts'),{mode:'transform'});
+const transpiled=transpileTypeScript(read('lib/messages/greenapi-group-scope.ts'));
 const {redactDisallowedWhatsappReports}=await import('data:text/javascript;base64,'+Buffer.from(transpiled).toString('base64'));
 
 const sample={report_date:'2026-10-15',generated_at:'2026-10-16T09:30:00Z',status:'ready',

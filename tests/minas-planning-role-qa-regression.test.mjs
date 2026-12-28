@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes} from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import {runInNewContext} from 'node:vm';
 import {miningPlanningInboxItems,resolveMiningPlanningRole} from '../lib/dashboard/mining-planning-home.mjs';
 const root=process.env.N3_PLANNING_ROLE_BASELINE==='1'?new URL('file:///tmp/n3-preflight/base/'):new URL('../',import.meta.url);
@@ -9,7 +9,7 @@ const extract=(path,start,end)=>{const s=readFileSync(new URL(path,root),'utf8')
 const role=extract('lib/dashboard/mining-planning-home.mjs','export function resolveMiningPlanningRole(',"// Gantt's existing API permits review through the specific ED grant, not LEC.").replace(/^export /,'');
 const classify=runInNewContext(role+'\nresolveMiningPlanningRole',{}, {timeout:1000,contextCodeGeneration:{strings:false,wasm:false}});
 const body=extract('components/dashboard/mining-planning-home.tsx','  const scope=','  const daily=');
-const keys=runInNewContext('(access)=>{'+stripTypeScriptTypes(body,{mode:'strip'})+'\nreturn JSON.stringify([dailyKey,inboxKey])}',{DAILY:'/api/produccion/minas/daily',INBOX:'/api/actions/inbox'}, {timeout:1000,contextCodeGeneration:{strings:false,wasm:false}});
+const keys=runInNewContext('(access)=>{'+transpileTypeScript(body)+'\nreturn JSON.stringify([dailyKey,inboxKey])}',{DAILY:'/api/produccion/minas/daily',INBOX:'/api/actions/inbox'}, {timeout:1000,contextCodeGeneration:{strings:false,wasm:false}});
 const access={ready:true,error:false,hasCargo:true,cargoId:'cargo-a',userId:'user-a',organizationId:'org-a',canView:()=>true};
 test('the two exact lead title variants already recognized by Minas Gantt resolve the same planning home',()=>{
  assert.equal(classify('JEFE ING. PLA MINA'),'mining_planning_lead');
@@ -35,7 +35,7 @@ test('planning tasks require the active verified cargo and existing production e
  const keys=extract('app/api/actions/inbox/route.ts','const MINING_PLAN_TASKS:', '\n\nfunction defaultModuleRoute');
  const load=runInNewContext(
    '(async (context,profile,cargoName,getUserModuleAccess,readMines)=>{'+
-   stripTypeScriptTypes(keys+'\n'+block,{mode:'strip'})+'\nreturn {planningTasks,planningSourceUnavailable}})',
+   transpileTypeScript(keys+'\n'+block)+'\nreturn {planningTasks,planningSourceUnavailable}})',
    {miningPlanningInboxItems,resolveMiningPlanningRole,currentChileDate:()=> '2026-12-17',MODULE_KEYS:{PROD_OPERACIONES:'prod_operaciones'}},
    {timeout:1000,contextCodeGeneration:{strings:false,wasm:false}},
  );

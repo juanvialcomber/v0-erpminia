@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import vm from 'node:vm';
 
 const page = readFileSync(new URL('../app/dashboard/notificaciones/prueba/page.tsx', import.meta.url), 'utf8');
 const raw = readFileSync(new URL('../app/api/notifications/push/route.ts', import.meta.url), 'utf8');
-const source = stripTypeScriptTypes(raw.replace(/^import .*;\n/gm, '')).replace(/export /g, '');
+const source = transpileTypeScript(raw.replace(/^import .*;\n/gm, '')).replace(/export /g, '');
 
 function testRoute(body) {
   let dbAccessed = false;

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import vm from 'node:vm';
 
-const helper = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(readFileSync(new URL('../lib/notifications/pilot-receipts.ts', import.meta.url), 'utf8'))).toString('base64'));
-const source = stripTypeScriptTypes(readFileSync(new URL('../app/api/notifications/push/receipt/route.ts', import.meta.url), 'utf8').replace(/^import .*;\n/gm, ''))
+const helper = await import('data:text/javascript;base64,' + Buffer.from(transpileTypeScript(readFileSync(new URL('../lib/notifications/pilot-receipts.ts', import.meta.url), 'utf8'))).toString('base64'));
+const source = transpileTypeScript(readFileSync(new URL('../app/api/notifications/push/receipt/route.ts', import.meta.url), 'utf8').replace(/^import .*;\n/gm, ''))
   .replace(/export /g, '');
 function setup({ email = 'juan@n3uralia.com', user = 'owner', org = 'org', expired = false } = {}) {
   const proof = helper.createPilotReceipt();

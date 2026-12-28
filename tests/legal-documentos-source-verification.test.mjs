@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
+import { transpileTypeScript } from './helpers/transpile-typescript.mjs';
 import { runInNewContext } from 'node:vm';
 
 const PAGE_PATH = process.env.LEGAL_DOCUMENTOS_PAGE_PATH
@@ -45,7 +45,7 @@ function pureHelpers(source) {
   const start = source.indexOf('interface DocumentStats');
   const end = source.indexOf('export default function ');
   assert.ok(start >= 0 && end > start, 'helper slice must exist');
-  const js = stripTypeScriptTypes(source.slice(start, end));
+  const js = transpileTypeScript(source.slice(start, end));
   return runInNewContext(
     `(function () {\n${js}\nreturn { parseDocumentsPayload, computeDocumentStats, describeSourceError };\n})()`,
     { Set },
@@ -66,7 +66,7 @@ function mountPage(fetchImpl, sourceText = readFileSync(PAGE_PATH, 'utf8')) {
     "sourceVerified: typeof sourceVerified === 'undefined' ? null : sourceVerified, " +
     "sourceError: typeof sourceError === 'undefined' ? null : sourceError, " +
     'stats, reviewOpen, selectedDoc }) };\n}\n';
-  const code = stripTypeScriptTypes(body);
+  const code = transpileTypeScript(body);
 
   const states = [];
   const refs = [];
