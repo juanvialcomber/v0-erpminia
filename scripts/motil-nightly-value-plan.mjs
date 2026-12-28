@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {CHECKS} from './motil-nightly-report.mjs';
 
 const REPO='juanvialcomber/v0-erpminia';
+export const AUDIT_MAX_AGE_MS=5*60*60000;
 export const MANUAL_OWNER='juanvialcomber';
 const SHA=/^[a-f0-9]{40}$/;
 const ID=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -18,7 +19,7 @@ function chile(value){
 // Relate the scheduled audit to the prior Chile evening, even after midnight.
 // GitHub schedule runs can start hours late; accept the same 00:17 UTC occurrence up to 04:00 Chile local
 // (bounded [00:17 UTC, 07:00 UTC) window) so an intact delayed report is not discarded as wrong-night.
-// The producer and the hourly consumer still require the same exact SHA/run and <=90 min report freshness.
+// The producer and the hourly consumer still require the same exact SHA/run and <5 h report freshness.
 export function auditNight(value){
   const d=new Date(value);
   if(!Number.isFinite(d.getTime()))return null;
@@ -37,6 +38,12 @@ export function validateManifest(m){
       !t.paths.some(p=>p.startsWith('components/production/'))||!t.paths.some(p=>p.startsWith('tests/'))||
       ![t.area,t.evidence,t.benefit].every(s=>typeof s==='string'&&s.trim())||!Array.isArray(t.acceptance)||t.acceptance.length<3||!t.acceptance.every(s=>typeof s==='string'&&s.trim()))throw Error('invalid or duplicate value task');
     ids.add(t.id);priorities.add(t.priority);
+  }
+  if(m.daytimeCompleted!==undefined){
+    const completed=m.daytimeCompleted;
+    if(!Array.isArray(completed)||completed.length>m.tasks.length||new Set(completed.map(x=>x?.taskId)).size!==completed.length||
+      completed.some(x=>!x||!ids.has(x.taskId)||!Number.isSafeInteger(x.pr)||x.pr<=0||
+        x.branch!=='feature/'+x.taskId||!SHA.test(x.mergeSha??'')))throw Error('invalid daytime completion');
   }
   return [...m.tasks].sort((a,b)=>a.priority-b.priority);
 }
@@ -59,7 +66,7 @@ export function greenNight(report,run,now){
     !Array.isArray(report.steps)||report.steps.length!==CHECKS.length||
     CHECKS.some(([id])=>report.steps.filter(s=>s.id===id&&s.outcome==='success').length!==1))return false;
   const time=Date.parse(report.generatedAt);
-  if(!Number.isFinite(time)||time>now.getTime()||now.getTime()-time>90*60000)return false;
+  if(!Number.isFinite(time)||time>now.getTime()||now.getTime()-time>=AUDIT_MAX_AGE_MS)return false;
   const created=Date.parse(run.createdAt), night=auditNight(created);
   return Number.isFinite(created)&&created<=time&&!!night&&night===auditNight(time)&&night===auditNight(now);
 }
@@ -72,6 +79,18 @@ export async function chooseValue({manifest,report,run,now,read}){
   const blocking=open.filter(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main'));
   if(blocking.length)return no('review_pending');
   const retired=new Set();
+  // Daytime recovery is an independent delivery. Do not forge a nightly
+  // marker or select it again. Require exact merged PR and ancestry on current main.
+  for(const done of manifest.daytimeCompleted??[]){
+    try{
+      const pr=await read.pull(done.pr);
+      if(pr?.number!==done.pr||pr.state!=='closed'||pr.merged!==true||!Number.isFinite(Date.parse(pr.merged_at))||
+        pr.merge_commit_sha!==done.mergeSha||pr.base?.ref!=='main'||pr.base.repo?.full_name!==REPO||
+        pr.head?.ref!==done.branch||pr.head.repo?.full_name!==REPO||
+        await read.contains(done.mergeSha,run.sha)!==true)return no('daytime_completion_unverified');
+      retired.add(done.taskId);
+    }catch{return no('daytime_completion_unverified');}
+  }
   const known=new Set(tasks.map(t=>t.id));
   for(const task of tasks){
     const history=await read.history(branchFor(task.id));
@@ -128,6 +147,12 @@ export function githubReader(token){
       const response=await fetch(root+'/actions/runs/'+id,{headers:{Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(10000)});
       if(!response.ok)throw Error('GitHub run read failed '+response.status);
       return response.json();
+    },
+    pull:id=>get('/pulls/'+id),
+    contains:async(base,head)=>{
+      if(!SHA.test(base)||!SHA.test(head))return false;
+      const c=await get('/compare/'+base+'...'+head);
+      return c.base_commit?.sha===base&&c.merge_base_commit?.sha===base&&['ahead','identical'].includes(c.status)&&c.behind_by===0;
     },
     open:()=>get('/pulls?state=open&per_page=100'),
     history:branch=>get('/pulls?state=all&per_page=100&head='+encodeURIComponent('juanvialcomber:'+branch)),

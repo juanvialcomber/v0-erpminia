@@ -117,5 +117,13 @@
       ]
     }
   ],
-  "maxBlocksPerNight": 3
+  "maxBlocksPerNight": 3,
+  "daytimeCompleted": [
+    {
+      "taskId": "minas-stock-period-exception-export",
+      "pr": 682,
+      "branch": "feature/minas-stock-period-exception-export",
+      "mergeSha": "f6a37e664bb984f24e3f0a8cf33d1a926f4bc101"
+    }
+  ]
 }

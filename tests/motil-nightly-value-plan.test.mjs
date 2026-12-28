@@ -4,7 +4,9 @@ import {readFileSync} from 'node:fs';
 import {createReport,CHECKS} from '../scripts/motil-nightly-report.mjs';
 import {chooseValue,greenNight,validateManifest,auditNight,manualRecoveryRun} from '../scripts/motil-nightly-value-plan.mjs';
 
-const manifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
+const currentManifest=JSON.parse(readFileSync(new URL('../docs/motil-nightly-value-backlog.json',import.meta.url),'utf8'));
+// Historical tests retain the pre-recovery manifest; current retired scope has its own exact evidence tests.
+const {daytimeCompleted,...manifest}=currentManifest;
 const sha='a'.repeat(40);
 const now=new Date('2026-12-26T02:04:00Z'); // 23:04 Chile
 const run={sha,id:'123',attempt:1,event:'schedule',createdAt:'2026-12-26T00:17:00Z'};
@@ -26,7 +28,9 @@ test('never dispatches on manually triggered, retried, incomplete, failed or mis
 test('Chile midnight and daylight saving cutoff are handled by the local timezone',()=>{
   assert.equal(greenNight(report,run,now),true);
   assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:00Z')),true);
-  assert.equal(greenNight(report,run,new Date('2026-12-26T03:00:01Z')),false);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T06:29:59.999Z')),true);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T06:30:00Z')),false);
+  assert.equal(greenNight(report,run,new Date('2026-12-26T01:29:59Z')),false);
   const winter={...report,generatedAt:'2026-07-26T02:30:00Z'};
   assert.equal(greenNight(winter,{...run,createdAt:'2026-07-26T00:17:00Z'},new Date('2026-07-26T03:00:00Z')),true);
   assert.equal(greenNight({...report,generatedAt:'2026-12-26T00:16:59Z'},run,now),false);
@@ -130,7 +134,7 @@ test('a schedule audit delayed past 02:15 Chile to 05:46 UTC keeps its occurrenc
  assert.equal((await choose({report:delayedReport,run:{...delayedRun,attempt:2},now:delayedNow,read:reader({main:async()=>delayedRun.sha})})).reason,'invalid_or_incomplete_night');
  assert.equal((await choose({report:{...delayedReport,trigger:'workflow_dispatch'},run:{...delayedRun,event:'workflow_dispatch'},now:delayedNow,read:reader({main:async()=>delayedRun.sha})})).reason,'invalid_or_incomplete_night');
  const earlyReport={...delayedReport,generatedAt:'2026-12-27T05:20:00Z'};
- assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:01Z')),false);
+ assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:01Z')),true);
  assert.equal(greenNight(earlyReport,{...delayedRun,createdAt:'2026-12-27T05:00:00Z'},new Date('2026-12-27T06:50:00Z')),true);
 });
 
@@ -158,4 +162,13 @@ test('manual producer requires explicit owner input and REST-verified actual act
   branch.endsWith(manifest.tasks[1].id)?[{state:'closed',created_at:'2026-12-26T01:40:00Z'}]:[]})});
  assert.equal(blocked.reason,'already_proposed_tonight');
  assert.equal((await choose({run:manualRun,report:{...manualReport,counts:{passed:9,failed:0,incomplete:1}}})).reason,'invalid_or_incomplete_night');
+});
+
+test('actual daytime #682 retires Minas only with exact merged PR and ancestry, without a fake nightly marker',async()=>{
+ const d=daytimeCompleted[0],prior=manifest.tasks.slice(0,2),older={state:'closed',merged:true,created_at:'2026-12-23T12:00:00Z',body:prior.map(t=>'MOTIL_VALUE_TASK='+t.id).join('\n')};
+ const proof={number:d.pr,state:'closed',merged:true,merged_at:'2026-12-28T10:08:35Z',merge_commit_sha:d.mergeSha,base:{ref:'main',repo:{full_name:manifest.repository}},head:{ref:d.branch,repo:{full_name:manifest.repository}}};
+ const read=reader({pull:async id=>{assert.equal(id,682);return proof},contains:async(a,b)=>a===d.mergeSha&&b===sha,history:async branch=>branch.endsWith(prior[0].id)?[older]:[]});
+ const p=await choose({manifest:currentManifest,read});assert.equal(p.status,'candidate');assert.deepEqual(p.tasks.map(x=>x.id),manifest.tasks.slice(3).map(x=>x.id));
+ for(const bad of [{pull:async()=>({...proof,merged:false})},{pull:async()=>({...proof,merge_commit_sha:'b'.repeat(40)})},{contains:async()=>false},{pull:async()=>({...proof,head:{...proof.head,ref:'wrong'}})}])assert.equal((await choose({manifest:currentManifest,read:{...read,...bad}})).reason,'daytime_completion_unverified');
+ assert.throws(()=>validateManifest({...currentManifest,daytimeCompleted:[...daytimeCompleted,...daytimeCompleted]}));
 });

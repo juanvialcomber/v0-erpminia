@@ -24,9 +24,9 @@ verificado, no una firma ni permiso que emita el selector.
 El recibo completo debe ser natural, intento 1, SHA actual y diez controles,
 artefactos presentes, y `audit.createdAt`, `audit.reportGeneratedAt`,
 `plan.generatedAt` deben corresponder a la misma ocurrencia, en orden,
-no futuros y con antigüedad del informe <= 90 min. Debe rechazarse el plazo
+no futuros y con antigüedad del informe < 5 horas. Debe rechazarse el plazo
 de recuperación posterior a las 04:00 Chile. El selector retorna la hora real
-de ventana (`-03`) y `deadlineAt` (mínimo de fin de ventana/permiso);
+de ventana (`-03`) y `deadlineAt` (mínimo de fin de ventana/permiso/vigencia del informe);
 no declarar trabajados los slots que se perdieron. No superar tres tareas
 totales contando normales y recuperación, no recrear PR, rama ni reservas.
 La revisión y CI exacta previa siguen obligatorias. No iniciar si el trabajo no
@@ -76,7 +76,7 @@ Nuevos argumentos de la función:
 - Para el manual: `audit.actor`, `audit.triggeringActor` desde REST,
   `audit.manualRecoveryNight` de la marca del plan verificado, `audit.createdAt`,
   `audit.reportGeneratedAt`, `plan.generatedAt` (orden estricto y antigüedad
-  del informe no superior a 90 minutos). `manualAuthorization` es la decisión
+  del informe inferior a 5 horas). `manualAuthorization` es la decisión
   **independientemente verificada** del dueño de usar ese recibo, con
   `{ownerApproved: true, night, runId, baseSha, manifestDigest, expiresAt}`
   exactos del candidato; no construirla solo desde un resultado de QA, ni
@@ -95,7 +95,7 @@ desde el recibo original mientras siga vigente; un plan de otro run no
 puede anexarse. Si una reserva no tiene su commit, detener. No se abre otra
 rama/PR aunque falten bloques. No habilitar un cuarto bloque.
 La fecha/hora de fin es la más temprana entre fin del slot, expiración
-aprobada y 90 minutos desde el informe; revalidar antes de cada efecto.
+aprobada y 5 horas desde el informe; revalidar antes de cada efecto.
 Para usar 03:00–04:00 se necesita además `recoveryAuthorization` explícito
 del dueño: el permiso de fallback manual no extiende los horarios normales.
 
@@ -107,3 +107,15 @@ solo después de merge (con revisión de Juan) se puede iniciar un nuevo run
 explícito para el SHA vigente. No hacer merge ni volver a ejecutar esta noche
 solo para simular que el atraso ya está resuelto. No se toca Monitor, producción,
 Worker de QA ni crons.
+
+## Vigencia prospectiva del recibo (28/12)
+
+Una vez integrado este cambio y únicamente para el main exacto que lo contiene,
+la vigencia de un informe verificable es de cinco horas exclusivas desde su
+generación, también en el carril natural. El productor y consumidor comparten
+la constante y la cronología de evidencia. Los tres slots de una hora quedan
+intactos; no se prorroga ninguna firma anterior ni se reabre una noche cerrada.
+El ejecutor debe respetar deadlineAt (mínimo del fin del slot, antigüedad
+máxima y cualquier expiración aprobada). Un recibo cuya expiración firmada
+sea anterior sigue venciendo antes. Esto no adelanta el inicio del cron de
+GitHub ni permite omitir el CI exacto de la tarea anterior.
