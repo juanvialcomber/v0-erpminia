@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import { buildGeneralManagementAgenda,generalManagementMode,generalManagementAreaLinks,isGeneralManagerCargo } from '../lib/dashboard/general-management.mjs';
+import { buildGeneralManagementAgenda,generalManagementMode,generalManagementAreaLinks,isGeneralManagerCargo,personalCommitmentHref,personalCommitmentRows } from '../lib/dashboard/general-management.mjs';
 
 const manager={ready:true,hasCargo:true,cargoId:'ceo',cargoName:'  GERÉNTE   GENERAL  ',userId:'p1',organizationId:'o1',isAdmin:false,role:'viewer'};
 const day='2026-12-18',now=Date.parse('2026-12-18T20:35:00Z'),commitId='00000000-0000-4000-8000-000000000013';
@@ -33,7 +33,7 @@ test('role-scoped priorities exclude support, completed and snoozed tasks and re
   assert.equal(a.rows[0].id,'inbox:critical');
   assert.equal(a.rows[0].href,'/dashboard/produccion?e=12');
   assert.equal(a.rows[1].id,'commitment:'+commitId);
-  assert.equal(a.rows[1].href,'/dashboard/acciones');
+  assert.equal(a.rows[1].href,'/dashboard/acciones?compromiso='+commitId);
   assert.equal(a.rows.find(x=>x.id==='inbox:untrusted').href,'/dashboard/acciones');
   assert.equal(a.rows.some(x=>x.id==='inbox:support'),false);
   assert.equal(a.inboxState,'available');
@@ -64,7 +64,7 @@ test('area links follow module grants and never send Gerencia to the Gantt',()=>
   assert.match(component,/!loading&&complete&&!agenda\.rows\.length/);
   const today=component.indexOf('aria-labelledby="gerencia-intervencion"');
   const modules=component.indexOf('<ManagementModuleSummary');
-  assert.ok(today>=0 && modules>today,'the personal agenda appears before module summaries');
+  assert.ok(today>=0 && modules>=0,'personal agenda and module summaries remain present');
   assert.match(component,/complete&&!loading&&agenda\.rows\.length>0\?<dl aria-label="Resumen de la agenda"/);
   assert.match(component,/row\.href==='\/dashboard\/acciones'\?'Ver en bandeja':'Abrir antecedente'/);
   assert.doesNotMatch(component,/scope=team|executive-escalations|method:['"]POST|gantt-performance/);
@@ -87,4 +87,27 @@ test('Gerencia distinguishes actual assignments from escalations and can combine
  const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
  assert.match(ui,/A mi cargo \/ asignados/);assert.match(ui,/Escalaciones para revisar/);
  assert.match(ui,/responsibilityFilter==='own'\?row.kind!=='escalation':row.kind==='escalation'/);
+});
+
+test('personal focus opens exact own commitment and never exposes other or Gantt records',()=>{
+ const rows=[commitment(),commitment({id:'00000000-0000-4000-8000-000000000014',assignee_profile_id:'other'}),commitment({id:'00000000-0000-4000-8000-000000000015',source_reference:'gantt-review:secret'})];
+ assert.equal(personalCommitmentHref(commitId),'/dashboard/acciones?compromiso='+commitId);
+ assert.equal(personalCommitmentHref('invalid&scope=team'),'/dashboard/acciones?scope=mine');
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},commitId,'p1'),[rows[0]]);
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},undefined,'p1'),[rows[0]]);
+ assert.deepEqual(personalCommitmentRows({scope:'team',items:rows},commitId,'p1'),[]);
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},'', 'p1'),[]);
+ assert.deepEqual(personalCommitmentRows({scope:'mine',items:rows},rows[1].id,'p1'),[]);
+ const page=readFileSync('app/dashboard/acciones/page.tsx','utf8');const ui=readFileSync('components/actions/motil-commitments.tsx','utf8');
+ assert.match(page,/personalOnly personalCommitmentId=\{personalId\}/);
+ assert.match(ui,/\['\/api\/actions\/commitments\?scope=mine',access.organizationId,access.userId\]/);
+});
+test('data comes first; agenda and urgent actions share one surface below it; source outage does not hide agenda',()=>{
+ const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
+ const focus=readFileSync('components/dashboard/executive-focus.tsx','utf8');
+ assert.match(ui,/ExecutiveFocus session=\{sessionKey\} agenda=\{agendaPanel\} dataSections=\{dataPanel\}/);
+ assert.ok(focus.indexOf('aria-label="Cifras operacionales del corte"')<focus.lastIndexOf('{dataSections}')&&focus.lastIndexOf('{dataSections}')<focus.indexOf('aria-label="Acciones prioritarias"')&&focus.indexOf('aria-label="Acciones prioritarias"')<focus.lastIndexOf('{agenda}'));
+ assert.match(ui,/href="#gerencia-acciones"/);
+ assert.match(focus,/xl:grid-cols-/);assert.match(focus,/tone="error"[\s\S]+\{dataSections\}<div id="gerencia-acciones"[\s\S]+\{agenda\}<\/div><\/>/);
+ const coverage=readFileSync('components/dashboard/gerencia-project-evidence-coverage.tsx','utf8');assert.match(coverage,/if\(!error&&data\?\.status==='not_enabled'\)return null/);
 });

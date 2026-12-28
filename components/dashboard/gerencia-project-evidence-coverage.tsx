@@ -21,6 +21,7 @@ const read=async ([url]:readonly [string,string,string])=>{
 export function GerenciaProjectEvidenceCoverage({session,canOpen=false}:{session:readonly [string,string]|null;canOpen?:boolean}) {
   const {data,error,isLoading,mutate,isValidating}=useSWR(session?[GERENCIA_PROJECT_COVERAGE_URL,...session] as const:null,read,
     {revalidateOnFocus:true,refreshInterval:120_000,shouldRetryOnError:false});
+  if(!error&&data?.status==='not_enabled')return null;
   const snapshot=!error&&data?.status==='ready'?readGerenciaProjectCoverage(data.payload,Date.now()):null;
   return <section aria-labelledby="gerencia-project-coverage" className="space-y-4 rounded-lg bg-muted/55 p-4 sm:p-5">
     <header className="flex flex-wrap items-start justify-between gap-2">
