@@ -9,13 +9,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { GeologiaBoxPhotos } from '@/components/production/geologia-box-photos';
+import type {CatalogBoxEvidence,ReportedBoxSummary} from '@/lib/geology-ai/testigoteca-reported-counts.mjs';
 
 type Hole = { id: string; hole_code: string; drilling_domain: string; drilled_depth_m?: number | null; planned_depth_m?: number | null; coordinate_reference?: string | null; collar_easting?: number | null; collar_northing?: number | null; collar_elevation?: number | null };
 type CoreBox = { id: string; drill_hole_id: string; box_code: string; box_number: number; from_m: number; to_m: number; storage_location: string; version: number };
-type SearchResult = { holes: Hole[]; boxMatch: CoreBox | null; more: boolean; inventoryReady: boolean };
+type SearchResult = { holes: Hole[]; boxMatch: CoreBox | null; more: boolean; inventoryReady: boolean; boxEvidence?:CatalogBoxEvidence|null };
 type Detail = {
   hole: Hole; profile: { mine_name: string | null; sector_name: string | null; orientation_confidence?: string | null } | null;
-  boxes: CoreBox[]; moreBoxes: boolean; inventoryReady: boolean; canWrite: boolean; holeImages: number | null; rigEvidenceTruncated: boolean;
+  boxes: CoreBox[]; moreBoxes: boolean; inventoryReady: boolean; canWrite: boolean; holeImages: number | null; rigEvidenceTruncated: boolean; reportedBoxes?:ReportedBoxSummary;
   rigs: Array<{ id: string; code: string | null; name: string | null; linkedInHole: boolean; reports: number; recent: Array<{date: string | null; file: string | null; sheet: string | null; row: number | null}> }>;
   movements: CoreMovement[];
 };
@@ -33,6 +34,8 @@ const fetchJson = async (url: string, init?: RequestInit) => {
   return json;
 };
 const metric = (n: number | null | undefined) => n == null ? 'No informado' : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 3 }).format(n) + ' m';
+const calendarDate = (s:string) => s.split('-').reverse().join('/');
+const number = (n:number|null) => n===null?'No verificado':n.toLocaleString('es-CL');
 const displayDate = (s: string) => new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(s));
 const validHoleKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -171,6 +174,10 @@ export function GeologiaTestigoteca() {
     <header className="rounded-xl border bg-card p-5">
       <div className="flex items-center gap-2"><Archive className="h-5 w-5" /><h2 className="text-xl font-semibold">Testigoteca</h2></div>
       <p className="mt-2 text-sm text-muted-foreground">Encuentra el sondaje y las cajas que realmente se recibieron. Los conteos de los partes no se convierten en inventario.</p>
+      {!listError&&catalog?.boxEvidence&&<dl className="mt-3 grid gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-2" aria-label="Inventario físico y partes documentales">
+        <div className="bg-card p-3"><dt className="text-xs text-muted-foreground">Cajas físicas registradas</dt><dd className="text-xl font-semibold tabular-nums">{number(catalog.boxEvidence.physicalBoxes)}</dd></div>
+        <div className="bg-card p-3"><dt className="text-xs text-muted-foreground">Partes con conteo y sondaje vinculado</dt><dd className="text-xl font-semibold tabular-nums">{number(catalog.boxEvidence.linkedReportRows)}</dd><p className="text-xs text-muted-foreground">{catalog.boxEvidence.lastReportedDate?'Última fecha: '+calendarDate(catalog.boxEvidence.lastReportedDate)+' · No son cajas físicas.':'No acredita stock.'}</p></div>
+      </dl>}
       <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setTerm(phrase.trim()); }}>
         <div className="min-w-0 basis-52 flex-1"><Label htmlFor="core-library-search">Sondaje o código exacto de caja</Label>
           <Input id="core-library-search" className="mt-1" value={phrase} maxLength={48} onChange={e => setPhrase(e.target.value)} placeholder="Escribe el código o usa un lector" />
@@ -237,6 +244,18 @@ export function GeologiaTestigoteca() {
                 </div>
                 {!detail.inventoryReady ? <p className="mt-2 text-sm text-muted-foreground">Inventario físico no habilitado. No se puede confirmar stock.</p> :
                   detail.boxes.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">Aún no hay cajas físicas registradas para este sondaje.</p> : null}
+                {detail.reportedBoxes&&<div className="mt-3 border-t pt-3" aria-label="Conteos informados del sondaje">
+                  <p className="text-sm font-medium">Último conteo verificable: {detail.reportedBoxes.lastDate?calendarDate(detail.reportedBoxes.lastDate):detail.reportedBoxes.state==='empty'?'Sin registro':'No verificado'}</p>
+                  {detail.reportedBoxes.state==='partial'&&<p className="mt-1 text-xs text-muted-foreground">Lectura parcial o filas no verificables. No acredita ausencia de partes.</p>}
+                  {detail.reportedBoxes.latestRows.length>0&&<details className="mt-2">
+                    <summary className="min-h-10 cursor-pointer text-sm font-medium">Ver conteos por parte ({detail.reportedBoxes.latestRows.length}{detail.reportedBoxes.moreLatestRows?'+':''})</summary>
+                    <ul className="divide-y">{detail.reportedBoxes.latestRows.map((row,i)=><li key={row.id??i} className="py-2 text-xs">
+                      <p className="text-sm font-medium">{row.shift??'Turno no informado'} · {number(row.count)} cajas informadas</p>
+                      <p className="break-words text-muted-foreground">{row.file} · {row.sheet} · fila {row.line}</p>
+                    </li>)}</ul>
+                  </details>}
+                  <p className="mt-1 text-xs text-muted-foreground">Conteo literal del parte. No suma turnos, no acredita recepción, ubicación ni existencia actual.</p>
+                </div>}
                 {showReceive ? <form className="mt-4 grid gap-3 rounded-lg border p-4 sm:grid-cols-2" onSubmit={e => void save(e, 'receive')}>
                   {([
                     ['code', 'Código físico de caja', 'text'], ['number', 'Número dentro del sondaje', 'numeric'],

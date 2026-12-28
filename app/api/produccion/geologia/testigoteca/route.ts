@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { getModuleAccessLevel, MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
+import {catalogBoxEvidence,reportedBoxCounts} from '@/lib/geology-ai/testigoteca-reported-counts.mjs';
 import { boxCode, TESTIGOTECA_UUID, testigotecaAction } from '@/lib/geology-ai/testigoteca-input.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -34,15 +35,20 @@ export async function GET(request: NextRequest) {
     if (!holeId) {
       let holeQuery = supabase.from('production_drill_holes').select(HOLE_FIELDS).eq('organization_id', organizationId);
       if (needle) holeQuery = holeQuery.ilike('hole_code', '%' + needle.replace(/_/g, '\\_') + '%');
-      const [holes, physical] = await Promise.all([
+      const [holes, physical, reported] = await Promise.all([
         holeQuery.order('hole_code').order('id').limit(41),
         needle
           ? supabase.from('production_geology_core_boxes').select(BOX_FIELDS).eq('organization_id', organizationId).eq('box_code', boxCode(needle)).maybeSingle()
-          : supabase.from('production_geology_core_boxes').select('id').eq('organization_id', organizationId).limit(1),
+          : supabase.from('production_geology_core_boxes').select('id',{head:true,count:'exact'}).eq('organization_id', organizationId),
+        needle ? null : supabase.from('production_drilling_source_reports')
+          .select('operation_date',{count:'exact'}).eq('organization_id',organizationId)
+          .not('canonical_drill_hole_id','is',null).not('box_count','is',null)
+          .order('operation_date',{ascending:false,nullsFirst:false}).limit(1),
       ]);
       if (holes.error || (physical.error && !migrationMissing(physical.error))) return response({ error: 'No se pudo consultar la testigoteca.' }, 500);
       return response({ holes: (holes.data || []).slice(0, 40), more: (holes.data || []).length > 40,
-        boxMatch: needle ? physical.data : null, inventoryReady: !physical.error, canWrite });
+        boxMatch: needle ? physical.data : null, inventoryReady: !physical.error, canWrite,
+        boxEvidence: needle ? null : catalogBoxEvidence(physical,reported) });
     }
 
     const hole = await supabase.from('production_drill_holes').select(HOLE_DETAIL_FIELDS)
@@ -90,8 +96,8 @@ export async function GET(request: NextRequest) {
         .eq('organization_id', organizationId).eq('drill_hole_id', holeId).order('box_number').limit(501),
       movementQuery().order('recorded_at',{ascending:false}).order('box_id').order('version',{ascending:false}).limit(MOVEMENT_PAGE_SIZE),
       supabase.from('production_drilling_source_reports')
-        .select('canonical_asset_id,operation_date,source_file,source_sheet,source_row,box_count')
-        .eq('organization_id', organizationId).eq('canonical_drill_hole_id', holeId).order('operation_date',{ascending:false}).limit(1001),
+        .select('id,canonical_asset_id,operation_date,source_file,source_sheet,source_row,source_file_sha256,shift_code_raw,box_count')
+        .eq('organization_id', organizationId).eq('canonical_drill_hole_id', holeId).order('operation_date',{ascending:false,nullsFirst:false}).order('id').limit(1001),
       supabase.from('production_geology_hole_profile_v1').select('mine_name,sector_name,orientation_confidence,interval_count,survey_evidence_count')
         .eq('organization_id', organizationId).eq('drill_hole_id', holeId).maybeSingle(),
       supabase.from('production_geology_core_images').select('id',{head:true,count:'exact'})
@@ -125,6 +131,7 @@ export async function GET(request: NextRequest) {
       movements: eventRows,
       holeImages: photos.count,
       rigEvidenceTruncated: (reports.data || []).length > 1000,
+      reportedBoxes: reportedBoxCounts((reports.data || []).slice(0,1000),(reports.data || []).length <=1000),
       rigs: rigIds.map(id => {
         const evidence = reportsByRig.get(id) || [];
         return { id, code: rigMap.get(id)?.asset_code || null, name: rigMap.get(id)?.name || null,
