@@ -64,6 +64,7 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const inbox=useSWR<GeneralManagementInbox>(mode&&sessionKey&&access.cargoId?['/api/actions/inbox',...sessionKey]:null,fetcher,{revalidateOnFocus:true,shouldRetryOnError:false});
   const commitments=useSWR<GeneralManagementCommitments>(mode&&sessionKey?['/api/actions/commitments',...sessionKey]:null,fetcher,{revalidateOnFocus:true,shouldRetryOnError:false});
   const [showMore,setShowMore]=useState(false);
+  const [responsibilityFilter,setResponsibilityFilter]=useState<'all'|'own'|'escalation'>('all');
   const [agendaFilter,setAgendaFilter]=useState<'all'|'overdue'|'critical'>('all');
   const now=new Date();
   const agenda=buildGeneralManagementAgenda({inbox:inbox.error?null:inbox.data??null,commitments:commitments.error?null:commitments.data??null,
@@ -76,8 +77,11 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const refreshing=inbox.isValidating||commitments.isValidating;
   const overdueCount=agenda.rows.filter(row=>row.overdue).length;
   const criticalCount=agenda.rows.filter(row=>row.severity==='critical').length;
-  const visibleRows=agenda.rows.filter(row=>agendaFilter==='all'||(agendaFilter==='overdue'?row.overdue:row.severity==='critical'));
-  const selectAgenda=(value:'all'|'overdue'|'critical')=>{setAgendaFilter(value);setShowMore(false);};
+  const assignedCount=agenda.rows.filter(row=>row.kind!=='escalation').length;
+  const escalatedCount=agenda.rows.filter(row=>row.kind==='escalation').length;
+  const visibleRows=agenda.rows.filter(row=>(agendaFilter==='all'||(agendaFilter==='overdue'?row.overdue:row.severity==='critical'))&&(responsibilityFilter==='all'||(responsibilityFilter==='own'?row.kind!=='escalation':row.kind==='escalation')));
+  const selectResponsibility=(value:'all'|'own'|'escalation')=>{setResponsibilityFilter(value);setShowMore(false);};
+  const selectAgenda=(value:'all'|'overdue'|'critical')=>{setAgendaFilter(value);setResponsibilityFilter('all');setShowMore(false);};
 
   return <main className="mx-auto w-full max-w-6xl space-y-6" aria-label="Gerencia General">
     <header className="flex flex-col gap-4 rounded-lg bg-muted/40 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
@@ -114,9 +118,12 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
       {alerts.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Lectura incompleta: {alerts.join(' y ')}. Solo se muestran antecedentes comprobados; no significa que no haya pendientes.</p>:null}
       {loading&&!agenda.rows.length?<p role="status" className="rounded-md bg-card p-3 text-sm">Consultando la agenda…</p>:null}
       {!loading&&complete&&!agenda.rows.length?<p className="rounded-md bg-card p-3 text-sm">No hay pendientes directos ni escalados en tu agenda actual.</p>:null}
+      {agenda.rows.length>0&&<div className="flex flex-wrap gap-2" aria-label="Filtrar por responsabilidad en agenda">
+        {([{key:'all',label:'Toda la agenda',count:agenda.rows.length},{key:'own',label:'A mi cargo / asignados',count:assignedCount},{key:'escalation',label:'Escalaciones para revisar',count:escalatedCount}] as const).map(item=><button key={item.key} type="button" aria-pressed={responsibilityFilter===item.key} onClick={()=>selectResponsibility(item.key)} className={'min-h-10 rounded-md border px-3 text-xs '+(responsibilityFilter===item.key?'bg-card font-semibold':'')}>{item.label} · {item.count}</button>)}
+      </div>}
       {agendaFilter!=='all'&&<p className="text-sm">{agendaFilter==='overdue'?'Compromisos vencidos':'Prioridades críticas'} · {visibleRows.length}</p>}
       {visibleRows.length>0&&<ul className="space-y-2">{visibleRows.slice(0,showMore?12:3).map(row=><DecisionCard key={row.id} row={row}/>)}</ul>}
-      {agendaFilter!=='all'&&!visibleRows.length&&<p className="text-sm text-muted-foreground">Sin resultados en este filtro.</p>}
+      {(agendaFilter!=='all'||responsibilityFilter!=='all')&&!visibleRows.length&&<p className="text-sm text-muted-foreground">Sin resultados en este filtro.</p>}
       {showMore&&visibleRows.length>12?<p className="text-xs text-muted-foreground">Mostrando 12 prioridades. El resto sigue en la bandeja de acciones.</p>:null}
       <div className="flex flex-wrap items-center gap-4 text-sm">
         {visibleRows.length>3?<button type="button" aria-expanded={showMore} className="min-h-9 text-primary underline underline-offset-4" onClick={()=>setShowMore(!showMore)}>
