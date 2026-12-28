@@ -98,7 +98,7 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
   }
 
   if (mode === 'execution') {
-    return <div className="mx-auto w-full max-w-xl"><MobileTerrainPanel canCreateEmergencyWorkOrder={viewer?.canCreateEmergencyWorkOrder === true} /></div>;
+    return <div className="mx-auto w-full max-w-3xl"><MobileTerrainPanel canCreateEmergencyWorkOrder={viewer?.canCreateEmergencyWorkOrder === true} /></div>;
   }
 
   const summary = data?.summary;

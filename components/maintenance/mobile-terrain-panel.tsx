@@ -1,30 +1,26 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowRight, ClipboardList, Gauge, RefreshCw, Siren } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Gauge, RefreshCw, Siren } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { StatePanel } from '@/components/ui/state-panel';
 
-type TerrainAction = {
-  id: string;
-  title: string;
-  description: string;
-  evidence: string;
-  href: string;
-  priority: 'critical' | 'high' | 'medium' | 'low';
-  priorityLabel: string;
-  scheduledDate: string | null;
-  daysUntil: number | null;
-  timerStatus: string;
-  isCritical: boolean;
-  isRunning: boolean;
-  isPaused: boolean;
+import { assignedWorkState, type AssignedWorkAction as TerrainAction, type AssignedWorkState } from '@/lib/maintenance/my-work-priority.mjs';
+
+const STATE_LABELS: Record<AssignedWorkState, string> = {
+  open: 'Abiertas', running: 'En curso', paused: 'Pausadas', stopped: 'Tiempo detenido',
+  closed: 'Cerradas', cancelled: 'Anuladas', other: 'Otros estados',
 };
-type TerrainResponse = { actions?: TerrainAction[]; identityLinked?: boolean; generatedAt?: string };
+const STATE_ACTIONS: Record<AssignedWorkState, string> = {
+  open: 'Abrir e iniciar', running: 'Pausar o cerrar', paused: 'Reanudar o cerrar',
+  stopped: 'Continuar o cerrar', closed: 'Ver historial', cancelled: 'Ver historial', other: 'Ver detalle',
+};
+const PAGE_SIZE = 10;
+type TerrainResponse = { actions?: TerrainAction[]; history?: TerrainAction[]; identityLinked?: boolean; generatedAt?: string };
 type ViewerContext = { canCreateEmergencyWorkOrder?: boolean };
 
 async function fetcher(url: string): Promise<TerrainResponse> {
@@ -55,11 +51,23 @@ export function MobileTerrainPanel({ canCreateEmergencyWorkOrder }: { canCreateE
   );
   const emergencyCreationAllowed = canCreateEmergencyWorkOrder ?? viewer?.canCreateEmergencyWorkOrder === true;
   const { data, error, isLoading, mutate, isValidating } = useSWR<TerrainResponse>(
-    '/api/maintenance/my-work',
+    '/api/maintenance/my-work?includeHistory=1',
     fetcher,
     { refreshInterval: 30_000, revalidateOnFocus: true },
   );
   const actions = data?.actions || [];
+  const history = data?.history || [];
+  const allOrders = [...actions, ...history];
+  const [filter, setFilter] = useState<'all' | AssignedWorkState>('all');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const counts = Object.fromEntries(Object.keys(STATE_LABELS).map((state) => [state, allOrders.filter((order) => assignedWorkState(order) === state).length]));
+  const term = search.trim().toLocaleLowerCase('es-CL');
+  const filtered = allOrders.filter((order) => (filter === 'all' || assignedWorkState(order) === filter) &&
+    (!term || (order.title + ' ' + order.description).toLocaleLowerCase('es-CL').includes(term)));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages - 1);
+  const pageRows = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
   const critical = actions.filter((action) => action.isCritical);
   const running = actions.find((action) => action.isRunning);
   const identityLinked = data?.identityLinked !== false;
@@ -84,12 +92,12 @@ export function MobileTerrainPanel({ canCreateEmergencyWorkOrder }: { canCreateE
   const suggested = critical.find((action) => action.id !== running?.id) || null;
 
   return (
-    <section className="mx-auto w-full max-w-xl space-y-5 py-2" aria-label="Trabajo asignado en terreno">
+    <section className="mx-auto w-full max-w-3xl space-y-4 py-2" aria-label="Trabajo asignado en terreno">
       <header className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Mantenimiento · Terreno</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Mis órdenes de trabajo</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Elige qué OT atender. La prioridad es una recomendación; la decisión es tuya.</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">Mis OT asignadas</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Revisa, inicia, pausa o cierra tus órdenes. La prioridad es una recomendación; tú decides.</p>
         </div>
         <Button type="button" variant="outline" size="icon" aria-label="Actualizar órdenes asignadas"
           onClick={() => void mutate()} disabled={isLoading || isValidating}>
@@ -104,7 +112,7 @@ export function MobileTerrainPanel({ canCreateEmergencyWorkOrder }: { canCreateE
       ) : null}
 
       <div className="flex items-center justify-between gap-3 border-b pb-4">
-        <p className="text-sm text-muted-foreground">{actions.length} OT activas asignadas</p>
+        <p className="text-sm text-muted-foreground">{actions.length} activas · {allOrders.length} asignadas</p>
         <Button asChild variant="outline" size="sm">
           <Link href="/dashboard/mantenimiento/horometros/registrar"><Gauge className="mr-2 h-4 w-4" />Registrar horómetro</Link>
         </Button>
@@ -118,7 +126,7 @@ export function MobileTerrainPanel({ canCreateEmergencyWorkOrder }: { canCreateE
             <p className="text-sm text-muted-foreground">{suggested.description}</p>
             <p className="text-sm">
               {running
-                ? 'Recomendación: considera priorizar esta OT. Si cambias de trabajo, primero pausa la OT en curso y registra el motivo.'
+                ? 'Recomendación: considera priorizar esta OT. Si cambias de trabajo, primero pausa o cierra la OT en curso.'
                 : 'Recomendación: revisa esta OT antes de iniciar otro trabajo.'}
             </p>
           </div>
@@ -132,36 +140,56 @@ export function MobileTerrainPanel({ canCreateEmergencyWorkOrder }: { canCreateE
         <StatePanel tone="warning" title="Perfil aún no vinculado"
           description="Tu usuario debe estar asociado a una persona operativa para recibir órdenes asignadas." />
       ) : null}
-      {!isLoading && !error && identityLinked && actions.length === 0 ? (
-        <StatePanel tone="neutral" title="No tienes OT activas asignadas"
+      {!isLoading && !error && identityLinked && allOrders.length === 0 ? (
+        <StatePanel tone="neutral" title="No tienes OT asignadas"
           description="Cuando planificación te asigne una OT, aparecerá aquí aunque esté programada para la próxima semana." />
       ) : null}
 
-      {!isLoading && !error && identityLinked && actions.length > 0 ? (
-        <div className="divide-y overflow-hidden rounded-lg border bg-card" aria-label="Todas mis OT, ordenadas por prioridad y fecha">
-          {actions.map((action) => (
-            <Link key={action.id} href={action.href}
-              className={'group flex min-h-24 items-center justify-between gap-3 p-4 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ' +
-                (action.isCritical ? 'border-l-4 border-l-destructive' : '')}
-              aria-label={'Ver ' + action.title + ', prioridad ' + action.priorityLabel + ', ' + dateContext(action)}>
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold">{action.title}</span>
-                  <Badge variant={action.isCritical ? 'destructive' : 'outline'}>{action.priorityLabel}</Badge>
-                  {action.isRunning ? <Badge>En ejecución</Badge> : action.isPaused ? <Badge variant="secondary">Pausada</Badge> : null}
-                </div>
-                <p className="text-sm leading-5">{action.description}</p>
-                <p className="text-xs text-muted-foreground">{action.evidence} · {dateContext(action)}</p>
-              </div>
-              <span className="flex shrink-0 items-center gap-1 text-xs font-medium">
-                <ClipboardList className="h-4 w-4" /><span className="sr-only">Abrir orden</span><ArrowRight className="h-4 w-4" />
-              </span>
-            </Link>
-          ))}
+      {!isLoading && !error && identityLinked && allOrders.length > 0 ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2" aria-label="Filtrar por estado de OT">
+            <Button type="button" size="sm" aria-pressed={filter === 'all'} variant={filter === 'all' ? 'default' : 'outline'} onClick={() => { setFilter('all'); setPage(0); }}>Todas ({allOrders.length})</Button>
+            {(Object.keys(STATE_LABELS) as AssignedWorkState[]).map((state) => (
+              <Button key={state} type="button" size="sm" aria-pressed={filter === state} variant={filter === state ? 'default' : 'outline'} onClick={() => { setFilter(state); setPage(0); }}>{STATE_LABELS[state]} ({counts[state] || 0})</Button>
+            ))}
+          </div>
+          <label className="block text-sm">
+            <span className="sr-only">Buscar mis OT por número o nombre</span>
+            <input type="search" value={search} placeholder="Buscar OT por número o nombre" onChange={(event) => { setSearch(event.target.value); setPage(0); }} className="h-11 w-full rounded-md border border-input bg-background px-3" />
+          </label>
+          {pageRows.length === 0 ? <StatePanel tone="neutral" title="No hay OT para este filtro" description="Selecciona otro estado o cambia la búsqueda." /> :
+          <div className="divide-y overflow-hidden rounded-lg border bg-card" aria-label="Todas mis OT, ordenadas por prioridad y fecha">
+            {pageRows.map((action) => {
+              const state = assignedWorkState(action);
+              const active = ['open','running','paused','stopped'].includes(state);
+              return (
+                <Link key={action.id} href={action.href}
+                  className={'group flex min-h-24 flex-wrap items-center justify-between gap-3 p-4 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ' +
+                    (active && action.isCritical ? 'border-l-4 border-l-destructive' : '')}
+                  aria-label={STATE_ACTIONS[state] + ': ' + action.title + ', ' + STATE_LABELS[state]}>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold">{action.title}</span>
+                      <Badge variant={state === 'running' ? 'default' : 'secondary'}>{STATE_LABELS[state]}</Badge>
+                      {active ? <Badge variant={action.isCritical ? 'destructive' : 'outline'}>{action.priorityLabel}</Badge> : null}
+                    </div>
+                    <p className="text-sm leading-5">{action.description}</p>
+                    {active ? <p className="text-xs text-muted-foreground">{action.evidence} · {dateContext(action)}</p> : null}
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1 text-xs font-medium">{STATE_ACTIONS[state]}<ArrowRight className="h-4 w-4" /></span>
+                </Link>
+              );
+            })}
+          </div>}
+          {filtered.length > 0 ? <div className="flex items-center justify-between gap-2 text-sm" aria-label="Paginación de mis OT">
+            <Button type="button" size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Anterior</Button>
+            <span aria-live="polite">{currentPage * PAGE_SIZE + 1}–{Math.min((currentPage + 1) * PAGE_SIZE, filtered.length)} de {filtered.length}</span>
+            <Button type="button" size="sm" variant="outline" disabled={currentPage + 1 >= totalPages} onClick={() => setPage(currentPage + 1)}>Siguiente</Button>
+          </div> : null}
         </div>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Todas las OT activas se muestran desde su asignación, incluidas las futuras. La pausa y el cierre mantienen trazabilidad y autorización.
+        Solo tus OT asignadas, incluidas las futuras y cerradas. El historial no permite reactivar cronómetros; las revisiones posteriores siguen su flujo autorizado.
       </p>
     </section>
   );

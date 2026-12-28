@@ -64,18 +64,22 @@ test('the API scopes to authenticated assignee and returns all active dates with
   assert.match(api, /requireModuleAccess\(request, MODULE_KEYS.MANT_OPERACIONES\)/);
   assert.match(api, /\.eq\('organization_id', context.organizationId\)/);
   assert.match(api, /\.eq\('assigned_person_id', resolvedPerson.id\)/);
-  assert.match(api, /\.in\('status', \['open', 'assigned', 'pending', 'planned', 'in_progress'\]\)/);
+  assert.match(api, /activeStatuses = \['open', 'assigned', 'pending', 'planned', 'in_progress', 'paused'\]/);
+  assert.match(api, /if \(!includeHistory\) query = query\.in\('status', activeStatuses\)/);
   assert.match(api, /\.limit\(200\)/);
   assert.doesNotMatch(api, /\.lte\('scheduled_date'/);
-  assert.match(api, /buildAssignedWorkActions\(rows \|\| \[\], chileTodayDateKey\(\)\)/);
+  assert.match(api, /buildAssignedWorkActions\(activeRows, today\)/);
+  assert.match(api, /\.gt\('id', cursor\)/);
 });
 
-test('critical suggestion never silently pauses work; changing active OT requires a human comment', () => {
+test('critical suggestion never silently pauses work; preview handoff uses comment and production pauses explicitly', () => {
   const home = read('components/maintenance/mobile-terrain-panel.tsx');
   const detail = read('components/maintenance/mobile-work-order-flow.tsx');
   const timer = read('app/api/maintenance/work-orders/[id]/timer/route.ts');
   const status = read('app/api/maintenance/work-orders/[id]/route.ts');
-  assert.match(home, /actions\.map\(\(action\) =>/);
+  assert.match(home, /pageRows\.map\(\(action\) =>/);
+  assert.match(detail, /pausa sin comentario obligatorio o ciérrala/);
+  assert.match(detail, /directTimerDenied \|\| data\?\.directCloseEnabled\) return/);
   assert.doesNotMatch(home, /actions\?\.\[0\]/);
   assert.match(home, /refreshInterval: 30_000/);
   assert.match(home, /toast.warning/);

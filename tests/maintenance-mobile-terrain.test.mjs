@@ -9,7 +9,7 @@ const myWork = await readFile(new URL('../app/api/maintenance/my-work/route.ts',
 test('execution users receive the dedicated assigned-work surface on every viewport', () => {
   assert.match(dashboard, /if \(mode === 'execution'\) \{/);
   assert.match(dashboard, /<MobileTerrainPanel\b[^>]*\/>/);
-  assert.match(dashboard, /max-w-xl/);
+  assert.match(dashboard, /max-w-3xl"><MobileTerrainPanel/);
   assert.doesNotMatch(dashboard, /md:hidden"><MobileTerrainPanel/);
   assert.doesNotMatch(dashboard, /mode==='execution' \? 'hidden md:block' : undefined/);
 });
@@ -17,14 +17,14 @@ test('execution users receive the dedicated assigned-work surface on every viewp
 test('terrain lists all assigned orders including future tasks and does not expose global maintenance queues', () => {
   assert.match(terrain, /\/api\/maintenance\/my-work/);
   assert.doesNotMatch(terrain, /\/api\/maintenance\/control-center/);
-  assert.match(terrain, /Mis órdenes de trabajo/);
-  assert.match(terrain, /actions\.map\(\(action\) =>/);
+  assert.match(terrain, /Mis OT asignadas/);
+  assert.match(terrain, /pageRows\.map\(\(action\) =>/);
   assert.match(terrain, /prioridad es una recomendación/);
   assert.match(terrain, /OT crítica asignada/);
   assert.match(terrain, /refreshInterval: 30_000/);
   assert.match(terrain, /toast\.warning/);
   assert.match(terrain, /Perfil aún no vinculado/);
-  assert.match(terrain, /No tienes OT activas asignadas/);
+  assert.match(terrain, /No tienes OT asignadas/);
   assert.match(terrain, /incluidas las futuras/);
   assert.doesNotMatch(terrain, /actions\?\.\[0\]/);
   assert.doesNotMatch(terrain, /mobile-quick-complete/);
@@ -41,5 +41,8 @@ test('my-work API requires canonical person linkage and scopes work orders to th
   assert.match(myWork, /\.from\('maintenance_work_orders'\)/);
   assert.match(myWork, /\.eq\('assigned_person_id', resolvedPerson\.id\)/);
   assert.match(myWork, /buildAssignedWorkActions/);
-  assert.match(myWork, /\.in\('status', \['open', 'assigned', 'pending', 'planned', 'in_progress'\]\)/);
+  assert.match(myWork, /activeStatuses = \['open', 'assigned', 'pending', 'planned', 'in_progress', 'paused'\]/);
+  assert.match(myWork, /if \(!includeHistory\) query = query\.in\('status', activeStatuses\)/);
+  assert.match(myWork, /\.gt\('id', cursor\)/);
+  assert.match(myWork, /buildAssignedWorkActions\(activeRows, today\)/);
 });

@@ -77,22 +77,43 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const { data: rows, error: workOrdersError } = await context.supabase
+    const includeHistory = request.nextUrl.searchParams.get('includeHistory') === '1';
+    const activeStatuses = ['open', 'assigned', 'pending', 'planned', 'in_progress', 'paused'];
+    const rows: import('@/lib/maintenance/my-work-priority.mjs').RawAssignedWorkOrder[] = [];
+    let cursor: string | null = null;
+    // Read stable, bounded pages; a history request never changes the active-action contract.
+    for (;;) {
+      let query = context.supabase
       .from('maintenance_work_orders')
       .select('id,work_order_number,title,status,priority,scheduled_date,start_date,created_at,timer_status,timer_start_time,total_timer_minutes,canonical_asset_id')
       .eq('organization_id', context.organizationId)
       .eq('assigned_person_id', resolvedPerson.id)
       .not('created_by', 'is', null)
-      .in('status', ['open', 'assigned', 'pending', 'planned', 'in_progress'])
-      .order('scheduled_date', { ascending: true, nullsFirst: false })
+      .order('id', { ascending: true })
       .limit(200);
-    if (workOrdersError) throw workOrdersError;
+      if (!includeHistory) query = query.in('status', activeStatuses);
+      if (cursor) query = query.gt('id', cursor);
+      const { data: page, error: workOrdersError } = await query;
+      if (workOrdersError) throw workOrdersError;
+      if (!page?.length) break;
+      rows.push(...page);
+      const nextCursor = page[page.length - 1].id;
+      if (nextCursor === cursor) throw new Error('No se pudo completar la consulta de OT asignadas.');
+      cursor = nextCursor;
+      if (page.length < 200) break;
+    }
 
-    const actions = buildAssignedWorkActions(rows || [], chileTodayDateKey());
+    const today = chileTodayDateKey();
+    const activeRows = rows.filter((row) => activeStatuses.includes(String(row.status || '').toLowerCase()));
+    const actions = buildAssignedWorkActions(activeRows, today);
+    const history = includeHistory
+      ? buildAssignedWorkActions(rows.filter((row) => !activeStatuses.includes(String(row.status || '').toLowerCase())), today, true)
+      : undefined;
 
     return NextResponse.json({
       identityLinked: true,
       actions,
+      ...(includeHistory ? { history } : {}),
       canEdit: access.canWrite,
       generatedAt: new Date().toISOString(),
       sources: ['profiles', 'cargos', 'people', 'maintenance_work_orders'],

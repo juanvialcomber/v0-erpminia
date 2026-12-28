@@ -32,13 +32,15 @@ test('assigned work exposes running timer age to terrain UI', () => {
   assert.match(mobile, /al menos 12 horas activo/);
   assert.match(mobile, /Ese tramo está pendiente de revisión, no es trabajo consolidado/);
   assert.match(mobile, /La corrección de la hora real se revisará después/);
-  assert.match(mobile, /if \(!runningElsewhere \|\| runningElsewherePossiblyStale \|\| directTimerDenied\) return/);
+  assert.match(mobile, /if \(!runningElsewhere \|\| runningElsewherePossiblyStale \|\| directTimerDenied \|\| data\?\.directCloseEnabled\) return/);
 });
 
 test('switching work is one server-side atomic handoff', () => {
   assert.match(mobile, /\/api\/maintenance\/work-orders\/\$\{workOrderId\}\/switch/);
   assert.match(mobile, /fromWorkOrderId: runningElsewhere\.id/);
   assert.match(mobile, /Pausar OT actual e iniciar esta/);
+  assert.match(mobile, /data\?\.directCloseEnabled \? \(/);
+  assert.match(mobile, /pausa sin comentario obligatorio o ciérrala/);
   assert.match(switchRoute, /switch_work_order_timer/);
   assert.match(switchRoute, /requireAssignedMaintenanceExecution\(context, fromWorkOrderId\)/);
   assert.match(switchRoute, /requireAssignedMaintenanceExecution\(context, targetWorkOrderId\)/);

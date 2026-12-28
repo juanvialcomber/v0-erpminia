@@ -32,4 +32,8 @@ export type AssignedWorkAction = {
 export function buildAssignedWorkActions(
   rows: RawAssignedWorkOrder[],
   today: string,
+  includeHistory?: boolean,
 ): AssignedWorkAction[];
+
+export type AssignedWorkState = 'open' | 'running' | 'paused' | 'stopped' | 'closed' | 'cancelled' | 'other';
+export function assignedWorkState(action: AssignedWorkAction): AssignedWorkState;
