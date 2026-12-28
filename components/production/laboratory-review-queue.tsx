@@ -112,7 +112,7 @@ export function LaboratoryReviewQueue(){
          {row.flags.dateGap?<Badge variant="outline">Fecha pendiente</Badge>:null}
          {!row.approved?<Badge variant="secondary">No aprobado</Badge>:null}
         </div>
-        <p className="text-sm break-words">Valor reportado: <strong>{sourceValue(row.reportedValue)}</strong> · {comparisonLabels[row.comparison.state]||'No verificado'}</p>
+        <p className="text-sm break-words">Valor reportado: <strong>{sourceValue(row.reportedValue)}</strong> · <span data-comparison-state={row.comparison.state}>{comparisonLabels[row.comparison.state]||'No verificado'}</span></p>
        </div>
        <div className="flex shrink-0 flex-wrap items-center gap-2">
         {row.evidenceHref?<Button asChild variant="outline" size="sm" className="min-h-11"><a href={row.evidenceHref} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Original</a></Button>:<span className="text-xs text-muted-foreground">Original no disponible</span>}

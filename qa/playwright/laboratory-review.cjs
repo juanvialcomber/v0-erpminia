@@ -48,8 +48,16 @@ async function exercise(browser,viewport,js,assets,cssLinks){
   await verify('PRIORITY_COUNT',()=>page.getByRole('button',{name:'Cotejar por grano exacto (13)',exact:true}).waitFor());
   await verify('FIRST_PAGE',()=>page.getByText('1–10 de 13',{exact:true}).waitFor());
   assert.equal(await page.getByRole('link',{name:'Original',exact:true}).count(),9,'LAB_FIXTURE_EVIDENCE_LINK_COUNT');
-  await verify('NO_COUNTERPART',()=>page.locator('article').filter({hasText:'Sin contraparte en la fuente canónica disponible'}).first().waitFor());
-  await verify('LITERAL_ZERO',()=>page.locator('article').filter({hasText:/Valor reportado:\s*0\s*·/}).first().waitFor());
+  const labRows=page.locator('[aria-label="Candidatos de laboratorio"] article');
+  const evidenceStats=await labRows.evaluateAll(rows=>({rows:rows.length,expected:rows.filter(row=>row.textContent.includes('Sin contraparte en la fuente canónica disponible')).length,states:rows.filter(row=>row.querySelector('[data-comparison-state="no_canonical_counterpart"]')).length,zeros:rows.filter(row=>row.querySelector('strong')?.textContent==='0').length}));
+  console.log('LAB synthetic browser DOM '+viewport.width+' '+JSON.stringify(evidenceStats));
+  assert.deepEqual(evidenceStats,{rows:10,expected:10,states:10,zeros:10},'LAB_FIXTURE_COMPARISON_CONTENT');
+  const comparison=labRows.locator('[data-comparison-state="no_canonical_counterpart"]');
+  await verify('NO_COUNTERPART',()=>comparison.first().waitFor({state:'visible'}));
+  assert.equal(await comparison.first().textContent(),'Sin contraparte en la fuente canónica disponible','LAB_FIXTURE_COMPARISON_TEXT');
+  const zero=labRows.locator('strong').filter({hasText:/^0$/});
+  assert.equal(await zero.count(),10,'LAB_FIXTURE_LITERAL_ZERO_COUNT');
+  await verify('LITERAL_ZERO',()=>zero.first().waitFor({state:'visible'}));
   await verify('NEXT_BUTTON',()=>page.getByRole('button',{name:'Siguiente',exact:true}).click());
   await verify('SECOND_PAGE',()=>page.getByText('11–13 de 13',{exact:true}).waitFor());
   const filter=page.getByRole('button',{name:'Errores de fórmula (7)',exact:true});
