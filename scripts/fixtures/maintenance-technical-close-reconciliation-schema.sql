@@ -23,6 +23,7 @@ create table work_order_material_requirements(id uuid,organization_id uuid,work_
 create table procurement_operational_orders(id uuid,organization_id uuid,work_order_id uuid);
 create table procurement_operational_receipts(id uuid,organization_id uuid,order_id uuid);
 create table procurement_operational_receipt_lines(id uuid,organization_id uuid,receipt_id uuid);
+alter table maintenance_work_orders add column completion_date timestamptz; alter table work_order_events add column actor_name text; alter table maintenance_work_orders alter column timer_status set not null;
 alter table maintenance_work_orders add column work_order_number text; alter table maintenance_work_orders add column root_cause text;
 create table maintenance_assets(organization_id uuid,id uuid,asset_code text,asset_name text,asset_type text);
 create table cost_centers(organization_id uuid,id uuid,code text,name text);

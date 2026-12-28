@@ -118,6 +118,38 @@ test('real PostgreSQL: identical retry, distinct request, rollback and role fenc
   await a.query('reset role');
   await identity(a,mechanic);
   await assert.rejects(rpc(a,z,mechanic,105,'finalize_cost',payload),err=>err.code==='42501');
+
+  // Replay the deployed #695 stale/direct close writers, not a synthetic timestamp.
+  const original=await read('supabase/migrations/20261228150954_assigned_timer_execution.sql');
+  function exactWriter(name){
+   const start=original.indexOf('create or replace function public.'+name+'(');
+   const end=original.indexOf('end; $$;',start);
+   assert(start>=0&&end>start,'missing exact #695 writer '+name);
+   return original.slice(start,end+'end; $$;'.length);
+  }
+  await setup.query(exactWriter('motil_assigned_timer_action_v1'));
+  await setup.query(exactWriter('motil_assigned_technical_close_v1'));
+  await setup.query('revoke all on function public.motil_assigned_timer_action_v1(uuid,uuid,text,uuid,text,text) from public,anon,authenticated; grant execute on function public.motil_assigned_timer_action_v1(uuid,uuid,text,uuid,text,text) to service_role; revoke all on function public.motil_assigned_technical_close_v1(uuid,uuid,uuid,uuid) from public,anon,authenticated; grant execute on function public.motil_assigned_technical_close_v1(uuid,uuid,uuid,uuid) to service_role;');
+  const directId=uid(23);
+  await setup.query(`insert into maintenance_work_orders(id,organization_id,canonical_asset_id,cost_center_id,assigned_person_id,created_by,status,work_type,created_at,start_date,timer_status,timer_start_time,total_timer_seconds,total_timer_minutes,actual_duration_hours,updated_at)
+    values($1,$2,$3,$4,$5,$6,'in_progress','general',now()-interval '15 hours',null,'running',now()-interval '13 hours',120,2,120::numeric/3600,now())`,[directId,org,asset,center,person,mechanic]);
+  await a.query('begin');
+  await a.query('select pg_sleep(0.02)');
+  const direct=(await a.query('select public.motil_assigned_technical_close_v1($1,$2,$3,$4) r',[org,directId,mechanic,uid(106)])).rows[0].r;
+  await a.query('commit');
+  const directTime=await setup.query(`select e.id,(e.payload->>'unverified_end')::timestamptz>w.closed_at later_than_tx_close,
+    c.payload->>'time_review_required' required
+    from work_order_events e join maintenance_work_orders w on w.id=e.work_order_id
+    join work_order_events c on c.work_order_id=w.id and c.id=$2 where e.work_order_id=$1 and e.event_type='timer_terminate'`,[directId,direct.event_id]);
+  assert.equal(directTime.rows[0].later_than_tx_close,true);
+  assert.equal(directTime.rows[0].required,'true');
+  await identity(b,reviewer);
+  const actualFixture={id:directId,close:String(direct.event_id),timer:directTime.rows[0].id};
+  const actualResult=(await rpc(b,actualFixture,reviewer,107,'resolve_time',{timer_event_id:String(actualFixture.timer),resolution:'verified',verified_seconds:60,evidence_note:'registro de turno respaldado'})).rows[0].r;
+  assert.equal(actualResult.result.consolidated_seconds,180);
+  const directState=(await setup.query('select status,timer_status,timer_start_time,total_timer_seconds from maintenance_work_orders where id=$1',[directId])).rows[0];
+  assert.deepEqual(directState,{status:'completed',timer_status:'idle',timer_start_time:null,total_timer_seconds:180});
+
  } finally {
   for(const client of [a,b,setup])if(client)await client.end().catch(()=>{});
   if(created)await admin.query('drop database '+dbName+' with (force)').catch(()=>{});
