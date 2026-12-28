@@ -113,6 +113,7 @@ export function MinasPlantaBoard({workspace=false,initialMonth='',initialCut=nul
               <p className="font-medium">{day(gap.day)}</p>
               <p>Turno A: {shiftLabels[gap.a]} · Turno B: {shiftLabels[gap.b]}</p>
               {gap.unexpected>0&&<p>Registros con turno distinto de A o B: {gap.unexpected}</p>}
+              <Link href={'/dashboard/produccion/planta-metalurgia?date='+encodeURIComponent(gap.day)+'#turnos-revision'} prefetch={false} className="mt-1 inline-flex min-h-9 items-center gap-1 font-medium underline underline-offset-4">Buscar respaldo de turnos <ArrowRight aria-hidden="true" className="size-3"/></Link>
             </li>):report.plant.gaps.map(value=><li key={value}>{day(value)}</li>)}
           </ul>
         </details>}

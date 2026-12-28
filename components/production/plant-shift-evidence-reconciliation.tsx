@@ -10,6 +10,7 @@ type Case={key:string;operationDate:string|null;shift:string|null;status:string;
   headGradeRaw:string|null;sourceCount:number;duplicateCount:number;independentSources:number;
   magnitudeAnomaly:boolean;conflictingFields:string[];ocrDisagreementFields:string[];
   hasFormulaError:boolean;structureReview:boolean;
+  treatmentReview?:{state:string;candidateTms:number|null;numericValues:number[];invalidReadings:number;distinctPhotoHashes:number;approvedForCanonicalImport:false};
   sourceRefs:Array<{messageId:string;attachmentId:string;rowIndex:number;tableIndex:number;
     treatedTmsRaw:string|null;headGradeRaw:string|null;humidityRaw:string|null;recoveryRaw:string|null;dateResolution:string}>;};
 type AlignmentDay={date:string;openingTons:number|null;transportedTons:number|null;consumptionTons:number|null;closingTons:number|null;adjustmentTons:number|null;stockResidualTons:number|null;stockStatus:string|null;observedShifts:number;usableShifts:number;registeredShifts:number;treatedTms:number|null;headGradePct:number|null;state:string};
@@ -38,6 +39,7 @@ const fieldLabels:Record<string,string>={
   humidity:'Humedad',
 };
 const fieldNames=(fields:string[])=>fields.map(f=>fieldLabels[f]||f).join(', ');
+const treatmentStates:Record<string,string>={numeric_conflict:'Valores numéricos distintos: contrastar originales',invalid_only:'Celda no numérica: recuperar imagen',missing:'Sin tonelaje en los respaldos',insufficient_support:'Respaldo insuficiente: recuperar imagen',identity_or_structure:'Fecha, turno o columnas sin resolver',magnitude_anomaly:'Magnitud atípica: revisar imagen',corroborated_despite_invalid:'Candidato corroborado; hay lecturas inválidas',corroborated:'Candidato corroborado',single_source:'Candidato de una foto',registered:'Registrado en producción'};
 const amount=(v:number|null)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('es-CL',{maximumFractionDigits:3}):'Sin dato';
 const alignmentStatus:Record<string,string>={
   stock_unavailable:'Stock no disponible o en conflicto',
@@ -164,12 +166,18 @@ export function PlantShiftEvidenceReconciliation(){
           </tr></thead><tbody>{cases.map(r=><tr key={r.key} className="border-b last:border-0">
             <td className="px-4 py-2 tabular-nums">{r.operationDate||'—'}</td>
             <td className="px-3 py-2">{r.shift||'—'}</td>
-            <td className="px-3 py-2 tabular-nums">{r.treatedTmsRaw??'—'}</td>
+            <td className="px-3 py-2 tabular-nums">{r.treatmentReview&&r.treatmentReview.state!=='registered'?
+              <>{r.treatmentReview.candidateTms===null?'—':amount(r.treatmentReview.candidateTms)}{r.treatmentReview.candidateTms!==null&&<span className="block text-muted-foreground">Candidato</span>}</>:
+              r.treatedTmsRaw??'—'}</td>
             <td className="px-3 py-2 tabular-nums">{r.headGradeRaw??'—'}</td>
             <td className="px-3 py-2">{r.sourceCount}
               {r.duplicateCount>0?' ('+r.duplicateCount+' copias)':''}</td>
             <td className="px-4 py-2">
               <span>{status(r.status)}</span>
+              {r.treatmentReview&&r.treatmentReview.state!=='registered'&&<p className="mt-1 text-xs text-muted-foreground">
+                {treatmentStates[r.treatmentReview.state]||'Revisar tratamiento'}
+                {r.treatmentReview.invalidReadings>0?' · '+r.treatmentReview.invalidReadings+' lecturas inválidas':''}
+              </p>}
               {r.structureReview?<p className="mt-1 text-xs text-muted-foreground">Columnas ambiguas: cotejar imagen original antes de usar cifras.</p>:null}
               {r.hasFormulaError?<p className="mt-1 text-amber-700 dark:text-amber-400">
                 La planilla contiene errores de fórmula; revisar la fuente sin convertirlos a cero.
@@ -180,6 +188,7 @@ export function PlantShiftEvidenceReconciliation(){
               <details className="mt-2">
                 <summary className="cursor-pointer underline underline-offset-2">Revisar evidencias</summary>
                 <div className="mt-2 space-y-2">
+                  {r.treatmentReview?.numericValues.length? <p>Lecturas numéricas de TMS: {r.treatmentReview.numericValues.map(amount).join(' · ')}. {r.treatmentReview.distinctPhotoHashes} hashes de fotos con medición. No es una validación oficial.</p>:null}
                   {!r.sourceRefs?.length && <p>Fuente no disponible.</p>}
                   {r.sourceRefs?.map((e,i)=><div key={e.attachmentId+'-'+e.rowIndex+'-'+i}
                     className="rounded border p-2">
