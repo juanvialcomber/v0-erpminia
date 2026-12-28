@@ -302,7 +302,7 @@ export function MobileWorkOrderFlow({
           body: JSON.stringify({ action: 'play' }),
         });
       }
-      await Promise.all([onWorkOrderChange(), mutate()]);
+      await Promise.all([refreshAssignedWork(), onWorkOrderChange(), mutate()]);
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : 'No se pudo iniciar el trabajo.');
     } finally {
@@ -325,7 +325,7 @@ export function MobileWorkOrderFlow({
         body: JSON.stringify({ action, notes: notes || null }),
       });
       if (result?.time_review_required) toast.warning('El cronómetro se detuvo. El tramo prolongado quedó pendiente de revisión.');
-      await mutate();
+      await Promise.all([mutate(), refreshAssignedWork()]);
       if (action === 'pause') {
         setShowPauseForm(false);
         setPauseReason('');
@@ -344,7 +344,7 @@ export function MobileWorkOrderFlow({
   }
 
   async function pauseOtherBeforeSwitch() {
-    if (!runningElsewhere || runningElsewherePossiblyStale || directTimerDenied) return;
+    if (!runningElsewhere || runningElsewherePossiblyStale || directTimerDenied || data?.directCloseEnabled) return;
     const comment = switchComment.trim();
     if (comment.length < 5) {
       setMessage('Describe por qué interrumpes la otra OT (mínimo 5 caracteres).');
@@ -411,7 +411,7 @@ export function MobileWorkOrderFlow({
             <div className="space-y-1">
               <p className="font-semibold">OT crítica asignada · {higherPriority.title}</p>
               <p className="text-sm text-muted-foreground">{higherPriority.description}</p>
-              <p className="text-sm">Recomendación: considera priorizarla. Tú decides; registra una pausa comentada si interrumpes el trabajo actual.</p>
+              <p className="text-sm">Recomendación: considera priorizarla. Tú decides; pausa o cierra el trabajo actual antes de iniciar otro.</p>
             </div>
           </div>
           <Button variant="outline" asChild className="w-full">
@@ -427,7 +427,9 @@ export function MobileWorkOrderFlow({
             <p className="text-sm text-muted-foreground">{runningElsewhere.title} lleva al menos 12 horas activo{runningElsewhereAgeSeconds === null ? '' : ` (${duration(runningElsewhereAgeSeconds)})`}. Ese tramo está pendiente de revisión, no es trabajo consolidado.</p>
             {data?.directCloseEnabled ? <p className="text-sm text-muted-foreground">Abre la OT en ejecución y registra su pausa o cierre antes de iniciar esta. La corrección de la hora real se revisará después.</p> : <StaleTimerRecovery key={runningElsewhere.id} orderId={runningElsewhere.id}
               timerStartedAt={runningElsewhere.timerStartedAt} onRecovered={refreshAfterRecovery} />}
-          </> : <>
+          </> : data?.directCloseEnabled ? (
+            <p className="text-sm text-muted-foreground">{runningElsewhere.title} está registrando tiempo. Abre esa OT, pausa sin comentario obligatorio o ciérrala, y luego vuelve aquí para iniciar.</p>
+          ) : <>
             <p className="text-sm text-muted-foreground">
               {runningElsewhere.title} sigue registrando tiempo. Para pasar a esta OT, deja un comentario: MOTIL pausará la anterior y arrancará esta orden.
             </p>
@@ -534,7 +536,7 @@ export function MobileWorkOrderFlow({
             <StatePanel tone="neutral" title="Ejecución no autorizada" description="Solo la persona asignada puede iniciar, pausar o cerrar esta OT." />
           ) : !data?.directCloseEnabled && currentTimerStale && timerStartTime ? (
             <StaleTimerRecovery key={workOrderId} orderId={workOrderId} timerStartedAt={timerStartTime} onRecovered={refreshAfterRecovery} />
-          ) : status !== 'in_progress' && status !== 'paused' && !currentTimerStale ? (
+          ) : timerStatus === 'idle' && status !== 'in_progress' && status !== 'paused' && !currentTimerStale ? (
             <Button size="lg" className="h-14 w-full text-base" disabled={busy || !assignmentReady || Boolean(runningElsewhere)} onClick={() => void startWork()}>
               <CirclePlay className="mr-2 h-5 w-5" />
               {busy ? 'Iniciando...' : 'Iniciar trabajo'}

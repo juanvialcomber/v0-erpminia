@@ -60,7 +60,7 @@ function flatten(tree){
  walk(tree);return nodes;
 }
 function textContent(n){if(Array.isArray(n))return n.map(textContent).join('');if(n?.props)return textContent(n.props.children);return typeof n==='string'||typeof n==='number'?String(n):''}
-function mobile(timer, {error=false, directClose=true, canEdit=true, assigned=true, actions=[], pauseOpen=false, requests=[]}={}){
+function mobile(timer, {error=false, directClose=true, canEdit=true, assigned=true, actions=[], pauseOpen=false, requests=[], status='in_progress'}={}){
  let index=0;
  const useState=v=>[index++===5?pauseOpen:typeof v==='function'?v():v,()=>{}];
  const {MobileWorkOrderFlow}=compile(source('mobile-work-order-flow.tsx'),{
@@ -70,7 +70,7 @@ function mobile(timer, {error=false, directClose=true, canEdit=true, assigned=tr
  '@/lib/maintenance/work-order-display':{formatWorkOrderNumber:()=> 'OT sintética'},
  sonner:{toast:{warning(){},success(){}}},
  }, {fetch:mockFetch(requests),window:{crypto:{randomUUID:()=> 'request-fixture'}}});
- return MobileWorkOrderFlow({workOrderId:'fixture',assignedPersonId:'fixture-assignee',status:'in_progress',hasCanonicalAsset:false,canEdit,onWorkOrderChange(){}});
+ return MobileWorkOrderFlow({workOrderId:'fixture',assignedPersonId:'fixture-assignee',status,hasCanonicalAsset:false,canEdit,onWorkOrderChange(){}});
 }
 function desktop(timer, {canEdit=true, directClose=false, assigned=true, permissionOrderId='fixture', pauseOpen=false, pauseReason='Entró una OT más crítica', pauseDetail='', requests=[]}={}){
  let i=0;const fixture=[timer.timer_status,timer.total_seconds,timer.timer_start_time,canEdit,now,{workOrderId:permissionOrderId,directCloseEnabled:directClose,canExecuteAssignedTimer:assigned},false,pauseOpen,pauseReason,pauseDetail];
@@ -230,4 +230,23 @@ test('timer route separates editing from assigned execution and rechecks on POST
  const generalEditor=routeFixture({assigned:false,access:'ED'});
  for(const action of ['pause','terminate'])assert.equal((await generalEditor.POST(action)).status,403);
  assert.equal(generalEditor.calls.length,0);
+});
+
+test('real mechanic detail permits pause for running timer even when persisted OT status is assigned/open, and never offers production preview switch',async()=>{
+ const requests=[];
+ for (const status of ['assigned','open','pending','planned']) {
+  const tree=mobile(freshTimer,{status,requests});
+  assert.ok(findButton(tree,'Pausar trabajo'));
+  assert.ok(findButton(tree,'Terminar y cerrar OT'));
+  assert.ok(!findButton(tree,'Iniciar trabajo'));
+ }
+ const current={id:'prior',title:'OT anterior',href:'/dashboard/mantenimiento/ordenes-trabajo/prior',isRunning:true,timerStartedAt:recentStart};
+ const tree=mobile({timer_status:'idle',total_seconds:0,timer_start_time:null},{status:'assigned',actions:[current],requests});
+ assert.match(textContent(tree),/pausa sin comentario obligatorio o ciérrala/);
+ assert.ok(!findButton(tree,'Pausar OT actual e iniciar esta'));
+ assert.equal(findButton(tree,'Iniciar trabajo').props.disabled,true);
+ assert.ok(flatten(tree).some(n=>n.type==='Link'&&n.props.href===current.href));
+ assert.equal(requests.length,0);
+ const preview=mobile({timer_status:'idle',total_seconds:0,timer_start_time:null},{status:'assigned',directClose:false,actions:[current]});
+ assert.ok(findButton(preview,'Pausar OT actual e iniciar esta'));
 });

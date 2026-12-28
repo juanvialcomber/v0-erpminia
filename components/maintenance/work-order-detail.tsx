@@ -154,6 +154,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
   if ((workOrder.status === 'cancelled' || workOrder.status === 'canceled') && !isHistorical) {
     return (
       <div className="mx-auto max-w-5xl space-y-5 py-4">
+        {isExecution ? <Button asChild variant="outline"><Link href="/dashboard/mantenimiento">Volver a mis OT</Link></Button> : null}
         <header className="border-b pb-5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-sm text-muted-foreground">{formatWorkOrderNumber(workOrder.work_order_number, locale)}</span>
@@ -171,14 +172,14 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
     );
   }
 
-  if (workOrder.status === 'completed' && !isHistorical) {
+  if ((workOrder.status === 'completed' || workOrder.status === 'closed') && !isHistorical) {
     return (
       <div className="mx-auto max-w-5xl space-y-5 py-4">
         <header className="flex flex-wrap items-start justify-between gap-5 border-b pb-5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm text-muted-foreground">{formatWorkOrderNumber(workOrder.work_order_number, locale)}</span>
-              <Badge variant="outline">Completada</Badge>
+              <Badge variant="outline">{workOrder.status === 'closed' ? 'Cerrada' : 'Completada'}</Badge>
             </div>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{workOrder.title || t.untitled}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller' : t.noAsset)}</p>
@@ -189,7 +190,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
         </header>
         <WorkOrderExecutionPanel workOrderId={id} canEditMeters={canEdit} onMetersSaved={mutate} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} readOnly />
         <WorkOrderFluidUsagePanel workOrderId={id} readOnly />
-        <WorkOrderWastePanel workOrderId={id} />
+        <WorkOrderWastePanel workOrderId={id} readOnly={isExecution || workOrder.status === 'closed'} />
         <WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} />
       </div>
     );
@@ -198,6 +199,7 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
   if (isExecution) {
     return (
       <div className="space-y-4 py-2 sm:py-6">
+        <Button asChild variant="outline" className="mx-auto flex w-fit"><Link href="/dashboard/mantenimiento">Volver a mis OT</Link></Button>
         <MaintenanceTerrainPrepare workOrderId={id} />
         <details className="rounded-lg border p-4">
           <summary className="cursor-pointer text-sm">Registros locales de esta sesión</summary>
