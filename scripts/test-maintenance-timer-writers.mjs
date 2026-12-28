@@ -66,12 +66,23 @@ test('MB-11 timer/switch/recovery SQL on disposable actual PostgreSQL only',asyn
   const proof=(await admin.query("SELECT current_database() db,current_setting('data_directory') dir,inet_server_addr() IS NULL AS local_socket")).rows[0];
   assert.equal(proof.db,'postgres');assert.equal(proof.local_socket,true);assert.equal(realpathSync(proof.dir),realpathSync(dirname(socket)+'/data'));
   await admin.query('CREATE DATABASE '+database);created=true;c=new pg.Client({...config,database});await c.connect();
-  for(const path of ['scripts/fixtures/maintenance-close-real-schema.sql','docs/production/sql/maintenance-close-atomic-v2.review.sql','scripts/fixtures/maintenance-close-preview-schema.sql','docs/production/sql/maintenance-fluid-writers-v2.review.sql','docs/production/sql/maintenance-photo-writer-v2.review.sql','docs/production/sql/maintenance-plan-runtime-writers-v2.review.sql','docs/production/sql/maintenance-close-preview-v1.review.sql','scripts/fixtures/maintenance-close-preview-timer-schema.sql','docs/production/sql/maintenance-workshop-scope-v2.review.sql','docs/production/sql/maintenance-timer-writers-v2.review.sql'])await c.query(sql(path));
+  for(const path of ['scripts/fixtures/maintenance-close-real-schema.sql','docs/production/sql/maintenance-close-atomic-v2.review.sql','scripts/fixtures/maintenance-close-preview-schema.sql','docs/production/sql/maintenance-fluid-writers-v2.review.sql','docs/production/sql/maintenance-photo-writer-v2.review.sql','docs/production/sql/maintenance-plan-runtime-writers-v2.review.sql','docs/production/sql/maintenance-close-preview-v1.review.sql','scripts/fixtures/maintenance-close-preview-timer-schema.sql','docs/production/sql/maintenance-workshop-scope-v2.review.sql','docs/production/sql/maintenance-timer-writers-v2.review.sql','supabase/migrations/20261228150954_assigned_timer_execution.sql'])await c.query(sql(path));
   for(const [a,o,p] of [[actor,org,person],[otherActor,org,otherPerson],[foreignActor,foreignOrg,id()]]){
    await c.query("INSERT INTO profiles(id,organization_id,role,status) VALUES($1,$2,'tecnico','active')",[a,o]);
    await c.query("INSERT INTO people(id,organization_id,profile_id,employment_status) VALUES($1,$2,$3,'active')",[p,o,a]);
   }
   await setActor(c);
+  await t.test('assigned mechanic resumes and pauses without a reason; unrelated actor is denied',async()=>{
+   const {order}=await seed(c,{timerState:'paused',seconds:55022});
+   const action=(type,who=actor)=>c.query('SELECT public.motil_assigned_timer_action_v1($1,$2,$3,$4,NULL,NULL) AS data',[org,order,type,who]);
+   const resumed=await action('resume');assert.equal(resumed.rows[0].data.timer_status,'running');assert.equal(resumed.rows[0].data.total_seconds,55022);
+   const paused=await action('pause');assert.equal(paused.rows[0].data.timer_status,'paused');
+   await assert.rejects(action('resume',otherActor),/TIMER_ACTOR_DENIED/);
+   assert.equal(await events(c,order),2);
+   const stale=await seed(c,{timerState:'running',hoursAgo:13,seconds:120});
+   const stopped=await actionFor(stale.order,'pause');assert.equal(stopped.rows[0].data.time_review_required,true);assert.equal(stopped.rows[0].data.total_seconds,120);
+   async function actionFor(ot,type){return c.query('SELECT public.motil_assigned_timer_action_v1($1,$2,$3,$4,NULL,NULL) AS data',[org,ot,type,actor]);}
+  });
   await t.test('service-only readiness and direct actor validation',async()=>{
    const ready=(await c.query("SELECT public.motil_timer_writer_preview_ready_v1() AS ready,has_function_privilege('authenticated','public.motil_timer_writer_preview_ready_v1()','EXECUTE') AS auth")).rows[0];
    assert.equal(ready.ready,true);assert.equal(ready.auth,false);
