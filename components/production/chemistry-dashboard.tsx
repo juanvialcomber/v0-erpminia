@@ -6,6 +6,7 @@ import { AlertTriangle, Beaker, CheckCircle2, Download, Link2, Microscope } from
 import { Button } from '@/components/ui/button';
 import { PageHeader, PageHeaderContent, PageHeaderDescription, PageHeaderEyebrow, PageHeaderTitle } from '@/components/ui/page-header';
 import { StatePanel } from '@/components/ui/state-panel';
+import { LaboratoryReviewQueue } from '@/components/production/laboratory-review-queue';
 import { PlantReportReview } from '@/components/production/plant-report-review';
 
 import {canExportPendingAssays,pendingAssaysExport} from '@/lib/production/pending-assays-export.mjs';
@@ -19,7 +20,7 @@ type ChemistrySector={mineName:string;sectorRaw:string|null;samples:number;resul
 type ChemistryMine={mineName:string;results:number;rawLocations:number;avgCuPct:number|null;minCuPct:number|null;maxCuPct:number|null;firstSampleDate:string|null;lastSampleDate:string|null;sectorLinkedResults:number;holeLinkedResults:number};
 type LineageCheck={check_key:string;expected_value:number;actual_value:number;status:string};
 type Data={period:null|{periodStart:string;dataThrough:string;totalShifts:number;assayed:number;pending:number;coveragePct:number|null;fieldEvidence:ProcessAssayEvidence;headGrade:Range|null;concentrateGrade:Range|null;tailingsGrade:Range|null;recovery:Range|null};pending:Pending[];recent:Recent[];canonical:Canonical;chemistrySectors:ChemistrySector[];chemistryMines:ChemistryMine[];lineageChecks:LineageCheck[];scope:{canonicalChemistryAvailable:boolean;currentProjection:string;limitations:string};lineage:{processAssays:string;canonicalSamples:string;targetLineage:string;note:string}};
-type ViewKey='process'|'historical';
+type ViewKey='process'|'historical'|'laboratory';
 
 const fetcher=async(url:string):Promise<Data>=>{const r=await fetch(url,{credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error||'No fue posible cargar Química');return d};
 const pct=(v:number|null|undefined,d=2)=>v==null?'—':`${v.toLocaleString('es-CL',{maximumFractionDigits:d})}%`;
@@ -27,8 +28,8 @@ const n=(v:number)=>v.toLocaleString('es-CL');
 const date=(v:string|null)=>v?new Intl.DateTimeFormat('es-CL',{dateStyle:'medium'}).format(new Date(`${v}T12:00:00`)):'—';
 
 export function ChemistryDashboard(){
-  const {data,error,isLoading,mutate}=useSWR<Data>('/api/produccion/quimica',fetcher);
   const [view,setView]=useState<ViewKey>('process');
+  const {data,error,isLoading,mutate}=useSWR<Data>(view==='laboratory'?null:'/api/produccion/quimica',fetcher);
   const exportInput={data,view,isLoading,error};
   const canExport=canExportPendingAssays(exportInput);
   const downloadPending=()=>{
@@ -57,17 +58,19 @@ export function ChemistryDashboard(){
   ];
 
   return <div className="space-y-6">
-    <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Química</PageHeaderEyebrow><PageHeaderTitle>Química</PageHeaderTitle><PageHeaderDescription>Dos contextos analíticos separados: ensayos operacionales de Planta/Metalurgia y muestras especiales históricas de mina. No se mezclan para interpretar ley.</PageHeaderDescription></PageHeaderContent></PageHeader>
-    {error?<StatePanel tone="error" title="No fue posible cargar Química" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}
+    <PageHeader><PageHeaderContent><PageHeaderEyebrow>Producción · Química</PageHeaderEyebrow><PageHeaderTitle>Química</PageHeaderTitle><PageHeaderDescription>Dos contextos analíticos separados: ensayos operacionales de Planta/Metalurgia y muestras especiales históricas de mina. No se mezclan para interpretar ley. La cola de conciliación conserva los candidatos de laboratorio separados de los resultados oficiales.</PageHeaderDescription></PageHeaderContent></PageHeader>
+    {view!=='laboratory'&&error?<StatePanel tone="error" title="No fue posible cargar Química" description={error.message} actions={<Button variant="outline" onClick={()=>void mutate()}>Reintentar</Button>}/>:null}
 
     <section className="border-b pb-3" aria-label="Contexto de Química">
       <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Vista de Química">
         <Button size="sm" variant="ghost" role="tab" aria-selected={view==='process'} onClick={()=>setView('process')} className={`h-8 px-2.5 text-xs ${view==='process'?'bg-muted text-foreground':'text-muted-foreground'}`}>Proceso</Button>
         <Button size="sm" variant="ghost" role="tab" aria-selected={view==='historical'} onClick={()=>setView('historical')} className={`h-8 px-2.5 text-xs ${view==='historical'?'bg-muted text-foreground':'text-muted-foreground'}`}>Mina histórica</Button>
+        <Button size="sm" variant="ghost" role="tab" aria-selected={view==='laboratory'} onClick={()=>setView('laboratory')} className={`h-8 px-2.5 text-xs ${view==='laboratory'?'bg-muted text-foreground':'text-muted-foreground'}`}>Conciliar ensayes</Button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{view==='process'?(p?`Evidencia analítica de Planta/Metalurgia disponible hasta ${date(p.dataThrough)}.`:'Ensayos de proceso de Planta/Metalurgia.'):'Muestras especiales 2016–2017 · contexto histórico; no son ensayes de sondaje ni ley representativa del plan 2026.'}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{view==='process'?(p?`Evidencia analítica de Planta/Metalurgia disponible hasta ${date(p.dataThrough)}.`:'Ensayos de proceso de Planta/Metalurgia.'):view==='laboratory'?'Candidatos documentales por grano; no son resultados oficiales.':'Muestras especiales 2016–2017 · contexto histórico; no son ensayes de sondaje ni ley representativa del plan 2026.'}</p>
     </section>
 
+    {view==='laboratory'?<LaboratoryReviewQueue/>:null}
     {view==='process'?<>
       <PlantReportReview scope="chemistry"/>
       <section className="rounded-lg border bg-muted/20 px-4 py-3 text-sm"><p className="font-medium">Química controla la evidencia analítica</p><p className="mt-1 text-muted-foreground">Ley cabeza, recuperación, fino Cu y plan vs ejecución se consolidan en Planta / Metalurgia. Aquí se controla cobertura de ensayos, faltantes, validación y procedencia de resultados.</p></section>

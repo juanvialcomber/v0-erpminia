@@ -1,0 +1,94 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const os=require('node:os');
+const {makeBundle,allCss}=require('./maintenance-mis-ot.cjs');
+const {projectLabReview,parseLabReviewFilters}=require('../../lib/production/laboratory-review.mjs');
+
+const origin='http://laboratory-fixture.invalid';
+const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+function synthetic(){
+ const organizationId=uuid(1),priority=[],gates=[],facts=[],sources=new Map();
+ for(let i=1;i<=20;i++){
+  const family=i===13?'concentrado_muestra':'planta_turno',formula=i>13;
+  const ids={organization_id:organizationId,message_id:i,attachment_id:uuid(i+100),table_index:0,row_index:0,source_family:family};
+  const flags={has_formula_error:formula,has_structure_error:false,has_date_gap:false};
+  priority.push({...ids,...flags,document_sample_date:'2026-01-01',whatsapp_sent_date_cl:'2026-01-02',canonical_cutoff_date:'2026-01-03',matching_content_rows:1,content_fingerprint:'synthetic-'+i,headers:['Valor'],source_cells:[formula?'#DIV/0!':0],review_queue:formula?'review_excel_formula_errors':'validate_against_canonical_by_grain',approved_for_canonical_import:false});
+  gates.push({...ids,...flags,resolved_sample_date:'2026-01-01',date_resolution:'document',next_action:formula?'review_formula_error':'awaiting_canonical_source_validation',approved_for_canonical_import:false});
+  if(i!==20)facts.push({...ids,sample_date_candidate:'2026-01-01',measurement_kind:family==='planta_turno'?'ley_cabeza_pct':'valor_concentrado_sin_unidad_confirmada',sample_context:family==='planta_turno'?'A':'fixture',raw_measurement:formula?'#DIV/0!':'0',original_value:formula?'#DIV/0!':'0',validated_for_official_use:false});
+  sources.set(ids.attachment_id,{messageId:String(i),mode:i%2?'plant':'mine',available:i!==1});
+ }
+ return {organizationId,priority,gates,facts,sources};
+}
+async function exercise(browser,viewport,js,assets,cssLinks){
+ const fixture=synthetic(),context=await browser.newContext({viewport,locale:'es-CL',serviceWorkers:'block'});
+ const invalid=[],writes=[],errors=[];let mode='ok';
+ await context.route('**/*',async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(!['GET','HEAD'].includes(req.method())){writes.push(req.method());return route.abort();}
+  if(url.origin!==origin){invalid.push(url.origin);return route.abort();}
+  if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">'+cssLinks+'</head><body><main id="fixture-root"></main><script src="/fixture.js"></script></body></html>'});
+  const asset=assets.get(url.pathname);
+  if(asset)return route.fulfill({contentType:asset.contentType,body:asset.body});
+  if(url.pathname==='/fixture.js')return route.fulfill({contentType:'text/javascript',body:js});
+  if(url.pathname==='/api/produccion/quimica'&&url.searchParams.get('review')==='laboratory'){
+   if(mode==='error')return route.fulfill({status:503,json:{error:'Fuente sintética no disponible'}});
+   const filters=parseLabReviewFilters(url.searchParams);
+   assert(filters,'LAB_FIXTURE_FILTERS');
+   return route.fulfill({status:200,json:projectLabReview({...fixture,filters,sourceAvailable:mode==='ok'})});
+  }
+  if(url.pathname.startsWith('/_next/static/'))return route.fulfill({status:404,body:''});
+  invalid.push(url.pathname);return route.abort();
+ });
+ try{
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(origin+'/',{waitUntil:'load'});
+  await page.getByRole('heading',{name:'Conciliación de ensayes',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Cotejar por grano exacto (13)',exact:true}).waitFor();
+  await page.getByText('1–10 de 13',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('link',{name:'Original',exact:true}).count(),9,'LAB_FIXTURE_EVIDENCE_LINK_COUNT');
+  await page.getByText('Sin contraparte en la fuente canónica disponible',{exact:false}).first().waitFor();
+  await page.getByText('Valor reportado: 0',{exact:false}).first().waitFor();
+  await page.getByRole('button',{name:'Siguiente',exact:true}).click();
+  await page.getByText('11–13 de 13',{exact:true}).waitFor();
+  const filter=page.getByRole('button',{name:'Errores de fórmula (7)',exact:true});
+  await filter.click();
+  await page.getByText('1–7 de 7',{exact:true}).waitFor();
+  assert.equal(await filter.getAttribute('aria-pressed'),'true','LAB_FIXTURE_FILTER_SELECTION');
+  await page.getByRole('button',{name:'Revisar',exact:true}).first().click();
+  await page.getByText('Celdas originales · 1',{exact:true}).click();
+  await page.getByText('#DIV/0!',{exact:true}).first().waitFor();
+  const geometry=await page.evaluate(()=>{
+   const root=document.querySelector('[aria-label="Cola de conciliación de ensayes"]');
+   const filter=root.querySelector('[aria-label="Filtrar cola de revisión"]');
+   const controls=[...filter.querySelectorAll('button')];
+   return {overflow:document.documentElement.scrollWidth>innerWidth+1,filterOverflow:filter.scrollWidth>filter.clientWidth+1,smallTarget:controls.some(el=>el.getBoundingClientRect().height<44),width:root.getBoundingClientRect().width};
+  });
+  assert(!geometry.overflow&&!geometry.filterOverflow&&!geometry.smallTarget&&geometry.width>0,'LAB_FIXTURE_VIEWPORT_OR_TAP_TARGET');
+  mode='error';await page.reload();await page.getByText('No se pudo verificar la cola',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Filas para revisar',{exact:true}).count(),0,'LAB_FIXTURE_ERROR_SHOWS_COUNTS');
+  mode='unavailable';await page.reload();await page.getByText('Fuentes no disponibles',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Filas para revisar',{exact:true}).count(),0,'LAB_FIXTURE_UNAVAILABLE_SHOWS_COUNTS');
+  assert.deepEqual(writes,[],'LAB_FIXTURE_MUTATED_DATA');assert.deepEqual(invalid,[],'LAB_FIXTURE_UNEXPECTED_NETWORK');assert.deepEqual(errors,[],'LAB_FIXTURE_PAGE_ERROR');
+  console.log('PASS actual laboratory review browser fixture '+viewport.width+'×'+viewport.height+' (priority, filters, source errors, exact evidence, compact layout, no mutations)');
+ }finally{await context.close();}
+}
+
+async function checkLaboratoryBrowser(browser){
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),'motil-laboratory-qa-'));
+ try{
+  const js=await makeBundle(temp,'laboratory'),staticDir=path.resolve(__dirname,'../../.next/static');
+  const cssFiles=await allCss(staticDir);assert(cssFiles.length,'LAB_FIXTURE_CSS_MISSING');
+  const assets=new Map(),urlFor=file=>'/_next/static/'+path.relative(staticDir,file).split(path.sep).join('/');
+  const cssLinks=cssFiles.map(file=>'<link rel="stylesheet" href="'+urlFor(file)+'">').join('');
+  for(const file of cssFiles)assets.set(urlFor(file),{body:await fs.readFile(file),contentType:'text/css'});
+  const mediaDir=path.join(staticDir,'media');
+  const media=await fs.readdir(mediaDir).catch(error=>{if(error.code==='ENOENT')return [];throw error;});
+  for(const name of media.filter(name=>/\.(woff2?|ttf)$/.test(name))){
+   const file=path.join(mediaDir,name);
+   assets.set(urlFor(file),{body:await fs.readFile(file),contentType:name.endsWith('.woff2')?'font/woff2':name.endsWith('.woff')?'font/woff':'font/ttf'});
+  }
+  for(const viewport of [{width:1440,height:900},{width:390,height:844}])await exercise(browser,viewport,js,assets,cssLinks);
+ }finally{await fs.rm(temp,{recursive:true,force:true});}
+}
+module.exports={checkLaboratoryBrowser};
