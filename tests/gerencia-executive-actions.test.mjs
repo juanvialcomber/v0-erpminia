@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches,executiveInitialActions} from '../lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches,executiveInitialActions,executiveFollowUp} from '../lib/gerencia/executive-actions.mjs';
 import {equipmentReports} from '../lib/gerencia/executive-source-signals.mjs';
 const base={environment:{status:'not_enabled'},metallurgy:{status:'not_enabled'},budget:{status:'not_enabled'}};
 test('all priority actions carry a permitted direct destination and actual safety reports come first',()=>{
@@ -115,4 +115,19 @@ test('full list and original filters remain reachable and collapse restores the 
  assert.match(ui,/setExpanded\(value=>!value\);selectPriority\('all'\)/);
  assert.match(ui,/expanded&&actions.length>0/);
  assert.match(ui,/críticas en total/);
+});
+
+test('operational signals specify evidence needed without inventing responsibility, deadline or closure',()=>{
+ const f={...base,environment:{status:'available',items:[{key:'p1',label:'P1',state:'in_progress',stale:false},{key:'p2',label:'P2',state:'unknown',stale:false}]},metallurgy:{status:'available',grade:{date:'2026-12-27',shifts:[{shift:'A',balanceIncomplete:true}]}},operations:{status:'available',dispatch:{qualityRequest:{}},equipment:[{mine:'San Pedro',status:'reported',date:'2026-12-24',out:1,risks:['Fuga']},{mine:'Don Jaime',status:'reported',date:'2026-12-23',out:4,risks:[]}]}};
+ const rows=executiveActions(f);
+ assert.equal(rows.length,6);
+ for(const row of rows){
+  const follow=executiveFollowUp(row);
+  assert.equal(follow.responsible,null);assert.equal(follow.dueDate,null);assert.equal(follow.closureEvidence,null);
+  assert.ok(follow.requiredEvidence.length>20);assert.ok(row.href);
+ }
+ assert.equal(executiveFollowUp(rows[0]).state,'Verificación operacional');
+ assert.match(executiveFollowUp(rows[0]).requiredEvidence,/Inspección/);
+ assert.match(executiveFollowUp(rows.find(r=>r.id==='environment-working')).requiredEvidence,/término de limpieza/);
+ assert.equal(executiveFollowUp(rows.find(r=>r.id==='grade')).state,'Revisión de datos');
 });

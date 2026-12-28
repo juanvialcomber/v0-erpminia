@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import {useState,type ReactNode} from 'react';
 import {ArrowRight,AlertTriangle} from 'lucide-react';
-import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches,executiveInitialActions} from '@/lib/gerencia/executive-actions.mjs';
+import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches,executiveInitialActions,executiveFollowUp} from '@/lib/gerencia/executive-actions.mjs';
 import useSWR from 'swr';
 import {StatePanel} from '@/components/ui/state-panel';
 import {GerenciaCostControl} from './gerencia-cost-control';
@@ -178,9 +178,11 @@ export function ExecutiveFocus({session,agenda,dataSections,periodSummary,financ
        </label>
 
      </div>}
-     <p className="mt-2 text-xs text-muted-foreground">No son asignaciones personales.</p>
+     <p className="mt-2 text-xs text-muted-foreground">Alertas de fuente, no asignaciones personales. El cierre se verifica en el origen.</p>
      <div id="gerencia-lista-acciones">{visibleActions.length?<ul className="mt-2 divide-y">{visibleActions.map(action=><li key={action.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.critical?'text-destructive':'text-foreground')}>{action.critical&&<AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/>}<span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}{action.critical?' · Verificación crítica':''}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p></div>
+       <div className="min-w-0"><div className={'flex items-start gap-2 text-sm font-medium '+(action.critical?'text-destructive':'text-foreground')}>{action.critical&&<AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0"/>}<span>{action.title}</span></div><p className="mt-1 text-xs font-medium">{action.area} · {action.impact}{action.critical?' · Verificación crítica':''}</p><p className="mt-1 break-words text-xs text-muted-foreground">{action.detail}</p>
+       <p className="mt-2 text-xs text-muted-foreground">Responsable y plazo: no acreditados en la fuente.</p>
+       <details className="mt-1 text-xs"><summary className="min-h-9 cursor-pointer font-medium">{executiveFollowUp(action).state} · evidencia de cierre</summary><p className="break-words text-muted-foreground">Sin cierre acreditado. Requiere: {executiveFollowUp(action).requiredEvidence}</p></details></div>
        {action.report?<button type="button" aria-label={action.cta+' · '+action.title} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-left text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={()=>openReport(action.report!)}>{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></button>:<Link href={action.href} aria-label={action.cta+' · '+action.title} prefetch={false} className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-md border bg-card px-3 py-2 text-xs font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{action.cta}<ArrowRight aria-hidden="true" className="size-4"/></Link>}
      </li>)}</ul>:<p className="mt-2 text-sm text-muted-foreground">{actions.length?'Sin acciones para estos filtros.':'Sin acciones identificadas en las fuentes disponibles; no acredita que todo esté resuelto.'}</p>}</div>
    </section>

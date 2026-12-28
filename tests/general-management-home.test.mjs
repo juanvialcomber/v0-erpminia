@@ -86,7 +86,7 @@ test('Gerencia distinguishes actual assignments from escalations and can combine
  assert.equal(agenda.rows.filter(r=>r.kind==='escalation').length,1);
  const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
  assert.match(ui,/A mi cargo \/ asignados/);assert.match(ui,/Escalaciones para revisar/);
- assert.match(ui,/responsibilityFilter==='own'\?row.kind!=='escalation':row.kind==='escalation'/);
+ assert.match(ui,/responsibilityFilter==='own'\?\(row.kind!=='escalation'\|\|row.followUp\):\(row.kind==='escalation'&&!row.followUp\)/);
 });
 
 test('personal focus opens exact own commitment and never exposes other or Gantt records',()=>{
@@ -124,4 +124,50 @@ test('Gerencia home removes irrelevant global chrome, preserving other modules a
  assert.match(provider,/pathname.startsWith\('\/dashboard\/mensajes'\) \|\| executiveHome/);
  const board=readFileSync('components/dashboard/minas-planta-board.tsx','utf8');
  assert.match(board,/Consultar mes/);
+});
+
+test('follow-up uses the existing authorized assignee, source, due date and resolution receipt',()=>{
+ const active=commitment({assignee_name:'Nombre real',resolution_note:'Pendiente respuesta técnica',updated_at:'2026-12-18T15:00:00Z'});
+ const done=commitment({id:'00000000-0000-4000-8000-000000000014',assignee_name:'Nombre real',status:'done',priority:'critical',resolution_note:'Acta registrada',updated_at:'2026-12-18T17:00:00Z'});
+ const noNote=commitment({id:'00000000-0000-4000-8000-000000000015',status:'done',due_date:null,updated_at:'bad'});
+ const agenda=build(inbox([task('owner',{cargo_name:'Gerencia General',evidence_summary:'Registro de origen'}),task('review',{responsibility:'escalation',cargo_name:'Gerencia General',evidence_summary:'Aviso'})]),own([active,done,noNote]));
+ assert.equal(agenda.rows.length,3);assert.equal(agenda.closedRows.length,2);
+ const assigned=agenda.rows.find(r=>r.kind==='commitment');assert.equal(assigned.responsible,'Nombre real');assert.equal(assigned.dueDate,'2026-12-17');assert.equal(assigned.closureNote,'Pendiente respuesta técnica');assert.equal(assigned.evidence,active.source_reference);
+ assert.equal(agenda.rows.find(r=>r.id==='inbox:owner').responsible,'Gerencia General');
+ assert.equal(agenda.rows.find(r=>r.id==='inbox:review').responsible,null);
+ assert.equal(agenda.rows.find(r=>r.id==='inbox:review').evidence,'Aviso');
+ assert.equal(agenda.closedRows[0].status,'done');assert.equal(agenda.closedRows[0].severity,'info');assert.equal(agenda.closedRows[0].overdue,false);
+ assert.equal(agenda.closedRows[0].closureNote,'Acta registrada');assert.equal(agenda.closedRows[0].closedAt,done.updated_at);assert.equal(agenda.closedRows[1].closureNote,null);assert.equal(agenda.closedRows[1].closedAt,null);
+ assert.equal(agenda.closedRows[0].href,personalCommitmentHref(done.id));
+});
+
+test('closed history does not leak another actor, Gantt, or disabled/unavailable commitments',()=>{
+ const done=commitment({status:'done',resolution_note:'Nota'});
+ assert.deepEqual(build(inbox([]),own([done,{...done,assignee_profile_id:'other'}])).closedRows,[]);
+ assert.deepEqual(build(inbox([]),own([{...done,source_reference:'gantt-review:secret'}])).closedRows,[]);
+ assert.deepEqual(build(inbox([]),own([done],{feature_available:false})).closedRows,[]);
+ assert.deepEqual(build(inbox([]),own([done],{scope:'team'})).closedRows,[]);
+ const ui=readFileSync('components/dashboard/general-management-home.tsx','utf8');
+ assert.match(ui,/estado cerrado no certifica por sí solo la evidencia/);
+ assert.match(ui,/agenda.commitmentState==='available'&&<details/);
+ assert.match(ui,/row.responsible\?\?'Sin responsable individual verificable'/);
+});
+
+test('only a unique explicit source key within the same domain links a pending commitment; source CTA is retained',()=>{
+ const c=commitment({source_reference:'notice:123',domain:'inventory',assignee_name:'Responsable verificado',status:'in_progress',resolution_note:'En revisión'});
+ const source=task('notice:123',{domain:'inventory',responsibility:'escalation',severity:'critical',module_route:'/dashboard/bodega?notice=123'});
+ const a=build(inbox([source]),own([c]));
+ assert.equal(a.rows.length,1);
+ const row=a.rows[0];
+ assert.equal(row.href,source.module_route);assert.equal(row.severity,'critical');assert.equal(row.followUp.href,personalCommitmentHref(c.id));assert.equal(row.followUp.responsible,'Responsable verificado');assert.equal(row.followUp.dueDate,c.due_date);assert.equal(row.followUp.note,'En revisión');assert.equal(row.overdue,true);assert.equal(row.sourceOverdue,false);
+ for(const other of [
+  {...c,source_reference:'notice:124'},
+  {...c,domain:'maintenance'},
+  {...c,title:source.title,source_reference:'other'},
+ ])assert.equal(build(inbox([source]),own([other])).rows.length,2);
+ const duplicate=build(inbox([source]),own([c,{...c,id:'00000000-0000-4000-8000-000000000016'}]));
+ assert.equal(duplicate.rows.length,3);assert.equal(duplicate.rows.find(r=>r.id==='inbox:notice:123').followUp,undefined);
+ assert.equal(build(inbox([source]),own([c,{...c,status:'done'}])).commitmentState,'unavailable');
+ const closed=build(inbox([source]),own([{...c,status:'done'}]));
+ assert.equal(closed.rows[0].severity,'critical');assert.equal(closed.rows[0].followUp,undefined);assert.equal(closed.closedRows.length,1);
 });

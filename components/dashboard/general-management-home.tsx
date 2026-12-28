@@ -27,18 +27,33 @@ const fetcher=async ([url]:[string,string,string])=>{
 };
 
 function DecisionCard({row}:{row:GeneralManagementCard}) {
+  const closed=row.status==='done';
   const deadline=row.dueDate?dateOnly.format(new Date(row.dueDate+'T12:00:00Z')):row.dueAt?chileClock.format(new Date(row.dueAt)):null;
   return <li className="min-w-0 rounded-md bg-card p-4">
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className={'rounded px-2 py-1 font-medium '+styles[row.severity]}>{severity[row.severity]}</span>
+      <span className={'rounded px-2 py-1 font-medium '+styles[row.severity]}>{closed?'Cerrado':severity[row.severity]}</span>
       <span className="text-muted-foreground">{labels[row.kind]} · {row.source}</span>
       {row.blocked&&<span className="font-medium">Bloqueado</span>}
+      {row.status==='in_progress'&&<span>En curso</span>}
     </div>
     <p className="mt-2 break-words font-medium">{row.title}</p>
     <p className="mt-1 break-words text-sm text-muted-foreground">{row.detail}</p>
+    <p className="mt-2 break-words text-xs"><span className="text-muted-foreground">Responsable: </span>{row.followUp?.responsible??row.responsible??'Sin responsable individual verificable'}</p>
+    {row.followUp&&<div className="mt-1 text-xs">
+      <p>{row.followUp.dueDate?(row.followUp.overdue?'Compromiso vencido · ':'Plazo del compromiso · ')+dateOnly.format(new Date(row.followUp.dueDate+'T12:00:00Z')):'Compromiso sin plazo registrado'} · {row.followUp.status==='blocked'?'Bloqueado':row.followUp.status==='in_progress'?'En curso':'Abierto'}</p>
+      {row.followUp.note&&<p className="mt-1 break-words text-muted-foreground">Último registro: {row.followUp.note}</p>}
+      <Link href={row.followUp.href} className="inline-flex min-h-9 items-center font-medium underline">Abrir compromiso vinculado</Link>
+    </div>}
+    {row.kind==='commitment'&&<details className="mt-2 text-xs">
+      <summary className="min-h-9 cursor-pointer font-medium">Registro y respaldo</summary>
+      <p className="break-words text-muted-foreground">Origen: {row.evidence??'Sin referencia registrada'}</p>
+      <p className="mt-1 break-words">{row.closureNote?(closed?'Nota de cierre: ':'Último registro: ')+row.closureNote:closed?'Cierre sin nota registrada':'Sin registro de resolución'}</p>
+      {closed&&<p className="mt-1 text-muted-foreground">{row.closedAt?'Última actualización: '+chileClock.format(new Date(row.closedAt))+' · ':''}El estado cerrado no certifica por sí solo la evidencia de cumplimiento.</p>}
+    </details>}
+    {row.kind!=='commitment'&&row.evidence&&row.evidence!==row.detail&&<details className="mt-1 text-xs"><summary className="min-h-9 cursor-pointer font-medium">Ver antecedente</summary><p className="break-words text-muted-foreground">{row.evidence}</p></details>}
     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
       <p className={'text-xs '+(row.overdue?'font-medium text-foreground':'text-muted-foreground')}>
-        {deadline?(row.overdue?'Vencida desde ':'Plazo: ')+deadline:'Sin plazo registrado'}
+        {deadline?((row.sourceOverdue??row.overdue)?'Vencida desde ':'Plazo: ')+deadline:'Sin plazo registrado'}
       </p>
       <Link href={row.href} prefetch={false} aria-label={'Abrir: '+row.title} className="inline-flex min-h-9 items-center gap-1.5 rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {row.kind==='commitment'?'Abrir compromiso':row.href==='/dashboard/acciones'?'Ver en bandeja':'Abrir antecedente'} <ArrowRight aria-hidden="true" className="h-4 w-4"/>
@@ -64,6 +79,7 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const inbox=useSWR<GeneralManagementInbox>(mode&&sessionKey&&access.cargoId?['/api/actions/inbox',...sessionKey]:null,fetcher,{revalidateOnFocus:true,shouldRetryOnError:false});
   const commitments=useSWR<GeneralManagementCommitments>(mode&&sessionKey?['/api/actions/commitments',...sessionKey]:null,fetcher,{revalidateOnFocus:true,shouldRetryOnError:false});
   const [showMore,setShowMore]=useState(false);
+  const [showClosed,setShowClosed]=useState(false);
   const [responsibilityFilter,setResponsibilityFilter]=useState<'all'|'own'|'escalation'>('all');
   const [agendaFilter,setAgendaFilter]=useState<'all'|'overdue'|'critical'>('all');
   const now=new Date();
@@ -77,9 +93,9 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
   const refreshing=inbox.isValidating||commitments.isValidating;
   const overdueCount=agenda.rows.filter(row=>row.overdue).length;
   const criticalCount=agenda.rows.filter(row=>row.severity==='critical').length;
-  const assignedCount=agenda.rows.filter(row=>row.kind!=='escalation').length;
-  const escalatedCount=agenda.rows.filter(row=>row.kind==='escalation').length;
-  const visibleRows=agenda.rows.filter(row=>(agendaFilter==='all'||(agendaFilter==='overdue'?row.overdue:row.severity==='critical'))&&(responsibilityFilter==='all'||(responsibilityFilter==='own'?row.kind!=='escalation':row.kind==='escalation')));
+  const assignedCount=agenda.rows.filter(row=>row.kind!=='escalation'||row.followUp).length;
+  const escalatedCount=agenda.rows.filter(row=>row.kind==='escalation'&&!row.followUp).length;
+  const visibleRows=agenda.rows.filter(row=>(agendaFilter==='all'||(agendaFilter==='overdue'?row.overdue:row.severity==='critical'))&&(responsibilityFilter==='all'||(responsibilityFilter==='own'?(row.kind!=='escalation'||row.followUp):(row.kind==='escalation'&&!row.followUp))));
   const selectResponsibility=(value:'all'|'own'|'escalation')=>{setResponsibilityFilter(value);setShowMore(false);};
   const selectAgenda=(value:'all'|'overdue'|'critical')=>{setAgendaFilter(value);setResponsibilityFilter('all');setShowMore(false);};
 
@@ -115,6 +131,11 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
         </button>:null}
         <Link href="/dashboard/acciones?scope=mine" className="inline-flex min-h-9 items-center gap-1 font-medium underline underline-offset-4">Abrir bandeja de acciones <ArrowRight aria-hidden="true" className="h-4 w-4"/></Link>
       </div>
+      {agenda.commitmentState==='available'&&<details className="border-t pt-2 text-sm" open={showClosed} onToggle={event=>setShowClosed(event.currentTarget.open)}>
+        <summary className="min-h-10 cursor-pointer font-medium">Compromisos cerrados · {agenda.closedRows.length}</summary>
+        {showClosed&&(agenda.closedRows.length?<ul className="space-y-2">{agenda.closedRows.slice(0,12).map(row=><DecisionCard key={row.id} row={row}/>)}</ul>:<p className="text-xs text-muted-foreground">Sin cierres registrados en la lectura de tus compromisos.</p>)}
+        {showClosed&&agenda.closedRows.length>12&&<Link href="/dashboard/acciones?scope=mine" className="text-xs underline">Consultar el resto en Acciones</Link>}
+      </details>}
       {agenda.generatedAt?<p className="text-xs text-muted-foreground">Agenda personal consultada: {chileClock.format(new Date(agenda.generatedAt))} (Chile).</p>:null}
     </section>
   );
