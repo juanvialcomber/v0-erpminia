@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds} from '../lib/production/minas-planta-period.mjs';
+import {buildMinasPlantaPeriod,EXTRACTION_METRICS,EXTRACTION_PLAN_METRICS,minasPlantaBounds,minasPlantaPinnedCut} from '../lib/production/minas-planta-period.mjs';
 
 const start='2026-12-01',through='2026-12-02',month='2026-12';
 const sheet='Fixture extracción';
@@ -129,4 +129,16 @@ test('verified empty treatment source is not zero production; UI leads to dated 
  const ui=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
  assert.match(ui,/base sin confirmar/);assert.match(ui,/cobertura=1#brechas-turnos/);assert.match(ui,/id="brechas-turnos"/);assert.match(ui,/Sin registros de tratamiento seco/);
  const page=readFileSync(new URL('../app/dashboard/produccion/minas-planta/page.tsx',import.meta.url),'utf8');assert.match(page,/minasPlantaBounds\(mes,currentChileDate\(\)\)/);
+});
+
+test('coverage link pins the displayed cut; later same-month workbook is not substituted',()=>{
+ const today='2026-12-28';const old='2026-12-20',newer='2026-12-25';
+ assert.equal(minasPlantaPinnedCut('2026-12',today,old),old);assert.equal(minasPlantaPinnedCut('2026-12',today,newer),newer);
+ for(const invalid of ['2026-12-29','2026-11-30','2026-12-32',['2026-12-20']])assert.equal(minasPlantaPinnedCut('2026-12',today,invalid),null);
+ const pinned=report({through:old,extractionDoc:{source_file:'newer.xlsx',period_start:start,period_end:newer},records:[],plantRows:[]});
+ assert.equal(pinned.through,old);assert.equal(pinned.extraction.value,null);assert.equal(pinned.plant.expectedDays,20);
+ const route=readFileSync(new URL('../app/api/produccion/minas-planta/route.ts',import.meta.url),'utf8');
+ assert.match(route,/if\(pinned\)docQuery=docQuery.eq\('period_end',pinned\)/);assert.match(route,/const through=pinned\?\?latest\?\.period_end\?\?window.end/);
+ const ui=readFileSync(new URL('../components/dashboard/minas-planta-board.tsx',import.meta.url),'utf8');
+ assert.match(ui,/corte='\+encodeURIComponent\(report.through\)/);assert.match(ui,/data.through===selectedCut/);
 });

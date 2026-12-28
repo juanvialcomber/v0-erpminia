@@ -17,3 +17,4 @@ export const EXTRACTION_PLAN_METRICS:readonly string[];
 export function minasPlantaBounds(month:unknown,today:string):{start:string;end:string}|null;
 export function buildMinasPlantaPeriod(input:{month:string;start:string;through:string;extractionDoc:ExtractionDoc|null;extractionState:string;
  records:ExtractionMetric[];plantRows:PlantShift[];plantAvailable:boolean;generatedAt:string}):MinasPlantaPeriod|null;
+export function minasPlantaPinnedCut(month:unknown,today:string,cut:unknown):string|null;
