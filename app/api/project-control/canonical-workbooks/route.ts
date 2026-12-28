@@ -6,6 +6,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { validateWorkbookZip } from '@/lib/project-control/budget-workbook-zip';
+import { budgetCostControl } from '@/lib/finance/budget-cost-control.mjs';
+import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status, headers });
@@ -34,15 +36,21 @@ export async function GET(request: NextRequest) {
   if (!a.context) return a.response;
   if (request.nextUrl.searchParams.get('access') === '1') return NextResponse.json({ allowed: true }, { headers });
   const id = request.nextUrl.searchParams.get('id');
+  const summary = request.nextUrl.searchParams.get('costControl') === '1';
+  if (summary && (id || request.nextUrl.searchParams.has('download'))) return fail('Selecciona el resumen o el archivo original.');
   let q = a.context.supabase.from('document_intake_items').select('id,original_name,sha256,file_size_bytes,storage_path,created_at')
     .eq('organization_id', a.context.organizationId).eq('area', 'finanzas').eq('storage_bucket', bucket).eq('status', 'classified').contains('metadata', marker);
-  if (!id) {
+  if (!id && !summary) {
     const { data, error } = await q.order('created_at', { ascending: false }).limit(100);
     if (error) return fail('No se pudieron consultar los documentos.', 503);
     return NextResponse.json({ documents: (data ?? []).map(({ storage_path, ...item }) => item), can_edit: a.canEdit }, { headers });
   }
-  if (!uuid(id)) return fail('Documento inválido.');
-  const { data: doc, error } = await q.eq('id', id).maybeSingle();
+  if (id && !uuid(id)) return fail('Documento inválido.');
+  const selected = summary ? await q.order('created_at', { ascending: false }).limit(2) : null;
+  if (selected?.error) return fail('No se pudieron consultar los documentos.', 503);
+  if (summary && !selected?.data?.length) return NextResponse.json({document:null,control:null},{headers});
+  if (summary && selected!.data!.length>1 && selected!.data![0].created_at===selected!.data![1].created_at) return fail('Versiones del documento en conflicto.',409);
+  const { data: doc, error } = summary ? {data:selected!.data![0],error:null} : await q.eq('id', id!).maybeSingle();
   if (error || !doc || doc.file_size_bytes > 2 * 1024 * 1024) return fail('Documento no disponible.', 404);
   const downloaded = await a.context.supabase.storage.from(bucket).download(doc.storage_path);
   if (downloaded.error || !downloaded.data) return fail('Archivo no disponible.', 503);
@@ -54,16 +62,19 @@ export async function GET(request: NextRequest) {
   try {
     validateWorkbookZip(bytes);
     const xlsx = await import('xlsx');
-    const book = xlsx.read(bytes, { type: 'array', cellFormula: true, cellText: true, cellDates: false });
-    const sheets = book.SheetNames.map((name) => {
+    const wanted = ['Ppto Original 2027','Real 2027'];
+    const book = xlsx.read(bytes, { type: 'array', cellFormula: true, cellText: true, cellDates: false, ...(summary?{sheets:wanted}:{}) });
+    const sheets = book.SheetNames.filter(name=>!summary||wanted.includes(name)).filter(name=>book.Sheets[name]).map((name) => {
       const sheet = book.Sheets[name] as Record<string, unknown>;
       const cells = Object.entries(sheet).filter(([key]) => !key.startsWith('!')).map(([address, value]) => {
         const cell = value as { v?: unknown; w?: string; f?: string; t?: string };
-        return { address, value: cell.w ?? (cell.v == null ? '' : String(cell.v)), formula: cell.f ?? null, error: cell.t === 'e' };
+        return { address, value: cell.w ?? (cell.v == null ? '' : String(cell.v)), formula: cell.f ?? null, error: cell.t === 'e', rawNumber: cell.t === 'n' && typeof cell.v === 'number' && Number.isFinite(cell.v) ? cell.v : null };
       });
       return { name, range: sheet['!ref'] ?? '', cells };
     });
-    return NextResponse.json({ document: { id: doc.id, name: doc.original_name, sha256: doc.sha256, created_at: doc.created_at }, sheets }, { headers });
+    const document = { id: doc.id, name: doc.original_name, sha256: doc.sha256, created_at: doc.created_at };
+    if(summary){const today=currentChileDate();const month=today.startsWith('2027-')?Number(today.slice(5,7)):today<'2027-01-01'?1:12;return NextResponse.json({document,control:budgetCostControl({sheets},month,today)},{headers});}
+    return NextResponse.json({ document, sheets }, { headers });
   } catch { return fail('No se pudo leer el Excel almacenado.', 422); }
 }
 

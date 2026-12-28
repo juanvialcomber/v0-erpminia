@@ -5,6 +5,7 @@ import {ArrowRight,AlertTriangle} from 'lucide-react';
 import {executiveActions,equipmentReportAnchor,executiveActionGroups,executiveSourceGaps,executiveTripPlanSummary,executiveActionMatches,executiveInitialActions} from '@/lib/gerencia/executive-actions.mjs';
 import useSWR from 'swr';
 import {StatePanel} from '@/components/ui/state-panel';
+import {GerenciaCostControl} from './gerencia-cost-control';
 import type {ManagementFocus,ReportState,ReportedGradeDay,GradeDay} from '@/lib/gerencia/executive-focus.mjs';
 const clock=new Intl.DateTimeFormat('es-CL',{timeZone:'America/Santiago',dateStyle:'short',timeStyle:'short'});
 const day=new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',dateStyle:'medium'});
@@ -21,7 +22,7 @@ function ReportedGradeRows({snapshot}:{snapshot:ReportedGradeDay}){
 function CanonicalGradeRows({snapshot}:{snapshot:GradeDay}){
  return <>{snapshot.date&&<p className="mt-1 font-medium">{day.format(new Date(snapshot.date+'T12:00:00Z'))} {snapshot.stale&&<span className="text-sm text-muted-foreground">· Histórico</span>}</p>}{['A','B'].map(shift=>{const row=snapshot.shifts.find(r=>r.shift===shift);return <p key={shift} className="mt-1 text-sm">Turno {shift} · {row?<><strong>{amount.format(row.headGradePct)}%</strong>{row.balanceIncomplete?' · balance incompleto':''}</>: 'Sin medición registrada'}</p>})}{snapshot.ambiguous&&<p className="mt-1 text-xs text-muted-foreground">Hay turnos ambiguos; no se agregaron.</p>}</>;
 }
-export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{session:readonly [string,string]|null;agenda?:ReactNode;dataSections?:ReactNode;periodSummary?:ReactNode}){
+export function ExecutiveFocus({session,agenda,dataSections,periodSummary,financeAllowed=false}:{session:readonly [string,string]|null;agenda?:ReactNode;dataSections?:ReactNode;periodSummary?:ReactNode;financeAllowed?:boolean}){
  const [expanded,setExpanded]=useState(false);
  const [areaFilter,setAreaFilter]=useState<string|null>(null);
  const [priorityFilter,setPriorityFilter]=useState<'all'|'critical'|'priority'>('all');
@@ -117,10 +118,7 @@ export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{sess
           <Link href="/dashboard/produccion/planta-metalurgia" prefetch={false} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">Abrir Planta y Metalurgia</Link>
         </>}
       </article>
-      <article className="rounded-md border p-4">
-        <h3 className="font-medium">Presupuesto 2027</h3>
-        {budget.status==='available'?<><p className="mt-2 text-sm text-muted-foreground">Acceso de lectura registrado. Consulta el presupuesto vigente, su fuente y estado en el módulo.</p><Link href="/dashboard/presupuestos-2027" prefetch={false} className="mt-3 inline-block text-sm font-medium underline underline-offset-4">Abrir presupuesto</Link></>:<p className="mt-2 text-sm text-muted-foreground">{budget.status==='not_enabled'?'Acceso de lectura pendiente.':'Acceso no verificable.'}</p>}
-      </article>
+
     </div>
    </div>
    {operations?.status==='available'&&<article className="rounded-md border p-4">
@@ -155,6 +153,7 @@ export function ExecutiveFocus({session,agenda,dataSections,periodSummary}:{sess
      </div>
    </article>}
    </details>
+   <GerenciaCostControl session={session} budget={budget} financeAllowed={financeAllowed}/>
    {dataSections}
    <div id="gerencia-acciones" className="scroll-mt-20 space-y-2 border-t pt-3">
    <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-lg font-semibold">Acciones y decisiones</h2>{agenda&&<Link href="#gerencia-intervencion" prefetch={false} className="inline-flex min-h-10 items-center text-xs font-medium underline underline-offset-4">Ir a mi agenda</Link>}</div>

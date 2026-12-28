@@ -142,6 +142,6 @@ export function GeneralManagementHome({access}:{access:ReturnType<typeof useModu
       </nav>
     </header>
 
-    {mode==='general_manager'?<ExecutiveFocus session={sessionKey} agenda={agendaPanel} dataSections={dataPanel} periodSummary={periodPanel}/>:<>{periodPanel}{dataPanel}{agendaPanel}</>}
+    {mode==='general_manager'?<ExecutiveFocus session={sessionKey} agenda={agendaPanel} dataSections={dataPanel} periodSummary={periodPanel} financeAllowed={access.canView('fin_finanzas')}/>:<>{periodPanel}{dataPanel}{agendaPanel}</>}
   </main>;
 }
