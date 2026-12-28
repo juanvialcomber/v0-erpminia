@@ -4,7 +4,7 @@ import {getOrganizationContext} from '@/lib/api/organization-context';
 import {getUserModuleAccess} from '@/lib/api/module-access';
 import {isGeneralManagerCargo} from '@/lib/dashboard/general-management.mjs';
 import {groupPermittedForMode} from '@/lib/messages/whatsapp-operational-projection.mjs';
-import {environmentalWatch,latestGrade,latestLawReport,type ManagementFocus} from '@/lib/gerencia/executive-focus.mjs';
+import {environmentalWatch,latestGrade,latestLawReport,recentLawMessages,latestReportedGrades,type ManagementFocus} from '@/lib/gerencia/executive-focus.mjs';
 
 const headers={'Cache-Control':'private, no-store'};
 const response=(body:unknown,status=200)=>NextResponse.json(body,{status,headers});
@@ -44,22 +44,30 @@ export async function GET(request:NextRequest){
   if(metallurgyAllowed){
     const [canonical,reports]=await Promise.all([
       ctx.supabase.from('production_metallurgy_deterministic_v2').select('operation_date,shift_code,head_grade,plant_validation_status,metallurgy_state')
-        .eq('organization_id',ctx.organizationId).eq('plant_validation_status','valid').eq('metallurgy_state','assayed')
+        .eq('organization_id',ctx.organizationId).eq('plant_validation_status','valid').in('metallurgy_state',['assayed','partial'])
         .not('head_grade','is',null).order('operation_date',{ascending:false}).order('shift_code',{ascending:true}).limit(12),
-      groupIds.length?ctx.supabase.from('motil_whatsapp_messages').select('id,body,occurred_at,message_type')
+      groupIds.length?ctx.supabase.from('motil_whatsapp_messages').select('id,organization_id,group_id,body,occurred_at,message_type')
         .eq('organization_id',ctx.organizationId).in('group_id',groupIds).gte('occurred_at',begin).eq('message_type','imageMessage')
         .or('body.ilike.%leyes%,body.ilike.%ley%').order('occurred_at',{ascending:false}).limit(limit):null,
     ]);
     const grade=canonical.error||!canonical.data?null:latestGrade(canonical.data,now);
     let report:ReturnType<typeof latestLawReport>=null;
     let reportSource:'available'|'unavailable'='unavailable';
+    let reportedGrades:ReturnType<typeof latestReportedGrades>|null=null;
     if(reports&&!reports.error&&reports.data){
       const reportRows=reports.data;
       const evidence=reportRows.length?await ctx.supabase.from('motil_whatsapp_attachments').select('message_id,download_status,scan_status')
         .eq('organization_id',ctx.organizationId).in('message_id',reportRows.map(m=>m.id)).limit(500):{error:null,data:[]};
       if(!evidence.error&&evidence.data&&evidence.data.length<500){report=latestLawReport(reportRows,evidence.data,now);reportSource='available';}
+      const recent=recentLawMessages(reportRows,now).slice(0,3);
+      if(recent.length){
+        const details=await ctx.supabase.from('motil_whatsapp_attachments')
+          .select('id,message_id,organization_id,group_id,mime_type,download_status,scan_status,sha256,storage_path,extraction_json')
+          .eq('organization_id',ctx.organizationId).in('group_id',groupIds).in('message_id',recent.map(m=>m.id)).limit(13);
+        if(!details.error&&details.data&&details.data.length<=12)reportedGrades=latestReportedGrades(recent,details.data,ctx.organizationId,groupIds,now);
+      }
     }
-    if(grade||reportSource==='available')result.metallurgy={status:'available',grade,report,reportSource};
+    if(grade||reportSource==='available')result.metallurgy={status:'available',grade,report,reportedGrades,reportSource};
   }
   return response(result);
 }
