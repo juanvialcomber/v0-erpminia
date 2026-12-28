@@ -65,3 +65,6 @@ node --test scripts/test-maintenance-standard-plan-authoring.mjs
 
 # MB-15: one review installation, role fences and cross-writer races in a disposable DB.
 node --test scripts/test-maintenance-integrated-mb15.mjs
+
+# Technical-close reconciliation: exact retry and rollback in two socket-only sessions.
+node --test scripts/test-maintenance-technical-close-concurrency.mjs

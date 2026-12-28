@@ -107,6 +107,12 @@ function isAssignedWorkOrderExecutionMutation(request: NextRequest) {
     return true;
   }
 
+  // Technical-close evidence is limited inside its endpoint to the assigned mechanic;
+  // the service-role RPC separately enforces the existing independent reviewer policy.
+  if (method === 'POST' && /^\/api\/maintenance\/work-orders\/[^/]+\/reconciliation$/.test(path)) {
+    return true;
+  }
+
   // Waste logistics has its own assigned-executor/ED checks; the exact route only.
   if (method === 'PATCH' && /^\/api\/maintenance\/work-orders\/[^/]+\/waste$/.test(path)) {
     return true;

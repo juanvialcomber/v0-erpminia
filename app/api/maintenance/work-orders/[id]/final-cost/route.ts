@@ -13,7 +13,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
 
   try {
-    const [{ data: cost, error: costError }, { data: snapshots, error: snapshotError }, {data: closeEvents, error: closeEventError}] = await Promise.all([
+    const [{ data: cost, error: costError }, { data: snapshots, error: snapshotError }, {data: closeEvents, error: closeEventError} ] = await Promise.all([
       context.supabase
         .from('work_order_final_cost_v1')
         .select('*')
@@ -22,18 +22,22 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         .maybeSingle(),
       context.supabase
         .from('work_order_closure_cost_snapshots')
-        .select('closure_sequence,canonical_asset_id,cost_center_id,parts_cost,labor_cost,external_services_cost,legacy_external_cost,effective_external_cost,procurement_received_cost,procurement_currency,procurement_currency_count,total_cost,external_cost_basis,closed_at')
+        .select('id,closure_sequence,canonical_asset_id,cost_center_id,parts_cost,labor_cost,external_services_cost,legacy_external_cost,effective_external_cost,procurement_received_cost,procurement_currency,procurement_currency_count,total_cost,external_cost_basis,closed_at')
         .eq('organization_id', context.organizationId)
         .eq('work_order_id', id)
         .order('closure_sequence', { ascending: false })
         .limit(1),
-      context.supabase.from('work_order_events').select('payload').eq('organization_id',context.organizationId).eq('work_order_id',id).eq('event_type','work_order_closed').order('id',{ascending:false}).limit(1),
+      context.supabase.from('work_order_events').select('id,payload').eq('organization_id',context.organizationId).eq('work_order_id',id).eq('event_type','work_order_closed').order('id',{ascending:false}).limit(1),
     ]);
     if (costError) throw costError;
     if (snapshotError) throw snapshotError;
     if (closeEventError) throw closeEventError;
     if (!cost) return NextResponse.json({ error: 'No se encontró la orden de trabajo' }, { status: 404 });
-    const snapshot=currentClosureSnapshot(snapshots?.[0],closeEvents?.[0]);
+    const reconciliation=closeEvents?.[0]?.payload?.technical_close===true&&snapshots?.[0]
+      ? await context.supabase.from('work_order_events').select('payload').eq('organization_id',context.organizationId).eq('work_order_id',id).eq('event_type','technical_close_cost_finalized').order('id',{ascending:false}).limit(1)
+      : {data:null,error:null};
+    if(reconciliation.error)throw reconciliation.error;
+    const snapshot=currentClosureSnapshot(snapshots?.[0],closeEvents?.[0],reconciliation.data?.[0]);
     const closed=cost.status==='completed';
     const source=closed?snapshot:cost;
     const conflict=closed?snapshot?.external_cost_basis==='conflict':cost.external_cost_conflict===true;
