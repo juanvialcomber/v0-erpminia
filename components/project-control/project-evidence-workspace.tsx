@@ -23,13 +23,13 @@ const read=async ([url]:readonly [string,string,string]):Promise<ProgressEvidenc
   return data;
 };
 
-export function ProjectEvidenceWorkspace(){
+export function ProjectEvidenceWorkspace({initial={cut:null,filter:'all'}}:{initial?:{cut:string|null;filter:ProgressEvidenceState|'all'}}={}){
   const access=useModuleAccess();
   const eligible=access.ready&&(access.canView('prod_topografia')||access.canView('fin_finanzas'));
   const session=eligible&&access.userId&&access.organizationId?[access.organizationId,access.userId] as const:null;
-  const [cut,setCut]=useState<string|null>(null);
-  const [requested,setRequested]=useState('');
-  const [filter,setFilter]=useState<ProgressEvidenceState|'all'>('all');
+  const [cut,setCut]=useState<string|null>(initial.cut);
+  const [requested,setRequested]=useState(initial.cut??'');
+  const [filter,setFilter]=useState<ProgressEvidenceState|'all'>(initial.filter);
   const [formError,setFormError]=useState(false);
   const url='/api/project-control/progress-evidence'+(cut?'?corte='+encodeURIComponent(cut):'');
   const {data,isLoading,error,mutate}=useSWR(session?[url,...session] as const:null,read,

@@ -4,3 +4,4 @@ export function equipmentReportAnchor(mine:string):string|null;
 export function executiveActions(focus:ManagementFocus):ExecutiveAction[];
 export function executiveActionGroups(actions:ExecutiveAction[]):{area:string;total:number;urgent:number}[];
 export function executiveSourceGaps(focus:ManagementFocus):string[];
+export function executiveTripPlanSummary(plans:unknown):{named:{mine:string;trips:number}[];unattributed:number}|null;
