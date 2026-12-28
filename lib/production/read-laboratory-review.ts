@@ -85,7 +85,7 @@ export async function readLaboratoryReview(ctx:OrganizationSuccessContext,filter
  try{
   for(const batch of chunks(dates)){
    const rows=await paged((start,end)=>db.from('production_metallurgy_deterministic_v2')
-     .select('organization_id,plant_shift_id,operation_date,shift_code,head_grade,metallurgy_state,source_file,source_row')
+     .select('organization_id,plant_shift_id,operation_date,shift_code,head_grade,plant_validation_status,metallurgy_state,source_file,source_row')
      .eq('organization_id',org).in('operation_date',batch).in('shift_code',['A','B'])
      .order('operation_date').order('shift_code').order('plant_shift_id').range(start,end));
    canonicalRows.push(...rows);

@@ -1,5 +1,5 @@
 export type LabSource={messageId:string;mode:'plant'|'mine';available:boolean};
-export type LabFilters={queue:string;family:string;page:number};
+export type LabFilters={queue:string;family:string;page:number;grain?:{date:string;shift:string}};
 export const LAB_QUEUES:string[];
 export const LAB_FAMILIES:string[];
 export const LAB_PAGE_SIZE:number;
@@ -15,7 +15,10 @@ export type LabReviewRow={
  comparison:{state:string;canonical:null|{date:string|null;shift:string|null;state:string|null;headGrade:number|null;sourceFile:string|null;sourceRow:number|null};delta:number|null};
  cells:Array<{column:number;header:string|null;value:string|null}>;
 };
-export type LabReviewData={sourceAvailable:boolean;canonicalAvailable:boolean;summary:{rows:number;approved:number;structuredCandidates:number;structuredValidated:number;gateMismatch:number};queues:Array<{key:string;count:number}>;families:Array<{key:string;count:number}>;filteredCount:number;page:number;pages:number;pageSize:number;rows:LabReviewRow[]};
+export type LabGrainGroup={date:string;shift:string;candidateRows:number;missingValues:number;reportedVariants:number;state:string};
+export type LabGrainSummary={groups:LabGrainGroup[];turns:number;days:number;candidateRows:number;missingCounterpart:number;comparable:number;pending:number};
+export function plantGrainSummary(rows:LabReviewRow[]):LabGrainSummary;
+export type LabReviewData={sourceAvailable:boolean;canonicalAvailable:boolean;summary:{rows:number;approved:number;structuredCandidates:number;structuredValidated:number;gateMismatch:number};grainSummary:LabGrainSummary;queues:Array<{key:string;count:number}>;families:Array<{key:string;count:number}>;filteredCount:number;page:number;pages:number;pageSize:number;rows:LabReviewRow[]};
 type Inputs={priority:any[];gates:any[];facts:any[];organizationId:string;sources:Map<string,LabSource>};
 export function eligiblePlantGrains(input:Inputs):Array<{date:string;shift:string}>;
 export function projectLabReview(input:Inputs&{canonicalRows?:any[];canonicalAvailable?:boolean;sourceAvailable?:boolean;filters:LabFilters}):LabReviewData;

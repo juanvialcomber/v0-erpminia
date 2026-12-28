@@ -1,6 +1,7 @@
 'use client';
 
 import useSWR from 'swr';
+import {useModuleAccess} from '@/hooks/use-module-access';
 import { useState } from 'react';
 import { AlertTriangle, Beaker, CheckCircle2, Download, Link2, Microscope } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,8 @@ const date=(v:string|null)=>v?new Intl.DateTimeFormat('es-CL',{dateStyle:'medium
 
 export function ChemistryDashboard(){
   const [view,setView]=useState<ViewKey>('process');
+  const access=useModuleAccess();
+  const labSession=access.ready&&access.canView('prod_quimica')&&access.canView('prod_operaciones')&&access.organizationId&&access.userId?[access.organizationId,access.userId] as const:null;
   const {data,error,isLoading,mutate}=useSWR<Data>(view==='laboratory'?null:'/api/produccion/quimica',fetcher);
   const exportInput={data,view,isLoading,error};
   const canExport=canExportPendingAssays(exportInput);
@@ -70,7 +73,7 @@ export function ChemistryDashboard(){
       <p className="mt-2 text-xs text-muted-foreground">{view==='process'?(p?`Evidencia analítica de Planta/Metalurgia disponible hasta ${date(p.dataThrough)}.`:'Ensayos de proceso de Planta/Metalurgia.'):view==='laboratory'?'Candidatos documentales por grano; no son resultados oficiales.':'Muestras especiales 2016–2017 · contexto histórico; no son ensayes de sondaje ni ley representativa del plan 2026.'}</p>
     </section>
 
-    {view==='laboratory'?<LaboratoryReviewQueue/>:null}
+    {view==='laboratory'?(labSession?<LaboratoryReviewQueue key={labSession.join(':')} session={labSession}/>:<StatePanel tone={access.isLoading?'loading':'warning'} title={access.isLoading?'Verificando acceso a Laboratorio':'Acceso de Laboratorio no habilitado'} description="La revisión requiere Química y Operaciones con identidad verificada."/>):null}
     {view==='process'?<>
       <PlantReportReview scope="chemistry"/>
       <section className="rounded-lg border bg-muted/20 px-4 py-3 text-sm"><p className="font-medium">Química controla la evidencia analítica</p><p className="mt-1 text-muted-foreground">Ley cabeza, recuperación, fino Cu y plan vs ejecución se consolidan en Planta / Metalurgia. Aquí se controla cobertura de ensayos, faltantes, validación y procedencia de resultados.</p></section>
