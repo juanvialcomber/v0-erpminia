@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {chooseDaytimeBlock} from './motil-daytime-recovery.mjs';
 import {checkAuditOnlyQuality,AUDIT_ONLY_POLICY} from './motil-nightly-audit-only-quality.mjs';
 import {validateManifest,auditNight,MANUAL_OWNER,AUDIT_MAX_AGE_MS,SIX_SLOT_POLICY} from './motil-nightly-value-plan.mjs';
 
@@ -112,7 +113,12 @@ function manualReceiptValid(auth,slot,plan,audit,now,currentMain){
 
 // Inputs are independently verified REST metadata and exact local manifest bytes.
 // This pure function is a second fail-closed gate: no GitHub mutations or network.
-export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,capacityAuthorization,continuousAuthorization,auditOnlyAuthorization,auditRuns,auditInventoryComplete}){
+export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,capacityAuthorization,continuousAuthorization,auditOnlyAuthorization,auditRuns,auditInventoryComplete,daytimeAuthorization}){
+  if(daytimeAuthorization!==undefined){
+    if([recoveryAuthorization,manualAuthorization,capacityAuthorization,continuousAuthorization,auditOnlyAuthorization].some(x=>x!==undefined))return stop('daytime_mixed_authorization');
+    return chooseDaytimeBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits,ci,auditRuns,auditInventoryComplete,daytimeAuthorization});
+  }
+  if(plan?.daytime!==undefined)return stop('daytime_legacy_consumer_denied');
   const manifest=JSON.parse(rawManifest);
   const tasks=validateManifest(manifest);
   let slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true,capacityPolicy:manifest.capacityPolicy});
