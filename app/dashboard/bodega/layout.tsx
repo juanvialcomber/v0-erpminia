@@ -22,6 +22,7 @@ const operationItems = [
 const secondaryItems = [
   { href: '/dashboard/bodega/verificar-stock', label: 'Comparación Laudus' },
   { href: '/dashboard/bodega/contraste-central', label: 'Paralelo MOTIL–Laudus' },
+  { href: '/dashboard/bodega/autonomia-motil', label: 'Autonomía MOTIL' },
   { href: '/dashboard/bodega/pendientes-conciliacion', label: 'Pendientes de conciliación' },
   { href: '/dashboard/bodega/acuerdos', label: 'Definiciones de Bodega' },
   { href: '/dashboard/bodega/productos-360', label: 'Producto 360°' },
