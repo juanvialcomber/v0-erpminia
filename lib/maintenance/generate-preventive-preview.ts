@@ -65,7 +65,7 @@ export const proposePreventivePlanPreview=(context:OrganizationSuccessContext,sc
 export async function administerPreventiveSchedulePreview(context:OrganizationSuccessContext,action:'create'|'toggle',input:Record<string,unknown>){
  const unavailable=()=>{const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});};
  if(process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env))return unavailable();
- if(action==='create'&&(typeof input.p_asset!=='string'||!uuid.test(input.p_asset)||typeof input.p_next!=='string'||!/\d{4}-\d{2}-\d{2}/.test('')))return NextResponse.json({error:'Selecciona un equipo y fecha válidos.'},{status:400});
+ if(action==='create'&&(typeof input.p_asset!=='string'||!uuid.test(input.p_asset)||typeof input.p_next!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(input.p_next)))return NextResponse.json({error:'Selecciona un equipo y fecha válidos.'},{status:400});
  if(action==='toggle'&&(typeof input.p_schedule!=='string'||!uuid.test(input.p_schedule)||typeof input.p_expected!=='boolean'||typeof input.p_enabled!=='boolean'||input.p_expected===input.p_enabled))return NextResponse.json({error:'Actualiza la pauta antes de cambiar su estado.'},{status:400});
  const ready=await context.supabase.rpc('motil_preventive_generation_preview_ready_v1');
  if(ready.error||ready.data!==true)return unavailable();
