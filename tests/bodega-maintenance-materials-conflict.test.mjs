@@ -59,6 +59,7 @@ function buildCase(stock, { historical = false, accessOrganizationId = ORG, fail
       neq() { return this; },
       order() { return this; },
       limit() { return this; },
+      range() { return this; },
       in(column, values) { assert.ok(['id', 'canonical_product_id', 'requirement_id', 'work_order_id', 'voucher_id', 'status'].includes(column)); assert.ok(values.length > 0); return this; },
       maybeSingle: async () => ({ data: rowSet[0] || null, error: null }),
       then(ok, fail) { return Promise.resolve({ data: rowSet, error: null }).then(ok, fail); },
