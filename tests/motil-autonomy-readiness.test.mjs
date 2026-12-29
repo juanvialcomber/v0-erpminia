@@ -80,6 +80,25 @@ test('libro consistente con cola de conciliación pendiente no se marca listo_au
   assert.equal(out.summary.readyCount, 0);
 });
 
+test('acepta quantity_delta negativos de entregas y ajustes de salida sin marcar libro consistente como descuadrado', () => {
+  const out = buildMotilAutonomyReadiness({
+    pilotRows: [basePilot('p1')], stockRows: [baseStock('p1', 's1', '7.5', '0')],
+    bookRows: baseBook('s1', [['opening', '10'], ['delivery', '-2'], ['adjustment', '-0.5']]),
+  });
+  assert.equal(out.items[0].status, 'ready_autonomous');
+  assert.equal(out.items[0].bookConsistent, true);
+  assert.equal(out.items[0].bookSum, '7.5');
+  assert.equal(out.summary.readyCount, 1);
+  assert.equal(out.summary.bookOutOfSyncCount, 0);
+
+  const negativeOnHand = buildMotilAutonomyReadiness({
+    pilotRows: [basePilot('p1')], stockRows: [baseStock('p1', 's1', '-1', '0')],
+    bookRows: baseBook('s1', [['opening', '1'], ['delivery', '-2']]),
+  });
+  assert.equal(negativeOnHand.items[0].status, 'book_out_of_sync');
+  assert.equal(negativeOnHand.items[0].balancesValid, false);
+});
+
 function routeMockDb({ failBook = false, failQueue = false } = {}) {
   const tables = {
     warehouses: [{ id: 'wh002', code: '002', organization_id: ORG }],
