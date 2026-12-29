@@ -6,7 +6,7 @@ import { canBypassAssignedMaintenanceExecution, requireAssignedMaintenanceExecut
 import { requireOperationalMaintenanceWorkOrder } from '@/lib/maintenance/work-order-scope';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  if (!atomicClosePreviewAllowed(process.env)) { const unavailable=atomicCloseUnavailable(); return NextResponse.json(unavailable.body,{status:unavailable.status}); }
+  if (process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)) { const unavailable=atomicCloseUnavailable(); return NextResponse.json(unavailable.body,{status:unavailable.status}); }
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   const { id } = await params;
@@ -39,4 +39,3 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if(!data||data.ok!==true||!Number.isSafeInteger(Number(data.eventId)))return NextResponse.json({error:'No se recibió comprobante de sincronización. Conserva la nota para reintentar.'},{status:503});
   return NextResponse.json(data);
 }
-

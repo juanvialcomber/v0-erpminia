@@ -8,7 +8,7 @@ type ApplyInput = {
 };
 
 export async function applyStandardJobPlanToWorkOrder(input: ApplyInput) {
-  if (!atomicClosePreviewAllowed(process.env)) {
+  if (process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)) {
     throw new Error('CLOSE_PREVIEW_UNAVAILABLE');
   }
   const readiness = await input.supabase.rpc('motil_standard_plan_apply_preview_ready_v1');
@@ -27,4 +27,3 @@ export async function applyStandardJobPlanToWorkOrder(input: ApplyInput) {
   }
   return { createdRequirements: data.createdRequirements as number };
 }
-

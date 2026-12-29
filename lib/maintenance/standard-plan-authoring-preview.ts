@@ -1,7 +1,7 @@
 import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } from './atomic-close-api.mjs';
 
 export async function standardPlanAuthoringRpc(supabase:any,name:string,args:Record<string,unknown>) {
-  if (!atomicClosePreviewAllowed(process.env)) throw new Error('CLOSE_PREVIEW_UNAVAILABLE');
+  if (process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)) throw new Error('CLOSE_PREVIEW_UNAVAILABLE');
   const ready=await supabase.rpc('motil_standard_plan_authoring_preview_ready_v1');
   if(ready.error||ready.data!==true) throw new Error('CLOSE_PREVIEW_UNAVAILABLE');
   const result=await supabase.rpc(name,args);
@@ -29,4 +29,3 @@ export function standardPlanAuthoringError(error:unknown) {
   if(Object.hasOwn(messages,code))return {status:code==='STANDARD_PLAN_INPUT_INVALID'?400:code==='STANDARD_PLAN_NOT_FOUND'?404:409,body:{error:messages[code],code}};
   return atomicWriterError(error);
 }
-
