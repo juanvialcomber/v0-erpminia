@@ -15,6 +15,9 @@ type Item = {
   acceptedLineCount: number;
   recommendedReference: string;
   inPilotStock: boolean;
+  openingCountedAt: string | null;
+  openingOpenedAt: string | null;
+  openingCountedQuantity: string | null;
   bookReferenceQuantity: string | null;
   bookReferenceLineCount: number;
   status: string;
@@ -42,7 +45,9 @@ const fetcher = async (url: string): Promise<Payload> => {
 
 const labels: Record<string, string> = {
   needs_count_and_opening: 'Sin apertura en piloto: conteo + apertura',
-  pending_receipt_opened_product: 'Abierto en piloto: falta ingreso por referencia',
+  pending_receipt_opened_product: 'Abierto después del conteo: falta ingreso por referencia',
+  likely_in_opening_count: 'Conteo de apertura posterior a la recepción: verificar inclusión',
+  opening_coverage_unverified: 'No se puede verificar fecha del conteo de apertura',
   recorded_exact_reference: 'Coincidencia exacta por referencia',
   reference_quantity_mismatch: 'Referencia en libro difiere de aceptado',
   product_not_valid_for_count: 'Producto no apto para conteo: revisar ficha',
@@ -62,7 +67,7 @@ function matchesFilter(item: Item, filter: string) {
   if (filter === 'all') return true;
   if (filter === 'pending') return item.status === 'needs_count_and_opening' || item.status === 'pending_receipt_opened_product';
   if (filter === 'recorded') return item.status === 'recorded_exact_reference';
-  if (filter === 'attention') return ['reference_quantity_mismatch', 'review_source', 'product_not_valid_for_count'].includes(item.status);
+  if (filter === 'attention') return ['reference_quantity_mismatch', 'review_source', 'product_not_valid_for_count', 'likely_in_opening_count', 'opening_coverage_unverified'].includes(item.status);
   if (filter === 'test') return item.status === 'test_or_uat';
   return true;
 }
@@ -92,7 +97,7 @@ export function ProcurementReceiptMotilTrace() {
           <h2 className="font-semibold">Correspondencia Compras → libro MOTIL (Central 002)</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             Trazabilidad read-only de líneas aceptadas en recepciones operativas frente a movimientos <code>receipt</code> posteados en el libro MOTIL.
-            La recepción manual del libro guarda referencia de texto (sin vínculo automático): el cruce busca coincidencia exacta con el número de recepción.
+            La recepción manual vigente guarda la referencia exacta en <code>request_payload.reference</code> (y al final de <code>reason</code> tras «·», con <code>reference_doc=&quot;motil_manual_receipt&quot;</code>): el cruce compara ese texto exacto con el número de recepción, sin vínculo automático (FK).
           </p>
         </div>
         {data ? <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{data.summary.pendingOperationalCount} pendientes operativos</span> : null}
@@ -112,6 +117,7 @@ export function ProcurementReceiptMotilTrace() {
           <span>Pendientes operativos: <strong className="text-foreground">{data.summary.pendingOperationalCount}</strong></span>
           <span>Referencia coincidente: <strong className="text-emerald-700">{data.summary.recordedExactCount}</strong></span>
           <span>Con diferencia: <strong className="text-amber-700">{data.summary.mismatchCount}</strong></span>
+          <span>Por verificar inclusión/revisión: <strong className="text-foreground">{data.summary.reviewCount}</strong></span>
           <span>Pruebas/UAT excluidas del pendiente: <strong className="text-foreground">{data.summary.testCount}</strong></span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -153,8 +159,18 @@ export function ProcurementReceiptMotilTrace() {
                 ) : null}
                 {item.action === 'receipt_in_movements' ? (
                   <div className="space-y-1 text-muted-foreground">
-                    <p>El material ya está abierto y no se hallaron líneas posteadas con referencia exacta. Al registrar recepción en Movimientos escribe en <strong>Documento o referencia</strong> exactamente <code>{item.recommendedReference}</code> (sin guía alternativa en ese campo) y cantidad <strong>{fmtAmount(item.acceptedQuantity, item.unit)}</strong> tras verificar físicamente que aún no ingresó.</p>
+                    <p>El material fue abierto en el piloto en una fecha anterior a esta recepción y no se hallaron líneas posteadas con referencia exacta. Al registrar recepción en Movimientos escribe en <strong>Documento o referencia</strong> exactamente <code>{item.recommendedReference}</code> (sin guía alternativa en ese campo) y cantidad <strong>{fmtAmount(item.acceptedQuantity, item.unit)}</strong> tras verificar físicamente que aún no ingresó.</p>
                     <Link className="inline-block text-primary underline" prefetch={false} href="/dashboard/bodega/movimientos">Ir a registrar recepción</Link>
+                  </div>
+                ) : null}
+                {item.action === 'review_opening' ? (
+                  <div className="space-y-1 text-muted-foreground">
+                    {item.status === 'likely_in_opening_count' ? (
+                      <p>El conteo de apertura del piloto se registró el <strong>{fmtDate(item.openingCountedAt || item.openingOpenedAt)}</strong> (cantidad contada: <strong>{fmtAmount(item.openingCountedQuantity, item.unit)}</strong>), después o al mismo tiempo que la confirmación de esta recepción ({fmtDate(item.receivedAt)}). Es probable que estas unidades ya estén dentro del saldo inicial contado: <strong>no registres otra recepción sin verificar primero</strong>. Solo ingrésala en Movimientos si confirmas en el detalle del conteo que ese material no quedó incluido.</p>
+                    ) : (
+                      <p>No fue posible comparar con certeza la fecha del conteo de apertura con la fecha de recepción. Antes de registrar cualquier ingreso manual, revisa el conteo que abrió el saldo en el piloto para confirmar que estas unidades no estaban incluidas.</p>
+                    )}
+                    <Link className="inline-block text-primary underline" prefetch={false} href="/dashboard/bodega/movimientos">Consultar libro de movimientos</Link>
                   </div>
                 ) : null}
                 {item.status === 'recorded_exact_reference' ? (

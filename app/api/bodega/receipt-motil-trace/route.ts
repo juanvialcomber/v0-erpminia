@@ -56,7 +56,8 @@ export async function GET(request: NextRequest) {
 
     const productIds = [...new Set(receiptLines.map((r: any) => String(r.canonical_product_id || '')).filter(Boolean))] as string[];
     const productRows: any[] = [];
-    const pilotIds = new Set<string>();
+    const pilotByProduct = new Map<string, any>();
+    const countById = new Map<string, any>();
     const bookRows: any[] = [];
 
     for (const batch of chunks(productIds)) {
@@ -65,24 +66,34 @@ export async function GET(request: NextRequest) {
         .eq('organization_id', org).in('id', batch).range(from, to)));
       // Fail closed: never label a material as unopened just because pilot stock failed to read.
       const pilot = await readPaged((from, to) => db.from('bodega_motil_pilot_stock_v1')
-        .select('canonical_product_id', { count: 'exact' })
+        .select('canonical_product_id,count_id,opened_at', { count: 'exact' })
         .eq('organization_id', org).eq('warehouse_id', warehouseId).in('canonical_product_id', batch).range(from, to));
-      for (const p of pilot) pilotIds.add(String(p.canonical_product_id));
+      for (const p of pilot) pilotByProduct.set(String(p.canonical_product_id), p);
     }
 
-    const receiptNumbers = [...new Set(receiptLines.map((r: any) => String(r.receipt?.receipt_number || '').trim()).filter(Boolean))] as string[];
-    for (const batch of chunks(receiptNumbers)) {
-      bookRows.push(...await readPaged((from, to) => db.from('bodega_motil_movement_book_v1')
-        .select('canonical_product_id,quantity_delta:quantity_delta::text,reference_doc', { count: 'exact' })
-        .eq('organization_id', org).eq('warehouse_id', warehouseId)
-        .eq('movement_kind', 'receipt').eq('posting_state', 'posted')
-        .in('reference_doc', batch).range(from, to)));
+    const countIds = [...new Set([...pilotByProduct.values()].map((p) => String(p.count_id || '')).filter(Boolean))] as string[];
+    for (const batch of chunks(countIds)) {
+      const counts = await readPaged((from, to) => db.from('bodega_motil_stock_counts_v1')
+        .select('id,counted_at,counted_quantity:counted_quantity::text', { count: 'exact' })
+        .eq('organization_id', org).in('id', batch).range(from, to));
+      for (const c of counts) countById.set(String(c.id), c);
     }
+
+    // Current RPC stores reference_doc='motil_manual_receipt' and puts the document in
+    // request_payload.reference (and reason suffix), so we read posted receipts for Central 002
+    // paged and match exact reference in the pure helper.
+    bookRows.push(...await readPaged((from, to) => db.from('bodega_motil_movement_book_v1')
+      .select('canonical_product_id,quantity_delta:quantity_delta::text,reference_doc,reason,request_payload', { count: 'exact' })
+      .eq('organization_id', org).eq('warehouse_id', warehouseId)
+      .eq('movement_kind', 'receipt').eq('posting_state', 'posted')
+      .order('id').range(from, to)));
 
     const byProduct = new Map(productRows.map((p: any) => [String(p.id), p]));
     const normalized = receiptLines.map((r: any) => {
       const pid = String(r.canonical_product_id);
       const p: any = byProduct.get(pid) || {};
+      const pilot: any = pilotByProduct.get(pid) || null;
+      const count: any = pilot?.count_id ? (countById.get(String(pilot.count_id)) || null) : null;
       return {
         lineId: r.id,
         receiptId: String(r.receipt_id),
@@ -93,7 +104,11 @@ export async function GET(request: NextRequest) {
         productName: p.name || null,
         unit: p.unit || null,
         accepted: r.accepted == null ? null : String(r.accepted),
-        inPilotStock: pilotIds.has(pid),
+        inPilotStock: pilotByProduct.has(pid),
+        openingCountId: pilot?.count_id || null,
+        openingCountedAt: count?.counted_at || null,
+        openingOpenedAt: pilot?.opened_at || null,
+        openingCountedQuantity: count?.counted_quantity == null ? null : String(count.counted_quantity),
         isActive: p.is_active === true,
         validationStatus: p.validation_status || null,
         sourceFile: p.source_file || null,
@@ -106,7 +121,7 @@ export async function GET(request: NextRequest) {
       warehouseCode: '002',
       summary: trace.summary,
       items: trace.items,
-      matchingMeaning: 'Cruce informativo por referencia exacta: la recepción manual del libro MOTIL guarda reference_doc de texto libre (sin FK al comprobante de Compras). Este informe no publica movimientos, no cierra recepciones de Compras y no modifica stock.',
+      matchingMeaning: 'Cruce informativo por referencia exacta: la recepción manual vigente del RPC guarda reference_doc="motil_manual_receipt" y la referencia exacta en request_payload.reference (además de terminar reason en " · <referencia>"); también se reconocen filas históricas con reference_doc directo. No hay FK al comprobante de Compras: si el conteo de apertura es posterior a la recepción, el material pudo quedar incluido en el saldo inicial y se deriva a revisión en vez de pedir otro ingreso. Este informe no publica movimientos, no cierra recepciones de Compras y no modifica stock.',
       generatedAt: new Date().toISOString(),
     }, { headers });
   } catch {

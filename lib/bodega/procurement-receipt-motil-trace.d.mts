@@ -1,4 +1,5 @@
 export const RECEIPT_TRACE_STATUSES: readonly string[];
+export function bookRowMatchesReceiptRef(row: Record<string, any>, targetRef: string): boolean;
 export type ReceiptTraceItem = {
   key: string;
   receiptId: string;
@@ -13,6 +14,10 @@ export type ReceiptTraceItem = {
   lineIds: Array<string | undefined>;
   recommendedReference: string;
   inPilotStock: boolean;
+  openingCountId: string | null;
+  openingCountedAt: string | null;
+  openingOpenedAt: string | null;
+  openingCountedQuantity: string | null;
   isTestSource: boolean;
   bookReferenceQuantity: string | null;
   bookReferenceLineCount: number;
@@ -20,8 +25,8 @@ export type ReceiptTraceItem = {
   action: string;
 };
 export function buildProcurementReceiptMotilTrace(
-  lines?: Array<Record<string, unknown>>,
-  bookRows?: Array<Record<string, unknown>>,
+  lines?: Array<Record<string, any>>,
+  bookRows?: Array<Record<string, any>>,
 ): {
   items: ReceiptTraceItem[];
   summary: {
