@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
           const fallbackDb = await createClient();
           const { data: budget, error: budgetError } = await fallbackDb
             .from('laudus_api_budget_service_v1')
-            .select('tracked_remaining, monthly_remaining_exact')
+            .select('tracked_remaining, monthly_remaining_exact, journal_calls_today')
             .eq('organization_id', organizationId)
             .maybeSingle();
 

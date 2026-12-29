@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     const organizationId = context.organizationId;
     const { data: budget, error: budgetError } = await context.supabase
       .from('laudus_api_budget_service_v1')
-      .select('monthly_limit, tracked_remaining, monthly_remaining_exact')
+      .select('monthly_limit, tracked_remaining, monthly_remaining_exact, journal_calls_today')
       .eq('organization_id', organizationId)
       .maybeSingle();
 
@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
   for (const organizationId of organizationIds) {
     const { data: budget, error: budgetError } = await db
       .from('laudus_api_budget_service_v1')
-      .select('monthly_limit, tracked_remaining, monthly_remaining_exact')
+      .select('monthly_limit, tracked_remaining, monthly_remaining_exact, journal_calls_today')
       .eq('organization_id', organizationId)
       .maybeSingle();
 
