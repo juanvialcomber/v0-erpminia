@@ -65,6 +65,7 @@ test('real PostgreSQL: identical retry, distinct request, rollback and role fenc
   assert.equal((await setup.query('select inet_server_addr() is null as local')).rows[0].local,true);
   await setup.query(await read('scripts/fixtures/maintenance-technical-close-reconciliation-schema.sql'));
   await setup.query(await read('supabase/migrations/20261228174200_technical_close_reconciliation.sql'));
+  await setup.query(await read('supabase/migrations/20261229150000_technical_close_reconciliation_motil_primary.sql'));
   await setup.query(`grant usage on schema public to service_role;
    grant select,insert,update on all tables in schema public to service_role;
    revoke update on work_order_events,asset_runtime_readings,work_order_closure_cost_snapshots from service_role;
@@ -76,6 +77,7 @@ test('real PostgreSQL: identical retry, distinct request, rollback and role fenc
   for(const [id,pid,name] of [[mechanic,person,'Mecánico'],[reviewer,uid(8),'Ariel López'],[reviewer2,uid(9),'Mauricio Astudillo']]){
    await setup.query("insert into profiles values($1,$2,'active')",[id,org]);
    await setup.query("insert into people values($1,$2,$3,'active',$4)",[pid,org,id,name]);
+   if(id===reviewer||id===reviewer2)await setup.query("insert into user_roles values($1,$2,'jefe_mantencion')",[org,id]);
   }
   const x=await fixture(setup,20),y=await fixture(setup,21),z=await fixture(setup,22,true);
   const payload={evidence_note:'control de costos respaldado'};

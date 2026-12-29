@@ -27,6 +27,7 @@ alter table maintenance_work_orders add column completion_date timestamptz; alte
 alter table maintenance_work_orders add column work_order_number text; alter table maintenance_work_orders add column root_cause text;
 create table maintenance_assets(organization_id uuid,id uuid,asset_code text,asset_name text,asset_type text);
 create table cost_centers(organization_id uuid,id uuid,code text,name text);
+create table user_roles(organization_id uuid,user_id uuid,role text);
 create table work_order_standard_plan_execution_v1(organization_id uuid,work_order_id uuid,execution_status text);
 create table work_order_final_cost_v1(organization_id uuid,work_order_id uuid,external_cost_conflict boolean,external_cost_basis text,pending_parts integer,
  open_labor_entries integer,open_procurement_orders integer,pending_external_services integer,unmet_material_requirements integer,parts_cost numeric,labor_cost numeric,

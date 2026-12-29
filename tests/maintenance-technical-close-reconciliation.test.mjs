@@ -24,6 +24,9 @@ test('reconciliation parser rejects invalid records and only accepts supported a
  assert.equal(parseTechnicalCloseAction(body('attach_meter',{reading_id:'fake',evidence_note:'prueba'})),null);
  assert.equal(parseTechnicalCloseAction(body('resolve_time',{timer_event_id:'8',resolution:'verified',verified_seconds:-1,evidence_note:'prueba'})),null);
  assert.equal(parseTechnicalCloseAction(body('finalize_cost',{evidence_note:''})),null);
+ assert.deepEqual(parseTechnicalCloseAction(body('assign_cost_center',{cost_center_id:reading,evidence_note:' Taller central ',extra:1})).payload,{cost_center_id:reading,evidence_note:'Taller central'});
+ assert.equal(parseTechnicalCloseAction(body('assign_cost_center',{cost_center_id:'bad',evidence_note:'Taller central'})),null);
+ assert.equal(parseTechnicalCloseAction(body('mark_meter_unavailable',{evidence_note:'Horómetro roto sin lectura'})).action,'mark_meter_unavailable');
  assert.deepEqual(parseTechnicalCloseAction(body('attach_meter',{reading_id:reading,evidence_note:' respaldo ',new_meter_value:999})).payload,{reading_id:reading,evidence_note:'respaldo'});
  assert.equal(parseTechnicalCloseAction(body('resolve_time',{timer_event_id:'8',resolution:'exclude',evidence_note:'Sin evidencia'})).payload.verified_seconds,undefined);
  assert.equal(verifiedDurationSeconds('01:05:12'),3912);
@@ -38,6 +41,8 @@ test('exact technical cycle ignores stale events and prior snapshots; uncertain 
  assert.equal(state.timeSegments[0].decision,null);
  assert.equal(state.attachment.readingId,reading);
  assert.equal(state.meterValidated,false);
+ const unav=technicalCloseState(close,previous,[event('technical_close_meter_unavailable',12,{evidence_note:'sin pantalla'},{unavailable_reason:'sin pantalla'})],{});
+ assert.equal(unav.meterUnavailable,true); assert.equal(unav.meterValidated,false);
  assert.equal(state.costFinalized,null);
  const done=technicalCloseState(close,previous,[pending,attach,validate,time,cost],{pendingSchedule:false});
  assert.equal(done.meterValidated,true);
@@ -53,7 +58,7 @@ function compile(path,mocks,globals={}){
 }
 function routeFixture({assigned=true,reviewer=false,capability=true,scope=true,env='production',receipt=true}={}){
  const calls=[];
- const db={from:()=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:reviewer?{full_name:'Ariel López',id:'reviewer'}:null})}),rpc:async(name,args)=>{
+ const db={from:(table)=>({select(){return this},eq(){return this},limit(){return this},then(resolve){const rows=table==='user_roles'?(reviewer?[{user_id:actor,role:'jefe_mantencion'}]:[]):(reviewer?[{id:'reviewer'}]:[]);return Promise.resolve({data:rows,error:null}).then(resolve);},maybeSingle:async()=>({data:reviewer?{full_name:'Ariel López',id:'reviewer'}:null})}),rpc:async(name,args)=>{
   calls.push([name,args]);
   if(name==='motil_technical_close_reconciliation_ready_v1')return {data:capability,error:null};
   return {data:receipt?{ok:true,close_event_id:'10'}:{ok:true,close_event_id:'7'},error:null};
@@ -74,10 +79,12 @@ test('real POST permits assignment-only attachment, requires named reviewer for 
  assert.equal((await mech.post(attachBody)).status,200);
  assert.deepEqual(JSON.parse(JSON.stringify(mech.calls.at(-1))),['motil_reconcile_technical_close_v1',{
   p_organization_id:'tenant',p_work_order_id:uuid,p_actor_id:actor,p_close_event_id:'10',p_request_id:uuid,p_action:'attach_meter',p_payload:attachBody.payload}]);
- for(const a of [body('validate_meter',{attachment_event_id:'11'}),body('resolve_time',{timer_event_id:'8',resolution:'exclude',evidence_note:'Sin evidencia'}),body('finalize_cost',{evidence_note:'Costos revisados'})])assert.equal((await mech.post(a)).status,403);
+ for(const a of [body('validate_meter',{attachment_event_id:'11'}),body('resolve_time',{timer_event_id:'8',resolution:'exclude',evidence_note:'Sin evidencia'}),body('finalize_cost',{evidence_note:'Costos revisados'}),body('assign_cost_center',{cost_center_id:reading,evidence_note:'Centro taller MOTIL'}),body('mark_meter_unavailable',{evidence_note:'Horómetro sin lectura posible'})])assert.equal((await mech.post(a)).status,403);
  assert.equal(mech.calls.length,2);
  const reviewer=routeFixture({assigned:false,reviewer:true});
  assert.equal((await reviewer.post(body('validate_meter',{attachment_event_id:'11'}))).status,200);
+ assert.equal((await reviewer.post(body('assign_cost_center',{cost_center_id:reading,evidence_note:'Centro taller MOTIL'}))).status,200);
+ assert.equal((await reviewer.post(body('mark_meter_unavailable',{evidence_note:'Horómetro sin lectura posible'}))).status,200);
  for(const [flags,status] of [[{assigned:false},403],[{capability:false},503],[{scope:false},409],[{env:'preview'},503],[{receipt:false},503]]){
   const f=routeFixture(flags);assert.equal((await f.post(attachBody)).status,status);
   if(!flags.receipt&&flags.receipt!==undefined)continue;
@@ -130,6 +137,8 @@ test('actual closed-OT component exposes evidence only to mechanic and independe
 test('real GET only returns same-asset in-cycle readings and approved state; unassigned denied before any data query',async()=>{
  const records={
   people:[{id:'reviewer',full_name:'Ariel López',organization_id:'tenant',profile_id:actor,employment_status:'active'}],
+  user_roles:[{organization_id:'tenant',user_id:actor,role:'jefe_mantencion'}],
+  cost_centers:[{id:'center',organization_id:'tenant',code:'CC1',name:'Taller'}],
   maintenance_work_orders:[{id:uuid,organization_id:'tenant',status:'completed',canonical_asset_id:'equipment',cost_center_id:'center',closed_at:'2026-12-28T12:00:00Z',closed_by:'different',created_at:'2026-12-20T12:00:00Z',start_date:'2026-12-25',work_type:'corrective'}],
   work_order_events:[{...close,event_type:'work_order_closed',organization_id:'tenant',work_order_id:uuid},{...previous,event_type:'work_order_closed',organization_id:'tenant',work_order_id:uuid},{...pending,organization_id:'tenant',work_order_id:uuid},{...attach,organization_id:'tenant',work_order_id:uuid},{...attach,id:99,work_order_id:'other',organization_id:'tenant'}],
   preventive_maintenance_schedules:[{id:'schedule',organization_id:'tenant',generated_work_order_id:uuid,enabled:true,frequency_hours:250}],
@@ -147,7 +156,7 @@ test('real GET only returns same-asset in-cycle readings and approved state; una
  const calls=[];
  function db(reviewer,capability=true){
   return {rpc:async(name)=>{assert.equal(name,'motil_technical_close_reconciliation_ready_v1');return {data:capability,error:null};},from(table){
-   calls.push(table);let rows=(table==='people'&&!reviewer?[]:[...(records[table]||[])]),limit=Infinity;
+   calls.push(table);let rows=((table==='people'||table==='user_roles')&&!reviewer?[]:[...(records[table]||[])]),limit=Infinity;
    return {select(){return this},eq(k,v){rows=rows.filter(r=>r[k]===v);return this},in(k,v){rows=rows.filter(r=>v.includes(r[k]));return this},
     gt(k,v){rows=rows.filter(r=>typeof r[k]==='number'?r[k]>Number(v):r[k]>v);return this},
     gte(k,v){rows=rows.filter(r=>r[k]>=v);return this},lte(k,v){rows=rows.filter(r=>r[k]<=v);return this},
@@ -166,7 +175,7 @@ test('real GET only returns same-asset in-cycle readings and approved state; una
   return GET({}, {params:Promise.resolve({id:uuid})});
  };
  assert.equal((await run(false,false)).status,403);
- assert.deepEqual(calls,['people']);
+ assert.deepEqual(calls,['people','user_roles']);
  const readOnly=await run(true,false);
  assert.equal(readOnly.status,200);
  assert.equal(readOnly.body.state.closeEventId,'10');
@@ -194,7 +203,7 @@ test('real final-cost GET hides live or mismatched cost when technical closure h
    '@/lib/api/organization-context':{getOrganizationContext:async()=>({ok:true,organizationId:'tenant',supabase:{from(table){
      let data=table==='work_order_final_cost_v1'?[{status:'completed',total_cost:999}]:table==='work_order_closure_cost_snapshots'?[snap]:eventRows;
      return {select(){return this},eq(k,v){if(k==='event_type'&&v==='technical_close_cost_finalized')data=receipt?[receipt]:[];return this},order(){return this},limit(){return Promise.resolve({data,error:null})},maybeSingle:async()=>({data:data[0],error:null})};
-   }}})},
+   }})}},
    '@/lib/maintenance/closure-cost-cycle.mjs':{currentClosureSnapshot},
   });
   return GET({}, {params:Promise.resolve({id:uuid})});
