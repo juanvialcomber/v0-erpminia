@@ -13,12 +13,18 @@ assert.ok(timerOriginal.includes('clock_timestamp()')&&closeOriginal.includes('c
 await db.exec('create role anon; create role authenticated; create role service_role;');
 await db.exec(await readFile(new URL('../scripts/fixtures/maintenance-technical-close-reconciliation-schema.sql',import.meta.url),'utf8'));
 await db.exec(sql);
+const sqlV2=await readFile(new URL('../supabase/migrations/20261229150000_technical_close_reconciliation_motil_primary.sql',import.meta.url),'utf8');
+await db.exec(sqlV2);
 await db.exec(timerOriginal+closeOriginal);
 await db.exec(`grant usage on schema public to service_role; grant select,insert,update on all tables in schema public to service_role; revoke update on work_order_events, asset_runtime_readings,work_order_closure_cost_snapshots from service_role; grant usage,select on all sequences in schema public to service_role;`);
-for(const [id,pid,name] of [[mechanic,person,'Mecánico'],[reviewer,rPerson,'Ariel López'],[otherReviewer,otherRPerson,'Mauricio Astudillo'],[stranger,sPerson,'Jefe no autorizado']]){
+for(const [id,pid,name] of [[mechanic,person,'Mecánico'],[reviewer,rPerson,'Ariel López'],[otherReviewer,otherRPerson,'Jefe Nuevo Con Rol'],[stranger,sPerson,'Ariel López']]){
  await db.query('insert into profiles values ($1,$2,$3)',[id,org,'active']);
  await db.query('insert into people values ($1,$2,$3,$4,$5)',[pid,org,id,'active',name]);
+ if(id===reviewer||id===otherReviewer)await db.query("insert into user_roles values ($1,$2,'jefe_mantencion')",[org,id]);
 }
+await db.query('insert into cost_centers(organization_id,id,code,name) values ($1,$2,$3,$4)',[org,center,'CC-1','Taller']);
+const center2=u(22);
+await db.query('insert into cost_centers(organization_id,id,code,name) values ($1,$2,$3,$4)',[org,center2,'CC-2','Mina']);
 await db.query("insert into maintenance_work_orders(id,organization_id,canonical_asset_id,cost_center_id,assigned_person_id,created_by,status,work_type,closed_by,closed_at,created_at,start_date,timer_status,timer_start_time,total_timer_seconds,total_timer_minutes,actual_duration_hours,updated_at) values($1,$2,$3,$4,$5,$6,'completed','corrective',$6,$7,$8,'2026-12-28','idle',null,120,2,120::numeric/3600,now())",[wo,org,asset,center,person,mechanic,stamp,'2026-12-28T06:00:00Z']);
 async function event(kind,at,payload,actor=mechanic){let x=await db.query('insert into work_order_events(organization_id,work_order_id,canonical_asset_id,event_type,event_at,actor_id,payload) values ($1,$2,$3,$4,$5,$6,$7::jsonb) returning id',[org,wo,asset,kind,at,actor,JSON.stringify(payload)]);return String(x.rows[0].id)}
 const previous=await event('work_order_closed','2026-12-27T12:00:00Z',{technical_close:false});
@@ -135,7 +141,41 @@ const badClose=(await db.query("insert into work_order_events(organization_id,wo
 const afterStop=(await db.query("insert into work_order_events(organization_id,work_order_id,canonical_asset_id,event_type,event_at,actor_id,source_table,source_record_id,payload) values($1,$2,$3,'timer_terminate',$4,$5,'public.maintenance_work_orders',$2::uuid::text,$6::jsonb) returning id",[org,negativeWo,asset,negPayload.unverified_end,mechanic,JSON.stringify({...negPayload,action:'terminate',new_status:'idle'})])).rows[0].id;
 await fails(()=>rpc(reviewer,202,'resolve_time',{timer_event_id:String(badStop),resolution:'verified',verified_seconds:60,evidence_note:'registro real de turno'},String(badClose),org,negativeWo),'RECONCILE_TIME_INTERVAL_INVALID');
 await fails(()=>rpc(reviewer,203,'resolve_time',{timer_event_id:String(afterStop),resolution:'verified',verified_seconds:60,evidence_note:'registro real de turno'},String(badClose),org,negativeWo),'RECONCILE_TIME_EVENT_OUT_OF_CYCLE');
+
+// --- New PR B coverage: role-based reviewers, assign_cost_center and post-close mark_meter_unavailable ---
+const woClean=u(30);
+await db.query("insert into maintenance_work_orders(id,organization_id,canonical_asset_id,cost_center_id,assigned_person_id,created_by,status,work_type,closed_by,closed_at,created_at,start_date,timer_status,timer_start_time,total_timer_seconds,total_timer_minutes,actual_duration_hours,updated_at) values($1,$2,$3,null,$4,$5,'completed','corrective',$5,$6,$7,'2026-12-28','idle',null,7200,120,2,now())",[woClean,org,asset,person,mechanic,'2026-12-28T16:00:00Z','2026-12-28T12:00:00Z']);
+const cleanClose=String((await db.query("insert into work_order_events(organization_id,work_order_id,canonical_asset_id,event_type,event_at,actor_id,payload) values($1,$2,$3,'work_order_closed',$4,$5,$6::jsonb) returning id",[org,woClean,asset,'2026-12-28T16:00:00Z',mechanic,JSON.stringify({technical_close:true,previous_closure_sequence:0})])).rows[0].id);
+await db.query("insert into work_order_final_cost_v1(organization_id,work_order_id,external_cost_conflict,external_cost_basis,pending_parts,open_labor_entries,open_procurement_orders,pending_external_services,unmet_material_requirements,parts_cost,labor_cost,external_services_cost,legacy_external_cost,effective_external_cost,total_cost,procurement_currency_count,procurement_received_cost,procurement_currency) values($1,$2,false,'none',0,0,0,0,0,0,0,0,0,0,0,0,0,null)",[org,woClean]);
+await fails(()=>rpc(stranger,300,'assign_cost_center',{cost_center_id:center2,evidence_note:'imputación taller'},cleanClose,org,woClean),'RECONCILE_ACTOR_DENIED');
+await fails(()=>rpc(mechanic,301,'assign_cost_center',{cost_center_id:center2,evidence_note:'imputación taller'},cleanClose,org,woClean),'RECONCILE_ACTOR_DENIED');
+await fails(()=>rpc(mechanic,302,'mark_meter_unavailable',{evidence_note:'Horómetro con pantalla rota reportado por turno'},cleanClose,org,woClean),'RECONCILE_ACTOR_DENIED');
+await fails(()=>rpc(otherReviewer,303,'assign_cost_center',{cost_center_id:otherOrg,evidence_note:'centro inexistente en org'},cleanClose,org,woClean),'RECONCILE_COST_CENTER_INVALID');
+const poId=u(31);
+await db.exec('alter table procurement_operational_orders add column if not exists status text');
+await db.query("insert into procurement_operational_orders(id,organization_id,work_order_id,status) values($1,$2,$3,'issued')",[poId,org,woClean]);
+await fails(()=>rpc(otherReviewer,304,'assign_cost_center',{cost_center_id:center2,evidence_note:'imputación taller confirmada'},cleanClose,org,woClean),'RECONCILE_OPEN_PROCUREMENT');
+await db.query('delete from procurement_operational_orders where id=$1',[poId]);
+const assignedCc=await rpc(otherReviewer,305,'assign_cost_center',{cost_center_id:center2,evidence_note:'imputación taller confirmada'},cleanClose,org,woClean);
+assert.equal(assignedCc.ok,true);
+assert.equal((await rpc(otherReviewer,305,'assign_cost_center',{cost_center_id:center2,evidence_note:'imputación taller confirmada'},cleanClose,org,woClean)).idempotent,true);
+assert.equal((await db.query('select cost_center_id from maintenance_work_orders where id=$1',[woClean])).rows[0].cost_center_id,center2);
+await fails(()=>rpc(otherReviewer,306,'finalize_cost',{evidence_note:'control de costos completo'},cleanClose,org,woClean),'RECONCILE_METER_PENDING');
+await fails(()=>rpc(otherReviewer,307,'mark_meter_unavailable',{evidence_note:'corta'},cleanClose,org,woClean),'RECONCILE_EVIDENCE_REQUIRED');
+const unavail=await rpc(otherReviewer,308,'mark_meter_unavailable',{evidence_note:'Pantalla de horómetro sin lectura durante toda la faena según acta de turno'},cleanClose,org,woClean);
+assert.equal(unavail.ok,true);
+const evRow=(await db.query('select evidence_status,unavailable_reason,recorded_at from work_order_runtime_evidence where work_order_id=$1',[woClean])).rows[0];
+assert.equal(evRow.evidence_status,'not_available');
+assert.ok(new Date(evRow.recorded_at)>new Date('2026-12-28T16:00:00Z'));
+await fails(()=>rpc(otherReviewer,309,'mark_meter_unavailable',{evidence_note:'Segunda nota que no debe duplicar'},cleanClose,org,woClean),'RECONCILE_METER_UNAVAILABLE_RECORDED');
+await fails(()=>rpc(otherReviewer,310,'attach_meter',{reading_id:reading,evidence_note:'lectura tardía contradictoria'},cleanClose,org,woClean),'RECONCILE_METER_UNAVAILABLE_RECORDED');
+const finClean=await rpc(otherReviewer,311,'finalize_cost',{evidence_note:'costos conciliados con centro y evidencia'},cleanClose,org,woClean);
+assert.equal(finClean.ok,true);
+const snapClean=(await db.query('select cost_center_id,closure_sequence from work_order_closure_cost_snapshots where work_order_id=$1',[woClean])).rows[0];
+assert.equal(snapClean.cost_center_id,center2);
+assert.equal(Number(snapClean.closure_sequence),1);
+await fails(()=>rpc(reviewer,312,'mark_meter_unavailable',{evidence_note:'no aplica ciclo ya finalizado'},close,org,wo),'RECONCILE_CYCLE_FINALIZED_OR_CHANGED');
+
 console.log('PASS actual #695 transaction skew, valid same-close terminate, unrelated and out-of-cycle denied');
 console.log('PASS SQL runtime: exact cycle, denied actor, cross-tenant reading, idempotency, no self approval, meter schedule once, prior-cycle pointer replaced and preserved, current/ambiguous evidence conflict denied, bounded verified time + excluded unknown, cost pending + single snapshot, closed timer unchanged, service-role-only');
 await db.close();
-

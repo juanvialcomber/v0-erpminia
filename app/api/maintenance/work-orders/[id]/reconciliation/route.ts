@@ -12,14 +12,17 @@ const denied=()=>NextResponse.json({error:'Solo el mecánico asignado o el super
 
 // Same independent reviewer policy as the existing OT review endpoint. The
 // transactional writer rechecks active profile/person, scope and independence.
-async function permissions(context:OrganizationSuccessContext,id:string){
-  const [assigned,reviewer]=await Promise.all([
+export async function permissions(context:OrganizationSuccessContext,id:string){
+  const [assigned,person,roleRows]=await Promise.all([
     requireAssignedMaintenanceExecution(context,id),
-    context.supabase.from('people').select('id,full_name').eq('organization_id',context.organizationId)
-      .eq('profile_id',context.userId).eq('employment_status','active').maybeSingle(),
+    context.supabase.from('people').select('id').eq('organization_id',context.organizationId)
+      .eq('profile_id',context.userId).eq('employment_status','active').limit(2),
+    context.supabase.from('user_roles').select('user_id').eq('organization_id',context.organizationId)
+      .eq('user_id',context.userId).eq('role','jefe_mantencion').limit(1),
   ]);
-  const authorizedReviewers=new Set(['Ariel López','Mauricio Astudillo']);
-  return {assigned:assigned.ok,reviewer:!reviewer.error&&Boolean(reviewer.data&&authorizedReviewers.has(String(reviewer.data.full_name||'')))};
+  const activePeople=Array.isArray(person.data)?person.data:[];
+  const reviewer=!person.error&&!roleRows.error&&activePeople.length===1&&(roleRows.data||[]).length===1;
+  return {assigned:assigned.ok,reviewer};
 }
 
 export async function GET(request:NextRequest,{params}:{params:Promise<{id:string}>}){
@@ -46,7 +49,7 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
     const canReview=access.reviewer&&context.userId!==order.closed_by;
     const since=Math.max(Date.parse(order.start_date||order.created_at),previous?Date.parse(previous.event_at):-Infinity);
     if(!Number.isFinite(since))throw new Error('CLOSE_INTERVAL_INVALID');
-    const [schedule,evidence,cost,planSteps]=await Promise.all([
+    const [schedule,evidence,cost,planSteps,costCenters]=await Promise.all([
       context.supabase.from('preventive_maintenance_schedules').select('id')
         .eq('organization_id',context.organizationId).eq('generated_work_order_id',id).eq('enabled',true).gt('frequency_hours',0).limit(2),
       context.supabase.from('work_order_runtime_evidence').select('runtime_reading_id,evidence_status,recorded_at,unavailable_reason')
@@ -55,8 +58,10 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
         .eq('organization_id',context.organizationId).eq('work_order_id',id).maybeSingle():Promise.resolve({data:null,error:null}),
       canReview?context.supabase.from('work_order_standard_plan_execution_v1').select('work_order_id',{head:true,count:'exact'})
         .eq('organization_id',context.organizationId).eq('work_order_id',id).eq('execution_status','pending'):Promise.resolve({count:0,error:null}),
+      canReview?context.supabase.from('cost_centers').select('id,code,name').eq('organization_id',context.organizationId)
+        .order('code',{ascending:true}).limit(500):Promise.resolve({data:[],error:null}),
     ]);
-    if(schedule.error||evidence.error||cost.error||planSteps.error)throw schedule.error||evidence.error||cost.error||planSteps.error;
+    if(schedule.error||evidence.error||cost.error||planSteps.error||costCenters.error)throw schedule.error||evidence.error||cost.error||planSteps.error||costCenters.error;
     const events:any[]=[];
     let cursor=previous?String(previous.id):'0';
     for(;;){
@@ -97,10 +102,11 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
     const state=technicalCloseState(close,previous,events,{hasMeter,pendingSchedule:Boolean(schedule.data?.length)});
     if(!state)throw new Error('CLOSE_STATE_INVALID');
     const safeState={...state,closedBy:undefined,attachment:state.attachment?{...state.attachment,actorId:undefined}:null};
-    return NextResponse.json({eligible:true,available:true,state:safeState,canAttach:(access.assigned||canReview)&&!state.costFinalized,canReview,
-      canValidate:canReview&&state.attachment?.actorId!==context.userId&&!state.costFinalized,
+    return NextResponse.json({eligible:true,available:true,state:safeState,canAttach:(access.assigned||canReview)&&!state.costFinalized&&!state.meterUnavailable,canReview,
+      canValidate:canReview&&state.attachment?.actorId!==context.userId&&!state.costFinalized&&!state.meterUnavailable,
       meterCandidates:readings.sort((a,b)=>b.recorded_at.localeCompare(a.recorded_at)),
       hasAsset:Boolean(order.canonical_asset_id),hasCostIdentity:Boolean(order.canonical_asset_id&&order.cost_center_id),
+      currentCostCenterId:order.cost_center_id,costCenters:costCenters.data||[],
       needsCorrectiveMeter,hasUnavailableEvidence,pendingPlanSteps:planSteps.count??0,cost:cost.data});
   }catch{
     return NextResponse.json({error:'No se pudo verificar el estado del cierre técnico.'},{status:500});

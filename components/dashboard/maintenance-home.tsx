@@ -225,6 +225,8 @@ export function MaintenanceHome({ locale, dictionary }: { locale: Locale; dictio
         <Link href="/dashboard/mantenimiento/calendario" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Calendario <ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
         <Link href="/dashboard/mantenimiento/eam" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Flujo EAM <Workflow className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
         <Link href="/dashboard/mantenimiento/lubricacion" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Aceites y lubricación <Droplets className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
+        <Link href="/dashboard/mantenimiento/conciliacion" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Conciliación de OT cerradas <ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
+        <Link href="/dashboard/mantenimiento/ordenes-trabajo/imputacion" className="bg-card px-4 py-3 text-sm font-medium hover:bg-muted/30">Imputación de centros de costo <ArrowRight className="ml-2 inline h-3.5 w-3.5 text-muted-foreground" /></Link>
       </div>
     </details> : null}
 
