@@ -233,8 +233,8 @@ declare
   patched_definition text;
   start_anchor text := '    is_stock_reconciled := v_stock_id is not null';
   end_anchor text := '    if not is_stock_reconciled then';
-  old_reason text := E'      elsif source_state <> ''aligned'' then\n        reconciliation_reason := ''laudus_motil_stock_mismatch'';\n      else\n        reconciliation_reason := ''physical_count_not_approved''';
-  new_reason text := E'      else\n        reconciliation_reason := ''motil_opening_or_book_unverified''';
+  old_reason text := E'      elsif source_state <> ''aligned'' then\n        reconciliation_reason := ''laudus_motil_stock_mismatch'';\n      else\n        reconciliation_reason := ''physical_count_not_approved'';';
+  new_reason text := E'      else\n        reconciliation_reason := ''motil_opening_or_book_unverified'';';
   start_at integer;
   finish_at integer;
   replacement text := $block$    is_stock_reconciled := v_stock_id is not null
