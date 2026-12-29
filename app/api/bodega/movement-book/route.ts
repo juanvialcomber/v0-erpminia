@@ -25,7 +25,9 @@ async function centralWarehouse(context: Extract<Awaited<ReturnType<typeof getOr
   return data;
 }
 
-async function canPost(context: Extract<Awaited<ReturnType<typeof getOrganizationContext>>, { ok: true }>, warehouseId: string) {
+type VerifierInfo = { allowed: boolean; expiresAt: string | null };
+
+async function canPost(context: Extract<Awaited<ReturnType<typeof getOrganizationContext>>, { ok: true }>, warehouseId: string): Promise<VerifierInfo> {
   const [{ data: assignment, error: assignmentError }, { data: profile, error: profileError }] = await Promise.all([
     context.supabase.from('bodega_stock_verifier_assignments').select('id,expires_at')
       .eq('organization_id', context.organizationId).eq('warehouse_id', warehouseId)
@@ -35,8 +37,12 @@ async function canPost(context: Extract<Awaited<ReturnType<typeof getOrganizatio
   ]);
   if (assignmentError) throw assignmentError;
   if (profileError) throw profileError;
-  return profile?.status === 'active' && !!assignment
-    && (!assignment.expires_at || Date.parse(assignment.expires_at) > Date.now());
+  const expiresAt = assignment?.expires_at ? String(assignment.expires_at) : null;
+  return {
+    allowed: profile?.status === 'active' && !!assignment
+      && (!expiresAt || Date.parse(expiresAt) > Date.now()),
+    expiresAt,
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -49,7 +55,7 @@ export async function GET(request: NextRequest) {
     const requestedPage = Number(request.nextUrl.searchParams.get('page') || 0);
     const page = Number.isFinite(requestedPage) ? Math.min(1000, Math.max(0, Math.trunc(requestedPage))) : 0;
     const pageSize = 100;
-    const [{ data: entries, error: entriesError }, { data: openings, error: openingsError }, { data: pilotStock, error: stockError }, { data: counts, error: countsError }, canWrite] = await Promise.all([
+    const [{ data: entries, error: entriesError }, { data: openings, error: openingsError }, { data: pilotStock, error: stockError }, { data: counts, error: countsError }, verifierInfo] = await Promise.all([
       context.supabase.from('bodega_motil_movement_book_queue_v1')
         .select('id,book_sequence,canonical_product_id,product_code,product_name,unit_of_measure,movement_kind,posting_state,physical_quantity,quantity_delta,balance_after,ledger_balance,count_id,reference_doc,reference_id,reason,actor_profile_id,actor_auth_user_id,created_at')
         .eq('organization_id', context.organizationId).eq('warehouse_id', warehouse.id)
@@ -71,6 +77,7 @@ export async function GET(request: NextRequest) {
     if (openingsError) throw openingsError;
     if (stockError) throw stockError;
     if (countsError) throw countsError;
+    const canWrite = verifierInfo.allowed;
     const openedCountIds = new Set((openings || []).map((row: any) => row.count_id));
     const approvedCounts = counts || [];
     let ownOpeningCandidates: typeof approvedCounts = [];
@@ -106,7 +113,8 @@ export async function GET(request: NextRequest) {
         ...ownOpeningCandidates.map(count => ({ ...count, directOpening: true })),
         ...approvedCounts.filter(count => count.counted_by !== count.reviewed_by && !openedCountIds.has(count.id)),
       ],
-      canPost,
+      canPost: canWrite,
+      verifierExpiresAt: verifierInfo.expiresAt,
       page,
       hasMore: (entries || []).length > pageSize,
       pilotLimit: 15,
@@ -147,7 +155,7 @@ export async function POST(request: NextRequest) {
   try {
     const warehouse = await centralWarehouse(context);
     if (!warehouse) return NextResponse.json({ error: 'Bodega Central (002) no está configurada.' }, { status: 503 });
-    if (!await canPost(context, warehouse.id)) {
+    if (!(await canPost(context, warehouse.id)).allowed) {
       return NextResponse.json({ error: 'Necesitas una asignación vigente para registrar movimientos en Bodega Central.' }, { status: 403 });
     }
     const payload = {

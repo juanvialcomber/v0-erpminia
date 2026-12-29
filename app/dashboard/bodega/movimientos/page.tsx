@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 type Count = { id: string; canonical_product_id: string; product_code: string; product_name: string; unit_of_measure: string; counted_quantity: number | string; counted_by: string; counted_at: string; directOpening?: boolean };
 type Stock = { stock_id: string; canonical_product_id: string; product_code: string; product_name: string; unit_of_measure: string; quantity_on_hand: number | string; quantity_reserved: number | string; quantity_available: number | string; count_id: string; opened_at: string };
 type Entry = { id: string; book_sequence: number; canonical_product_id: string; product_code: string; product_name: string; unit_of_measure: string; movement_kind: 'opening' | 'receipt' | 'delivery' | 'adjustment' | 'other'; posting_state: 'posted' | 'pending_stock_reconciliation'; physical_quantity: number | string; quantity_delta: number | string; balance_after: number | string | null; ledger_balance: number | string; count_id: string | null; reference_doc: string | null; reason: string | null; created_at: string };
-type Data = { warehouse: { name: string; code: string }; entries: Entry[]; pilotStock: Stock[]; approvedCounts: Count[]; openingCandidates: Count[]; canPost: boolean; pilotCount: number; pilotLimit: number; page: number; hasMore: boolean };
+type Data = { warehouse: { name: string; code: string }; entries: Entry[]; pilotStock: Stock[]; approvedCounts: Count[]; openingCandidates: Count[]; canPost: boolean; verifierExpiresAt?: string | null; pilotCount: number; pilotLimit: number; page: number; hasMore: boolean };
 
 const fetcher = async (url: string): Promise<Data> => {
   const response = await fetch(url, { credentials: 'include', cache: 'no-store' });
@@ -49,6 +49,8 @@ export default function BodegaMovementBookPage() {
   const adjustmentCounts = data?.approvedCounts.filter((count) => data.pilotStock.some((stock) => stock.canonical_product_id === count.canonical_product_id && Date.parse(count.counted_at) > Date.parse(stock.opened_at))) || [];
   const options = action === 'opening' ? data?.openingCandidates || [] : adjustmentCounts;
   const selectedCount = options.find((count) => count.id === countId);
+  const verifierExpiryTime = data?.verifierExpiresAt ? Date.parse(data.verifierExpiresAt) : null;
+  const showVerifierExpiryNotice = verifierExpiryTime !== null && Number.isFinite(verifierExpiryTime) && verifierExpiryTime - Date.now() <= 7 * 24 * 60 * 60 * 1000;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,6 +82,7 @@ export default function BodegaMovementBookPage() {
 
     <section className="rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Piloto de materiales</h2><p className="text-sm text-muted-foreground">Meta: seleccionar y contar 10–15 materiales reales. {data ? `${data.pilotCount} de ${data.pilotLimit} con apertura MOTIL` : 'Cargando piloto…'}</p></div><Badge variant="outline">Laudus no modifica estos saldos</Badge></div>
+      {showVerifierExpiryNotice && data?.verifierExpiresAt ? <p role="status" className="mt-3 rounded-md border p-3 text-xs">{'Permiso de verificador: '}{verifierExpiryTime <= Date.now() ? 'tu asignación en Bodega Central (002) está vencida.' : `tu asignación en Bodega Central (002) vence el ${date(data.verifierExpiresAt)}.`}{' Coordina con Esteban / jefatura la revisión o extensión de la asignación antes de publicar nuevas aperturas para evitar bloqueos del piloto.'}</p> : null}
       {data?.pilotStock.length ? <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{data.pilotStock.map((stock) => <article className="rounded-md border p-3" key={stock.stock_id}><p className="font-medium">{stock.product_name}</p><p className="text-xs text-muted-foreground">{stock.product_code} · {stock.unit_of_measure}</p><p className="mt-2 text-sm">Disponible <strong>{quantity(stock.quantity_available)}</strong> · Físico {quantity(stock.quantity_on_hand)} · Reservado {quantity(stock.quantity_reserved)}</p></article>)}</div> : <p className="mt-4 rounded-md bg-muted/30 p-3 text-sm text-muted-foreground">Aún no hay aperturas publicadas. El piloto comienza al publicar la apertura desde un conteo físico confirmado.</p>}
     </section>
 
