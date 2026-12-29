@@ -96,31 +96,33 @@ export async function GET(request: NextRequest) {
     const pilotByPid = new Map(pilotRows.map((r: any) => [String(r.canonical_product_id), r]));
     const stockSelect = 'id,canonical_product_id,quantity_on_hand:quantity_on_hand::text,quantity_reserved:quantity_reserved::text';
     const bookSelect = 'stock_id,movement_kind,quantity_delta:quantity_delta::text,posting_state';
-    const sameBalance = (a: any, b: any) => (!a && !b) || Boolean(a && b && a.quantity_on_hand === b.quantity_on_hand && a.quantity_reserved === b.quantity_reserved);
 
     // Bracketed verification: stock_before -> book -> stock_after. Only declare book_out_of_sync
     // when balance did not change across the book read (excludes races with concurrent vales).
     const pendingPids = new Set(initial.items.filter((i) => i.status === 'book_out_of_sync').map((i) => i.canonicalProductId));
+    const positionsSignature = (rows: any[], pid: string) => rows
+      .filter((r: any) => String(r.canonical_product_id) === pid)
+      .map((r: any) => `${r.id}:${r.quantity_on_hand}:${r.quantity_reserved}`)
+      .sort()
+      .join('|');
     for (let attempt = 0; attempt < 3 && pendingPids.size > 0; attempt += 1) {
-      const pids = [...pendingPids];
-      const stockIds = pids.map((pid) => itemsByPid.get(pid)?.stockId).filter(Boolean) as string[];
-      for (const stockBatch of chunks(stockIds)) {
+      for (const pidBatch of chunks([...pendingPids])) {
+        // Fetch ALL warehouse_stock positions for these products so duplicate positions cannot be hidden.
         const beforeStocks = await readPaged((from, to) => db.from('warehouse_stock')
-          .select(stockSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).in('id', stockBatch).order('id').range(from, to));
-        const midBook = await readPaged((from, to) => db.from('bodega_motil_movement_book_v1')
-          .select(bookSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).eq('posting_state', 'posted').in('stock_id', stockBatch).order('id').range(from, to));
+          .select(stockSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).in('canonical_product_id', pidBatch).order('id').range(from, to));
+        const batchStockIds = [...new Set(beforeStocks.map((r: any) => String(r.id)))] as string[];
+        const midBook: any[] = [];
+        for (const sidBatch of chunks(batchStockIds)) {
+          midBook.push(...await readPaged((from, to) => db.from('bodega_motil_movement_book_v1')
+            .select(bookSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).eq('posting_state', 'posted').in('stock_id', sidBatch).order('id').range(from, to)));
+        }
         const afterStocks = await readPaged((from, to) => db.from('warehouse_stock')
-          .select(stockSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).in('id', stockBatch).order('id').range(from, to));
+          .select(stockSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).in('canonical_product_id', pidBatch).order('id').range(from, to));
 
-        const beforeById = new Map(beforeStocks.map((r: any) => [String(r.id), r]));
-        const afterById = new Map(afterStocks.map((r: any) => [String(r.id), r]));
-        for (const pid of pids) {
-          const current = itemsByPid.get(pid);
-          if (!current || !pendingPids.has(pid)) continue;
-          const sid = current.stockId ? String(current.stockId) : '';
-          const beforeRow = sid ? beforeById.get(sid) : null;
-          const afterRow = sid ? afterById.get(sid) : null;
-          if (!sameBalance(beforeRow, afterRow)) continue; // concurrent movement during read; retry
+        for (const pid of pidBatch) {
+          if (!pendingPids.has(pid)) continue;
+          // Compare the entire position set before vs after reading the book; retry on any concurrent change.
+          if (positionsSignature(beforeStocks, pid) !== positionsSignature(afterStocks, pid)) continue;
           const evaluated = buildMotilAutonomyReadiness({
             pilotRows: [pilotByPid.get(pid)].filter(Boolean),
             stockRows: afterStocks.filter((r: any) => String(r.canonical_product_id) === pid),
