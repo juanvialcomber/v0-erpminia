@@ -233,7 +233,7 @@ export async function claimDaytimeBlock({readSource,compareAndClaim}){
 export const STANDING_DAYTIME_POLICY=Object.freeze({
   id:'motil-owner-standing-daytime-v1',repository:REPO,repositoryId:REPO_ID,
   window:'08:30-18:00 America/Santiago',maxTasksPerNight:1,controller:'Monitor',
-  maxPaidModelMicros:0,autoMerge:'complete-release-ci-and-vercel-preview'
+  maxPaidModelMicros:0,autoMerge:'complete-release-ci-and-vercel-verification'
 });
 export const STANDING_DAYTIME_DIGEST=hash(JSON.stringify(STANDING_DAYTIME_POLICY));
 export const STANDING_MONITOR_KEY='ed25519:MCowBQYDK2VwAyEAYu1bHXwkXKTv03Ubgx4R_qOaeFL8G8hRDn6XDx55iBk';
@@ -245,7 +245,7 @@ function standingPolicy(a,p){
 const RELEASE_STEPS=['Run pnpm install --frozen-lockfile','Run pnpm security:secrets','Certify availability concurrency with two PostgreSQL sessions','Run pnpm build','Built candidate critical workflows (isolated)','Public desktop and mobile production smoke'];
 // Pure evidence gate. The controller must read these facts directly from
 // GitHub/Vercel and repeat this check immediately before a SHA-conditional merge.
-export function checkDaytimeMergeEvidence({selection,currentMain,pr,open,files,commit,releaseRun,jobPage,deployments}={}){
+export function checkDaytimeMergeEvidence({selection,currentMain,pr,open,files,commit,releaseRun,jobPage,deployments,baseDeployments,vercelInventoryComplete}={}){
   try{
     if(selection?.status!=='execute'||selection.kind!=='create'||selection.daytimePolicy!==DAYTIME_POLICY||
       selection.parentSha!==currentMain||!SHA.test(currentMain)||!pr||pr.state!=='open'||typeof pr.draft!=='boolean'||
@@ -266,10 +266,16 @@ export function checkDaytimeMergeEvidence({selection,currentMain,pr,open,files,c
       !Array.isArray(jobs)||jobPage.total_count!==jobs.length||jobs.some(j=>j.status!=='completed'||j.conclusion!=='success')||
       job.length!==1||job[0].head_sha!==pr.head.sha||String(job[0].run_id)!==String(run.id)||job[0].run_attempt!==1||
       RELEASE_STEPS.some(name=>job[0].steps?.filter(s=>s.name===name&&s.conclusion==='success').length!==1))return stop('merge_ci_not_green');
-    if(!Array.isArray(deployments)||!deployments.some(d=>d.state==='READY'&&d.target!== 'production'&&
-      d.name==='v0-erpminia'&&d.meta?.githubOrg==='juanvialcomber'&&d.meta?.githubRepo==='v0-erpminia'&&d.meta?.githubCommitSha===pr.head.sha&&d.meta?.githubCommitRef===pr.head.ref&&
-      typeof d.inspectorUrl==='string'&&d.inspectorUrl.startsWith('https://vercel.com/')))return stop('merge_vercel_not_green');
-    return {status:'merge_candidate',prNumber:pr.number,expectedHeadSha:pr.head.sha,expectedBaseSha:currentMain,ciRunId:String(run.id)};
+    const projects=['v0-erpminia','v0-erpminia-br1j'];
+    const matches=(d,sha)=>projects.includes(d.name)&&d.meta?.githubOrg==='juanvialcomber'&&d.meta?.githubRepo==='v0-erpminia'&&
+      d.meta?.githubCommitSha===sha&&typeof d.inspectorUrl==='string'&&d.inspectorUrl.startsWith('https://vercel.com/');
+    if(vercelInventoryComplete!==true||!Array.isArray(deployments)||!Array.isArray(baseDeployments)||
+      !projects.every(name=>baseDeployments.some(d=>matches(d,currentMain)&&d.name===name&&d.target==='production'&&d.state==='READY')))return stop('merge_vercel_inventory_unverified');
+    // Some MOTIL projects deploy only on main. An explicitly verified empty
+    // head inventory is not a failed preview. When a preview exists, require
+    // READY and exact head, never ignore a failed or pending preview.
+    if(deployments.some(d=>!matches(d,pr.head.sha)||d.target==='production'||d.meta?.githubCommitRef!==pr.head.ref||d.state!=='READY'))return stop('merge_vercel_not_green');
+    return {status:'merge_candidate',prNumber:pr.number,expectedHeadSha:pr.head.sha,expectedBaseSha:currentMain,ciRunId:String(run.id),postMergeVercelRequired:true};
   }catch{return stop('merge_evidence_invalid');}
 }
 

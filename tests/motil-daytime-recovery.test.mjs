@@ -165,8 +165,12 @@ test('automatic merge evidence requires exact current base, only approved paths,
   const steps=['Run pnpm install --frozen-lockfile','Run pnpm security:secrets','Certify availability concurrency with two PostgreSQL sessions','Run pnpm build','Built candidate critical workflows (isolated)','Public desktop and mobile production smoke'].map(name=>({name,conclusion:'success'}));
   const jobPage={total_count:1,jobs:[{name:'verify',head_sha:head,run_id:997,run_attempt:1,status:'completed',conclusion:'success',steps}]};
   const deployments=[{name:'v0-erpminia',state:'READY',target:'preview',meta:{githubOrg:'juanvialcomber',githubRepo:'v0-erpminia',githubCommitSha:head,githubCommitRef:selection.branch},inspectorUrl:'https://vercel.com/team/project/deploy'}];
-  const m={selection,currentMain:base,pr,open:[pr],files,commit:{sha:head,parents:[{sha:base}]},releaseRun,jobPage,deployments};
+  const baseDeployments=['v0-erpminia','v0-erpminia-br1j'].map(name=>({...deployments[0],name,target:'production',meta:{...deployments[0].meta,githubCommitSha:base,githubCommitRef:'main'}}));
+  const m={selection,currentMain:base,pr,open:[pr],files,commit:{sha:head,parents:[{sha:base}]},releaseRun,jobPage,deployments,baseDeployments,vercelInventoryComplete:true};
   assert.equal(checkDaytimeMergeEvidence(m).status,'merge_candidate');
+  assert.equal(checkDaytimeMergeEvidence({...m,deployments:[]}).status,'merge_candidate');
+  assert.equal(checkDaytimeMergeEvidence({...m,deployments:[],vercelInventoryComplete:false}).status,'no_action');
+  assert.equal(checkDaytimeMergeEvidence({...m,deployments:[],baseDeployments:[]}).status,'no_action');
   for(const patch of [{currentMain:old},{open:[pr,{number:99}]},{pr:{...pr,mergeable:false}},{files:[...files.slice(1),{filename:'db/forbidden.sql',status:'modified'}]},{commit:{sha:head,parents:[{sha:old}]}},{releaseRun:{...releaseRun,head_sha:old}},{jobPage:{...jobPage,jobs:[{...jobPage.jobs[0],steps:steps.slice(1)}]}},{deployments:[{...deployments[0],state:'ERROR'}]}])
     assert.equal(checkDaytimeMergeEvidence({...m,...patch}).status,'no_action');
   assert.equal(chooseDaytimeAutoMerge(c,m).reason,'merge_standing_authority_required');

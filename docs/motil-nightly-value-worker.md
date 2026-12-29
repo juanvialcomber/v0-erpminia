@@ -283,7 +283,9 @@ a technical signed permit. No separate owner approval per SHA or audit
 is requested under this policy. The daytime recovery remains one approved
 task, no paid inference, and no production-data, permission or workflow edits.
 The official `chooseDaytimeAutoMerge` gate allows only the exact claimed
-task PR, a single scoped commit, complete release CI and exact Vercel preview.
+task PR, a single scoped commit, complete release CI and Vercel verification.
 Read actual source immediately before the expected-head merge and reconcile
 the resulting production deployment. Legacy one-time permits do not gain
 merge rights. No proof or lease means HOLD, never another PR.
+
+If no preview exists for the PR head, prove the exact Vercel inventory is empty and both current main deployments are READY. A present preview must be READY. After merging, both projects must be READY on the actual merge SHA before closing the recovery.
