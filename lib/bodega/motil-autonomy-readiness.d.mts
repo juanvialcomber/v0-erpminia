@@ -20,7 +20,7 @@ export type MotilAutonomyItem = {
   laudusOnHand: number | null;
   laudusState: 'aligned' | 'diverged' | 'not_in_laudus_002';
   laudusSkuCount: number;
-  status: 'ready_autonomous' | 'book_out_of_sync' | 'pending_reconciliation';
+  status: 'ready_autonomous' | 'book_out_of_sync' | 'pending_reconciliation' | 'verification_unstable';
 };
 export function buildMotilAutonomyReadiness(input?: {
   pilotRows?: Array<Record<string, any>>;
@@ -34,6 +34,7 @@ export function buildMotilAutonomyReadiness(input?: {
     openedCount: number;
     readyCount: number;
     bookOutOfSyncCount: number;
+    verificationUnstableCount: number;
     materialsWithPendingQueueCount: number;
     readyAndLaudusAlignedCount: number;
     readyButLaudusDiffersCount: number;
@@ -44,3 +45,5 @@ export function buildMotilAutonomyReadiness(input?: {
   items: MotilAutonomyItem[];
   source: { laudusSourceDateTo: string | null; laudusSyncedAt: string | null };
 };
+
+export function summarizeMotilAutonomyItems(items?: Array<Record<string, any>>): { items: MotilAutonomyItem[]; summary: ReturnType<typeof buildMotilAutonomyReadiness>['summary'] };

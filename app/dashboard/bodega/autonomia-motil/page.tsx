@@ -18,13 +18,14 @@ type Item = {
   pendingQueueQuantity: string | null;
   laudusOnHand: number | null;
   laudusState: 'aligned' | 'diverged' | 'not_in_laudus_002';
-  status: 'ready_autonomous' | 'book_out_of_sync' | 'pending_reconciliation';
+  status: 'ready_autonomous' | 'book_out_of_sync' | 'pending_reconciliation' | 'verification_unstable';
 };
 type Payload = {
   summary: {
     openedCount: number;
     readyCount: number;
     bookOutOfSyncCount: number;
+    verificationUnstableCount: number;
     materialsWithPendingQueueCount: number;
     readyAndLaudusAlignedCount: number;
     readyButLaudusDiffersCount: number;
@@ -163,6 +164,8 @@ export default function MotilAutonomyPage() {
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-800">Listo en libro MOTIL</span>
                     ) : item.status === 'book_out_of_sync' ? (
                       <span className="rounded-full bg-red-100 px-2 py-0.5 font-medium text-red-800">Libro/saldo inconsistente</span>
+                    ) : item.status === 'verification_unstable' ? (
+                      <span className="rounded-full bg-sky-100 px-2 py-0.5 font-medium text-sky-900">Actividad concurrente al leer</span>
                     ) : (
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900">Cola pendiente ({item.pendingQueueCount})</span>
                     )}
@@ -170,6 +173,9 @@ export default function MotilAutonomyPage() {
                   <div className="mt-2 space-y-1 text-muted-foreground">
                     {item.status === 'book_out_of_sync' ? (
                       <p className="text-red-700">Diferencia saldo − libro: {fmtAmount(item.bookDifference, item.unitOfMeasure)} (apertura en libro: {item.hasOpening ? 'sí' : 'no'}, posición única: {item.uniqueStockOk ? 'sí' : 'no'}). Los vales MOTIL se bloquearán con <code>motil_book_out_of_sync</code>: regulariza con conteo + ajuste oficial, nunca editando stock a mano.</p>
+                    ) : null}
+                    {item.status === 'verification_unstable' ? (
+                      <p className="text-sky-900">El saldo cambió mientras se verificaba el libro (posible entrega o recepción concurrente). El panel no confirmó descuadre persistente: <strong>no regularices saldo</strong>; recarga en unos segundos.</p>
                     ) : null}
                     {item.status === 'pending_reconciliation' ? (
                       <p className="text-amber-800">Tiene {item.pendingQueueCount} línea(s) de vale pendientes de conciliación por {fmtAmount(item.pendingQueueQuantity, item.unitOfMeasure)}. Revisa <Link className="underline" prefetch={false} href="/dashboard/bodega/pendientes-conciliacion">Pendientes de conciliación</Link> antes de tratar el saldo como definitivo.</p>

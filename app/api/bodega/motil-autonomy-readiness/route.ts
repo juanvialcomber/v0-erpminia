@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrganizationContext } from '@/lib/api/organization-context';
 import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
-import { buildMotilAutonomyReadiness } from '@/lib/bodega/motil-autonomy-readiness.mjs';
+import { buildMotilAutonomyReadiness, summarizeMotilAutonomyItems } from '@/lib/bodega/motil-autonomy-readiness.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 const PAGE_SIZE = 1000;
@@ -91,7 +91,56 @@ export async function GET(request: NextRequest) {
       .select('enabled,deliveries_enabled,weekend_authorizations').eq('organization_id', org).maybeSingle();
     if (settingsRes.error) throw settingsRes.error;
 
-    const result = buildMotilAutonomyReadiness({ pilotRows, stockRows, bookRows, queueRows, mappingRows, laudusStocks });
+    const initial = buildMotilAutonomyReadiness({ pilotRows, stockRows, bookRows, queueRows, mappingRows, laudusStocks });
+    const itemsByPid = new Map(initial.items.map((i) => [i.canonicalProductId, i]));
+    const pilotByPid = new Map(pilotRows.map((r: any) => [String(r.canonical_product_id), r]));
+    const stockSelect = 'id,canonical_product_id,quantity_on_hand:quantity_on_hand::text,quantity_reserved:quantity_reserved::text';
+    const bookSelect = 'stock_id,movement_kind,quantity_delta:quantity_delta::text,posting_state';
+    const sameBalance = (a: any, b: any) => (!a && !b) || Boolean(a && b && a.quantity_on_hand === b.quantity_on_hand && a.quantity_reserved === b.quantity_reserved);
+
+    // Bracketed verification: stock_before -> book -> stock_after. Only declare book_out_of_sync
+    // when balance did not change across the book read (excludes races with concurrent vales).
+    const pendingPids = new Set(initial.items.filter((i) => i.status === 'book_out_of_sync').map((i) => i.canonicalProductId));
+    for (let attempt = 0; attempt < 3 && pendingPids.size > 0; attempt += 1) {
+      const pids = [...pendingPids];
+      const stockIds = pids.map((pid) => itemsByPid.get(pid)?.stockId).filter(Boolean) as string[];
+      for (const stockBatch of chunks(stockIds)) {
+        const beforeStocks = await readPaged((from, to) => db.from('warehouse_stock')
+          .select(stockSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).in('id', stockBatch).order('id').range(from, to));
+        const midBook = await readPaged((from, to) => db.from('bodega_motil_movement_book_v1')
+          .select(bookSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).eq('posting_state', 'posted').in('stock_id', stockBatch).order('id').range(from, to));
+        const afterStocks = await readPaged((from, to) => db.from('warehouse_stock')
+          .select(stockSelect, { count: 'exact' }).eq('organization_id', org).eq('warehouse_id', warehouseId).in('id', stockBatch).order('id').range(from, to));
+
+        const beforeById = new Map(beforeStocks.map((r: any) => [String(r.id), r]));
+        const afterById = new Map(afterStocks.map((r: any) => [String(r.id), r]));
+        for (const pid of pids) {
+          const current = itemsByPid.get(pid);
+          if (!current || !pendingPids.has(pid)) continue;
+          const sid = current.stockId ? String(current.stockId) : '';
+          const beforeRow = sid ? beforeById.get(sid) : null;
+          const afterRow = sid ? afterById.get(sid) : null;
+          if (!sameBalance(beforeRow, afterRow)) continue; // concurrent movement during read; retry
+          const evaluated = buildMotilAutonomyReadiness({
+            pilotRows: [pilotByPid.get(pid)].filter(Boolean),
+            stockRows: afterStocks.filter((r: any) => String(r.canonical_product_id) === pid),
+            bookRows: midBook,
+            queueRows,
+            mappingRows,
+            laudusStocks,
+          });
+          if (evaluated.items[0]) itemsByPid.set(pid, evaluated.items[0]);
+          pendingPids.delete(pid);
+        }
+      }
+    }
+    for (const pid of pendingPids) {
+      const item = itemsByPid.get(pid);
+      if (item) itemsByPid.set(pid, { ...item, status: 'verification_unstable', bookConsistent: false });
+    }
+
+    const finalView = summarizeMotilAutonomyItems([...itemsByPid.values()]);
+    const result = { summary: finalView.summary, items: finalView.items, source: initial.source };
     return NextResponse.json({
       readOnly: true,
       warehouseCode: '002',

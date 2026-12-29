@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import typescript from 'typescript';
-import { buildMotilAutonomyReadiness } from '../lib/bodega/motil-autonomy-readiness.mjs';
+import { buildMotilAutonomyReadiness, summarizeMotilAutonomyItems } from '../lib/bodega/motil-autonomy-readiness.mjs';
 
 const ORG = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
 const basePilot = (pid = 'p1', sid = 's1') => ({
@@ -162,7 +162,7 @@ function loadRoute(db) {
     'next/server': { NextResponse: { json: (body, init = {}) => ({ body, status: init.status || 200 }) } },
     '@/lib/api/organization-context': { getOrganizationContext: async () => ({ ok: true, organizationId: ORG, userId: 'u1', supabase: db }) },
     '@/lib/api/module-access': { MODULE_KEYS: { BODEGA_INVENTARIO: 'bodega_inventario' }, requireModuleAccess: async () => ({ authorized: true, organizationId: ORG, user: { id: 'u1' } }) },
-    '@/lib/bodega/motil-autonomy-readiness.mjs': { buildMotilAutonomyReadiness },
+    '@/lib/bodega/motil-autonomy-readiness.mjs': { buildMotilAutonomyReadiness, summarizeMotilAutonomyItems },
   };
   runInNewContext(out.outputText, { module, exports: module.exports, require: (n) => { if (!(n in modules)) throw Error(n); return modules[n]; } });
   return module.exports.GET;
@@ -173,7 +173,7 @@ test('ruta real cruza libro completo, separa alineación Laudus y falla cerrado 
   assert.equal(res.status, 200);
   assert.equal(res.body.readOnly, true);
   assert.deepEqual(res.body.summary, {
-    openedCount: 2, readyCount: 2, bookOutOfSyncCount: 0, materialsWithPendingQueueCount: 0,
+    openedCount: 2, readyCount: 2, bookOutOfSyncCount: 0, verificationUnstableCount: 0, materialsWithPendingQueueCount: 0,
     readyAndLaudusAlignedCount: 1, readyButLaudusDiffersCount: 1,
     laudusAlignedCount: 1, laudusDivergedCount: 1, notInLaudusCount: 0,
   });
@@ -183,6 +183,70 @@ test('ruta real cruza libro completo, separa alineación Laudus y falla cerrado 
   assert.equal((await loadRoute(routeMockDb({ failBook: true }))({})).status, 503);
   assert.equal((await loadRoute(routeMockDb({ failQueue: true }))({})).status, 503);
 });
+
+
+test('verificación en sándwich descarta falso descuadre por carrera concurrente pero mantiene descuadre persistente', async () => {
+  // Carrera: saldo real ya es 8 (apertura 10 + entrega -2), pero la primera lectura completa del libro
+  // devolvió solo la apertura 10. El sandwich posterior con saldo estable confirma libro = 8.
+  const raceRes = await loadRoute(makeRaceOrPersistentDb('race'))({});
+  assert.equal(raceRes.status, 200);
+  assert.equal(raceRes.body.summary.bookOutOfSyncCount, 0);
+  assert.equal(raceRes.body.summary.readyCount, 1);
+  assert.equal(raceRes.body.items[0].bookSum, '8');
+
+  // Descuadre persistente (saldo 4 estable vs libro 10 en todas las lecturas): sigue siendo book_out_of_sync.
+  const persistentRes = await loadRoute(makeRaceOrPersistentDb('persistent'))({});
+  assert.equal(persistentRes.status, 200);
+  assert.equal(persistentRes.body.summary.bookOutOfSyncCount, 1);
+  assert.equal(persistentRes.body.items[0].status, 'book_out_of_sync');
+});
+
+function makeRaceOrPersistentDb(mode) {
+  const ORG_ID = ORG;
+  const tables = {
+    warehouses: [{ id: 'wh002', code: '002', organization_id: ORG_ID }],
+    bodega_motil_pilot_stock_v1: [{ canonical_product_id: 'px', stock_id: 'sx', product_code: 'PX', product_name: 'X', unit_of_measure: 'UND', warehouse_id: 'wh002', organization_id: ORG_ID }],
+    warehouse_stock: [{ id: 'sx', canonical_product_id: 'px', quantity_on_hand: mode === 'race' ? '8' : '4', quantity_reserved: '0', warehouse_id: 'wh002', organization_id: ORG_ID }],
+    bodega_motil_movement_book_v1: mode === 'race'
+      ? [
+          { stock_id: 'sx', movement_kind: 'opening', quantity_delta: '10', posting_state: 'posted', warehouse_id: 'wh002', organization_id: ORG_ID },
+          { stock_id: 'sx', movement_kind: 'delivery', quantity_delta: '-2', posting_state: 'posted', warehouse_id: 'wh002', organization_id: ORG_ID },
+        ]
+      : [{ stock_id: 'sx', movement_kind: 'opening', quantity_delta: '10', posting_state: 'posted', warehouse_id: 'wh002', organization_id: ORG_ID }],
+    warehouse_voucher_stock_reconciliation_queue: [],
+    bodega_stock_authority_cutovers: [],
+    warehouse_voucher_settings: [{ enabled: true, deliveries_enabled: true, weekend_authorizations: true, organization_id: ORG_ID }],
+    'integration.laudus_products': [],
+    'integration.laudus_product_stock': [],
+  };
+  let bookCalls = 0;
+  const get = (row, path) => path.split('.').reduce((o, k) => o?.[k], row);
+  const makeFrom = (table) => {
+    let rows = [...(tables[table] || [])];
+    let start = 0, end = undefined, limitN = null, exact = false;
+    const q = {
+      select(_cols, opts) { if (opts?.count === 'exact') exact = true; return q; },
+      eq(col, val) { rows = rows.filter((r) => get(r, col) === val); return q; },
+      in(col, vals) { rows = rows.filter((r) => vals.includes(get(r, col))); return q; },
+      order() { return q; },
+      range(a, b) { start = a; end = b; return q; },
+      limit(n) { limitN = n; return q; },
+      maybeSingle: async () => ({ data: rows[0] || null, error: null }),
+      then(ok, fail) {
+        let out = rows;
+        if (table === 'bodega_motil_movement_book_v1') {
+          bookCalls += 1;
+          if (mode === 'race' && bookCalls === 1) out = rows.filter((r) => r.movement_kind === 'opening');
+        }
+        const sliced = out.slice(start, end === undefined ? undefined : end + 1);
+        const finalRows = limitN === null ? sliced : sliced.slice(0, limitN);
+        return Promise.resolve({ data: finalRows, count: exact ? out.length : null, error: null }).then(ok, fail);
+      },
+    };
+    return q;
+  };
+  return { from: (t) => makeFrom(t), schema: (s) => ({ from: (t) => makeFrom(`${s}.${t}`) }) };
+}
 
 test('página y enlace de navegación integrados en modo solo lectura', () => {
   const layout = readFileSync(new URL('../app/dashboard/bodega/layout.tsx', import.meta.url), 'utf8');
