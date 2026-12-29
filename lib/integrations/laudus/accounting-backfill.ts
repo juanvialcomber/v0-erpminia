@@ -211,7 +211,7 @@ export async function runLaudusAccountingBackfill(
   // Re-read after acquiring the lease: a previously admitted request may
   // have waited while another workflow consumed the monthly budget.
   const {data:budget,error:budgetError}=await db.from('laudus_api_budget_service_v1')
-    .select('tracked_remaining,monthly_remaining_exact').eq('organization_id',organizationId).maybeSingle();
+    .select('tracked_remaining,monthly_remaining_exact,journal_calls_today').eq('organization_id',organizationId).maybeSingle();
   const admission=historicalBackfillBudget(budget,boundedMaxCalls);
   if(budgetError||!admission.allowed){
     await releaseLease(db,organizationId,leaseToken);

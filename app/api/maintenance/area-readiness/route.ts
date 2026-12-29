@@ -166,8 +166,8 @@ export async function GET(request:NextRequest){
         href:'/dashboard/produccion/topografia',
       },
       {
-        key:'bodega',name:'Bodega',status:Number(rec?.quantity_mismatches||0)>0?'review_required':auth?.authority_state==='laudus_primary'?'current_source':'awaiting_source',cutoff:auth?.latest_laudus_stock_date||null,
-        facts:[auth?.authority_state==='laudus_primary'?'Laudus es fuente primaria':'Autoridad de stock por revisar',`${Number(rec?.quantity_mismatches||0)} diferencias de cantidad · ${Number(rec?.laudus_negative_products||0)} saldos negativos Laudus`],
+        key:'bodega',name:'Bodega',status:Number(rec?.quantity_mismatches||0)>0?'review_required':(auth?.authority_state==='laudus_primary'||auth?.authority_state==='motil_primary')?'current_source':'awaiting_source',cutoff:auth?.latest_laudus_stock_date||null,
+        facts:[auth?.authority_state==='laudus_primary'?'Laudus es fuente primaria':auth?.authority_state==='motil_primary'?'MOTIL es fuente primaria':'Autoridad de stock por revisar',`${Number(rec?.quantity_mismatches||0)} diferencias de cantidad · ${Number(rec?.laudus_negative_products||0)} saldos negativos Laudus`],
         nextAction:Number(rec?.quantity_mismatches||0)>0?'Conciliar diferencias antes de ajustar stock':'Revisar stock vigente',
         href:'/dashboard/bodega',
       },

@@ -52,7 +52,7 @@
     },
     {
       "path": "/api/cron/laudus-accounting-backfill",
-      "schedule": "35 * * * *"
+      "schedule": "35 2,14 * * *"
     },
     {
       "path": "/api/cron/laudus-recovery",
