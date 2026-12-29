@@ -40,12 +40,14 @@ test('movement-book API scopes by organization and posts through the atomic serv
   assert.match(route, /range\(page \* pageSize/);
   assert.match(route, /hasMore: \(entries \|\| \[\]\)\.length > pageSize/);
   assert.doesNotMatch(route, /\.from\('warehouse_stock'\)\.update/);
+  assert.match(route, /pilotLimit: null/);
 });
 
-test('movement-book UI exposes opening, receipt, adjustment and exact pilot balances', () => {
-  for (const phrase of ['Apertura de saldo', 'Recepción', 'Ajuste desde un conteo', 'Laudus no modifica estos saldos', 'Aplicar ajuste verificado', '10–15 materiales reales', 'Entrega pendiente', 'Sin impacto en saldo']) {
+test('movement-book UI exposes opening, receipt, adjustment and exact MOTIL balances without the retired 15-item cap', () => {
+  for (const phrase of ['Apertura de saldo', 'Recepción', 'Ajuste desde un conteo', 'Laudus no modifica estos saldos', 'Aplicar ajuste verificado', 'Stock abierto en MOTIL', 'Entrega pendiente', 'Sin impacto en saldo']) {
     assert.ok(page.includes(phrase), `missing UI label: ${phrase}`);
   }
   assert.match(page, /approvedCounts\.filter/);
-  assert.match(page, /data\.pilotCount >= data\.pilotLimit/);
+  assert.doesNotMatch(page, /data\.pilotCount >= data\.pilotLimit/);
+  assert.match(page, /disabled=\{saving\}/);
 });

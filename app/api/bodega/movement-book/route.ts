@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
         .order('book_sequence', { ascending: false }).range(page * pageSize, page * pageSize + pageSize),
       context.supabase.from('bodega_motil_movement_book_v1').select('count_id')
         .eq('organization_id', context.organizationId).eq('warehouse_id', warehouse.id)
-        .eq('movement_kind', 'opening').not('count_id', 'is', null).range(0, 19),
+        .eq('movement_kind', 'opening').not('count_id', 'is', null).range(0, 1999),
       context.supabase.from('bodega_motil_pilot_stock_v1')
         .select('stock_id,canonical_product_id,product_code,product_name,unit_of_measure,quantity_on_hand,quantity_reserved,quantity_available,count_id,opened_at')
         .eq('organization_id', context.organizationId).eq('warehouse_id', warehouse.id)
@@ -117,7 +117,7 @@ export async function GET(request: NextRequest) {
       verifierExpiresAt: verifierInfo.expiresAt,
       page,
       hasMore: (entries || []).length > pageSize,
-      pilotLimit: 15,
+      pilotLimit: null,
       pilotCount: pilotStock?.length || 0,
       sourceSystem: 'MOTIL',
     }, { headers: { 'Cache-Control': 'private, no-store' } });
