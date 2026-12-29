@@ -131,3 +131,28 @@ El ejecutor debe respetar deadlineAt (mínimo del fin del slot, antigüedad
 máxima y cualquier expiración aprobada). Un recibo cuya expiración firmada
 sea anterior sigue venciendo antes. Esto no adelanta el inicio del cron de
 GitHub ni permite omitir el CI exacto de la tarea anterior.
+
+### Candidato de continuidad MON-CONTINUOUS-02 (sin activación)
+
+El selector conserva la agenda y el contrato existente por defecto. La
+opción `continuousAuthorization` únicamente se considera si la decisión del
+dueño vincula la política continuous-v1, noche, run, SHA, digest y vencimiento
+exactos, y el coordinador ha verificado su checkpoint persistido. Aún aplica
+la autorización separada de capacidad seis, la vigencia del recibo,
+inventario completo, PR draft único, orden, alcance y CI exacto. La hora
+del primer turno y el cierre 02:15 Chile no cambian; la decisión usa el
+ordinal real de la tarea, no una hora inventada. Marcador nuevo
+`MOTIL_VALUE_CONTINUOUS=continuous-v1` y `MOTIL_VALUE_SLOT=YYYY-MM-DD-step-N`
+excluyen el carril antiguo. No crear una segunda rama si la primera sigue
+sin resolver, ni migrar marcadores de un draft existente.
+
+`continuousOfficialNext` adapta la salida del selector al contrato
+`officialNext` del candidato de Monitor #384 (checkpoint verificado,
+commit/pr exacto, plan y lista de tareas exactos). No autentica al dueño
+ni descarga recibos; requiere un adaptador de fuente de confianza que
+pruebe ambos, antes de ejecutar. La política es inerte hasta la aprobación
+y certificación de la transición real; no hay cambio de cron, Worker,
+permisos, base de datos, proveedor ni automatización. Pendiente conectar
+el verificador oficial de fuentes y el controlador único, ampliar el
+observador Monitor para el marcador ordinal y adaptar PP sin quitar su
+gate privado. No contar la decisión de un selector como entrega.
