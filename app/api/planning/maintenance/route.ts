@@ -9,7 +9,7 @@ import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } 
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function calendarDate(value:unknown):value is string{
-  if(typeof value!=='string'||!/\d{4}-\d{2}-\d{2}/.test(value))return false;
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
   const ms=Date.parse(value+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value;
 }
 async function planningAccess(context:OrganizationSuccessContext){
@@ -357,3 +357,4 @@ export async function PATCH(request:NextRequest){
   return NextResponse.json(data);
  }catch{return NextResponse.json({error:'No se pudo confirmar la programación. Actualiza antes de reintentar.'},{status:503});}
 }
+
