@@ -51,7 +51,8 @@ const common={
  '@/components/ui/badge':{Badge:'Badge'},
  '@/components/ui/state-panel':{StatePanel:statePanel},
  '@/components/maintenance/stale-timer-recovery':{StaleTimerRecovery:recovery},
- '@/lib/maintenance/work-order-terrain-input.mjs':{isStaleWorkOrderTimer},
+ // Imported helpers execute outside the VM; use its clock for omitted nowMs.
+ '@/lib/maintenance/work-order-terrain-input.mjs':{isStaleWorkOrderTimer:(value,nowMs=FixedDate.now())=>isStaleWorkOrderTimer(value,nowMs)},
  '@/lib/maintenance/work-order-timer-presentation.mjs':{workOrderTimerPresentation},
 };
 function flatten(tree){
@@ -249,4 +250,18 @@ test('real mechanic detail permits pause for running timer even when persisted O
  assert.equal(requests.length,0);
  const preview=mobile({timer_status:'idle',total_seconds:0,timer_start_time:null},{status:'assigned',directClose:false,actions:[current]});
  assert.ok(findButton(preview,'Pausar OT actual e iniciar esta'));
+});
+
+test('prior assigned timer presents fresh and exact 12-hour boundary using the same clock',()=>{
+ const idle={timer_status:'idle',total_seconds:0,timer_start_time:null};
+ const prior={id:'prior',title:'OT anterior',href:'/dashboard/mantenimiento/ordenes-trabajo/prior',isRunning:true};
+ const before=mobile(idle,{status:'assigned',actions:[{...prior,timerStartedAt:'2026-12-28T03:00:01Z'}]});
+ assert.match(textContent(before),/pausa sin comentario obligatorio o ciérrala/);
+ assert.doesNotMatch(textContent(before),/lleva al menos 12 horas/);
+ assert.equal(findButton(before,'Iniciar trabajo').props.disabled,true);
+ const boundary=mobile(idle,{status:'assigned',actions:[{...prior,timerStartedAt:exactLimit}]});
+ assert.match(textContent(boundary),/lleva al menos 12 horas activo \(12:00:00\)/);
+ assert.match(textContent(boundary),/pendiente de revisión, no es trabajo consolidado/);
+ assert.doesNotMatch(textContent(boundary),/pausa sin comentario obligatorio o ciérrala/);
+ assert.equal(findButton(boundary,'Iniciar trabajo').props.disabled,true);
 });
