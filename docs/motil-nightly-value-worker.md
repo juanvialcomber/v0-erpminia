@@ -274,3 +274,16 @@ del productor, firmante, fuente de autoridad y CAS duradero es un requisito
 real para activar escrituras de recuperación diurna. Hasta certificarla, la
 revisión matinal se mantiene en lectura y preparación. No se modifican los
 workflows, crons, permisos, manifiesto de tareas ni configuración de despliegue.
+
+## Standing owner approval (REC-DAY-02)
+The one-time owner policy `motil-owner-standing-daytime-v1` is anchored
+to the existing Monitor Ed25519 key and exact audit dispatcher identity.
+Monitor binds the fresh verified source and exclusive durable claim to
+a technical signed permit. No separate owner approval per SHA or audit
+is requested under this policy. The daytime recovery remains one approved
+task, no paid inference, and no production-data, permission or workflow edits.
+The official `chooseDaytimeAutoMerge` gate allows only the exact claimed
+task PR, a single scoped commit, complete release CI and exact Vercel preview.
+Read actual source immediately before the expected-head merge and reconcile
+the resulting production deployment. Legacy one-time permits do not gain
+merge rights. No proof or lease means HOLD, never another PR.
