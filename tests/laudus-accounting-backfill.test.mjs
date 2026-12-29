@@ -46,10 +46,10 @@ test('accounting backfill state remains service-only',()=>{
   assert.match(migration,/grant execute on function public\.motil_update_laudus_accounting_backfill_state/);
 });
 
-test('accounting backfill resumes hourly until completion',()=>{
+test('accounting backfill runs twice daily off-peak under the daily journal cap',()=>{
   const job=vercel.crons.find((cron)=>cron.path==='/api/cron/laudus-accounting-backfill');
   assert.ok(job);
-  assert.equal(job.schedule,'35 * * * *');
+  assert.equal(job.schedule,'35 2,14 * * *');
 });
 
 
