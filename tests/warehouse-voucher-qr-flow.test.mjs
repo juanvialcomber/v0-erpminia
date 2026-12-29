@@ -28,20 +28,22 @@ function compile(path,modules){
  runInNewContext(output.outputText,{module,exports:module.exports,console,URL,require(name){if(!(name in modules))throw Error('Unexpected module '+name);return modules[name]}});
  return module.exports;
 }
-function fixture({role='requester',status='approved',expired=false,owner=actor,pilotError=true}={}){
- const calls=[];
+function fixture({role='requester',status='approved',expired=false,owner=actor,laudusState='aligned',onHand=5,bookQty=5}={}){
+ const calls=[], queried=[];
  const row={id:voucher,organization_id:org,requested_by:owner,warehouse_id:warehouse,work_order_id:ot,status,expires_at:expired?'2000-01-01T00:00:00Z':'2099-01-01T00:00:00Z',qr_reference:token,warehouse_consumption_voucher_lines:[{id:line,canonical_product_id:product,quantity_exact:'1',delivered_exact:'0'}]};
  const tables={
   warehouse_consumption_vouchers:[row],profiles:[],warehouses:[{id:warehouse,organization_id:org,code:'002'}],maintenance_work_orders:[],warehouse_voucher_access:[],
   warehouse_voucher_stock_reconciliation_queue:[],
-  bodega_inventory_operational_service_v1:[{organization_id:org,canonical_product_id:product,reconciliation_state:'aligned'}],
-  warehouse_stock:[{id:stock,organization_id:org,warehouse_id:warehouse,canonical_product_id:product}],
+  bodega_inventory_operational_service_v1:[{organization_id:org,canonical_product_id:product,reconciliation_state:laudusState}],
+  warehouse_stock:[{id:stock,organization_id:org,warehouse_id:warehouse,canonical_product_id:product,quantity_on_hand:onHand,quantity_reserved:0}],
+  bodega_motil_movement_book_v1:[{stock_id:stock,movement_kind:'opening',quantity_delta:bookQty,posting_state:'posted'}],
   warehouse_voucher_stock_activation:[{stock_id:stock,count_id:count}],
   bodega_motil_stock_count_reviews_v1:[{count_id:count,organization_id:org,decision:'approved_for_opening'}],
  };
  const db={from(table){
+  queried.push(table);
   let rows=tables[table]||[],filters=[];
-  const result=()=>({data:rows,error:table==='motil_central_voucher_pilot_status_v1'&&pilotError?{code:'42P01'}:null});
+  const result=()=>({data:rows,error:null});
   const q={select(){return q},eq(k,v){calls.push([table,k,v]);filters.push([k,v]);rows=rows.filter(r=>!(k in r)||r[k]===v);return q},in(k,values){rows=rows.filter(r=>!(k in r)||values.includes(r[k]));return q},order(){return q},limit(){return q},not(){return q},gt(){return q},or(){return q},maybeSingle(){const r=result();return Promise.resolve({...r,data:r.data[0]||null})},then(ok,fail){return Promise.resolve(result()).then(ok,fail)}};
   return q;
  }};
@@ -50,7 +52,7 @@ function fixture({role='requester',status='approved',expired=false,owner=actor,p
  const qr=compile('app/api/bodega/vales/qr/route.ts',{...base,qrcode:QRCode});
  const main=compile('app/api/bodega/vales/route.ts',{...base,'@/lib/bodega/read-voucher-movement-evidence':{},'@/lib/bodega/voucher-work-order-evidence.mjs':{},'@/lib/bodega/voucher-queue.mjs':{parseVoucherFolio},'@/lib/bodega/pending-deliveries.mjs':{}});
  const request=url=>({nextUrl:new URL(url,origin)});
- return {calls,qr:(value=voucher)=>qr.GET(request('/api/bodega/vales/qr?id='+value)),open:reference=>main.GET(request('/api/bodega/vales?qr='+reference))};
+ return {calls,queried,qr:(value=voucher)=>qr.GET(request('/api/bodega/vales/qr?id='+value)),open:reference=>main.GET(request('/api/bodega/vales?qr='+reference))};
 }
 // Decode the noiseless SVG modules from the actual QR route response. No
 // external scanner/network: extract dark modules, read format mask and
@@ -95,7 +97,7 @@ test('real QR SVG decodes to opaque canonical origin and exact voucher; legacy f
   const f=fixture({role});const r=await f.qr();assert.equal(r.status,200);assert.equal(r.headers['Cache-Control'],'private, no-store');assert.equal(r.headers['Content-Type'],'image/svg+xml');
   const target=new URL(decodeSvg(r.body));assert.equal(target.origin,origin);assert.equal(target.pathname,'/dashboard/bodega/vales');assert.deepEqual([...target.searchParams.keys()],['qr']);assert.equal(target.searchParams.get('qr'),token);
   const opened=await f.open(target.searchParams.get('qr'));assert.equal(opened.status,200);assert.equal(opened.body.rows.length,1);assert.equal(opened.body.rows[0].id,voucher);assert.equal(opened.body.rows[0].work_order_id,ot);
-  const selected=opened.body.rows[0].warehouse_consumption_voucher_lines[0];assert.equal(selected.stockReconciled,true);assert.equal(selected.nativeStockState,null);
+  const selected=opened.body.rows[0].warehouse_consumption_voucher_lines[0];assert.equal(selected.stockReconciled,true);assert.equal(selected.nativeStockState,'active');
  }
 });
 test('QR requires authorized exact approved-unexpired voucher; wrong requester and unknown refs do not open',async()=>{
@@ -105,4 +107,20 @@ test('QR requires authorized exact approved-unexpired voucher; wrong requester a
  assert.equal((await fixture().open(id(90))).body.rows.length,0);
  assert.equal((await fixture().open('invalid')).status,400);
  assert.equal((await fixture({role:'denied'}).open(token)).status,403);
+});
+
+test('MOTIL-first voucher list status follows book consistency even when Laudus is not aligned, blocks on drift and never queries legacy pilot view', async () => {
+ const routeSrc=readFileSync('app/api/bodega/vales/route.ts','utf8');
+ assert.match(routeSrc, /motil_book_out_of_sync:/);
+ for (const laudusState of ['missing_in_motil','quantity_mismatch']) {
+  const f=fixture({laudusState});
+  const opened=await f.open(token);
+  assert.equal(opened.status,200);
+  const l=opened.body.rows[0].warehouse_consumption_voucher_lines[0];
+  assert.equal(l.stockReconciled,true);assert.equal(l.nativeStockState,'active');
+  assert.equal(f.queried.includes('motil_central_voucher_pilot_status_v1'),false);
+ }
+ const drift=fixture({onHand:5,bookQty:4});
+ const dl= (await drift.open(token)).body.rows[0].warehouse_consumption_voucher_lines[0];
+ assert.equal(dl.stockReconciled,false);assert.equal(dl.nativeStockState,'blocked');
 });

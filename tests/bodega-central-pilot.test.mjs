@@ -54,6 +54,7 @@ test('voucher pilot exposes a reviewed opening for an explicit warehouse-head se
   assert.match(route, /body\?\.confirmed !== true/);
   assert.match(route, /p_org: context\.organizationId, p_actor: context\.userId/);
   assert.match(evidence, /canSelect: !selection\.error && !selection\.data && !permission\.error && permission\.data === true/);
-  assert.match(vouchers, /stockReconciled: selected \? pilot\.verified === true/);
+  assert.match(vouchers, /const stockReconciled = reconciledPositions\.has\(key\);/);
+  assert.doesNotMatch(vouchers, /motil_central_voucher_pilot_status_v1/);
   assert.match(page, /qr===v\.qr_reference&&hasRemaining&&l\.nativeStockState!=='blocked'/);
 });

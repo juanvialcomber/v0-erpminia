@@ -188,50 +188,67 @@ export async function GET(request: NextRequest) {
       if (!pendingQueue.error) for (const row of pendingQueue.data || []) pendingQueueLines.add(row.voucher_line_id);
     }
     const reconciledPositions = new Set<string>();
+    const blockedMotilPositions = new Set<string>();
     const sourceStates = new Map<string, string>();
     if (productIds.length) {
-      // Missing or unaligned Laudus/MOTIL state is treated as unreconciled, never as zero stock.
       const source = await db.from('bodega_inventory_operational_service_v1').select('canonical_product_id,reconciliation_state').eq('organization_id', org).in('canonical_product_id', productIds);
       if (!source.error) for (const row of source.data || []) sourceStates.set(row.canonical_product_id, row.reconciliation_state);
     }
     if (productIds.length && warehouseIds.length) {
-      const positions = await db.from('warehouse_stock').select('id,warehouse_id,canonical_product_id').eq('organization_id', org).in('warehouse_id', warehouseIds).in('canonical_product_id', productIds);
+      // Mirrors the MOTIL-first delivery gate: unique warehouse_stock row with an
+      // approved physical-count review and balance equal to the posted movement book.
+      const positions = await db.from('warehouse_stock').select('id,warehouse_id,canonical_product_id,quantity_on_hand,quantity_reserved').eq('organization_id', org).in('warehouse_id', warehouseIds).in('canonical_product_id', productIds);
       if (!positions.error && positions.data?.length) {
         const stockIds = positions.data.map(position => position.id);
-        const activations = await db.from('warehouse_voucher_stock_activation').select('stock_id,count_id').in('stock_id', stockIds);
+        const [activations, bookRows] = await Promise.all([
+          db.from('warehouse_voucher_stock_activation').select('stock_id,count_id').in('stock_id', stockIds),
+          db.from('bodega_motil_movement_book_v1').select('stock_id,movement_kind,quantity_delta').eq('organization_id', org).eq('posting_state', 'posted').in('stock_id', stockIds),
+        ]);
         const countIds = Array.from(new Set((activations.data || []).map(activation => activation.count_id)));
         const reviews = !activations.error && countIds.length
           ? await db.from('bodega_motil_stock_count_reviews_v1').select('count_id').eq('organization_id', org).eq('decision', 'approved_for_opening').in('count_id', countIds)
           : { data: [], error: activations.error };
-        if (!activations.error && !reviews.error) {
+        if (!activations.error && !reviews.error && !bookRows.error) {
           const approvedCounts = new Set((reviews.data || []).map(review => review.count_id));
           const approvedStocks = new Set((activations.data || []).filter(activation => approvedCounts.has(activation.count_id)).map(activation => activation.stock_id));
+          const activatedStocks = new Set((activations.data || []).map(activation => activation.stock_id));
+          const bookByStock = new Map<string, { sum: number; hasOpening: boolean }>();
+          for (const row of bookRows.data || []) {
+            const entry = bookByStock.get(row.stock_id) || { sum: 0, hasOpening: false };
+            entry.sum += Number(row.quantity_delta);
+            if (row.movement_kind === 'opening') entry.hasOpening = true;
+            bookByStock.set(row.stock_id, entry);
+          }
           const positionsByKey = new Map<string, NonNullable<typeof positions.data>>();
           for (const position of positions.data) {
             const key = position.warehouse_id + ':' + position.canonical_product_id;
             positionsByKey.set(key, [...(positionsByKey.get(key) || []), position]);
           }
           for (const [key, matches] of positionsByKey) {
-            if (matches.length === 1 && approvedStocks.has(matches[0].id)) reconciledPositions.add(key);
+            if (matches.length !== 1) continue;
+            const position = matches[0];
+            const onHand = position.quantity_on_hand === null ? NaN : Number(position.quantity_on_hand);
+            const reserved = position.quantity_reserved === null ? NaN : Number(position.quantity_reserved);
+            const book = bookByStock.get(position.id);
+            const bookOk = Number.isFinite(onHand) && Number.isFinite(reserved)
+              && onHand >= 0 && reserved >= 0 && reserved <= onHand
+              && !!book?.hasOpening && Math.abs(onHand - book.sum) < 0.000001;
+            if (bookOk && approvedStocks.has(position.id)) reconciledPositions.add(key);
+            else if (activatedStocks.has(position.id)) blockedMotilPositions.add(key);
           }
         }
       }
     }
-    const nativePilot = productIds.length && warehouseIds.length
-      ? await db.from('motil_central_voucher_pilot_status_v1').select('warehouse_id,canonical_product_id,verified')
-          .eq('organization_id', org).in('warehouse_id', warehouseIds).in('canonical_product_id', productIds).maybeSingle()
-      : null;
     const rowsWithStockStatus = voucherRows.map(voucher => ({
       ...voucher,
       warehouse_consumption_voucher_lines: (voucher.warehouse_consumption_voucher_lines || []).map(line => {
-        const pilot = nativePilot?.data;
-        const selected = pilot?.warehouse_id === voucher.warehouse_id && pilot.canonical_product_id === line.canonical_product_id;
+        const key = voucher.warehouse_id + ':' + line.canonical_product_id;
+        const stockReconciled = reconciledPositions.has(key);
         return {
           ...line,
           sourceReconciliationState: sourceStates.get(line.canonical_product_id) || 'missing_source',
-          nativeStockState: selected ? pilot.verified === true ? 'active' : 'blocked' : null,
-          stockReconciled: selected ? pilot.verified === true :
-            reconciledPositions.has(voucher.warehouse_id + ':' + line.canonical_product_id) && sourceStates.get(line.canonical_product_id) === 'aligned',
+          nativeStockState: stockReconciled ? 'active' : blockedMotilPositions.has(key) ? 'blocked' : null,
+          stockReconciled,
           stockReconciliationPending: pendingQueueLines.has(line.id),
         };
       }),
@@ -274,6 +291,7 @@ export async function POST(request: NextRequest) {
       stock_reconciliation_ack_required: 'Confirma que conoces la advertencia: el stock aún no está conciliado físicamente.',
       insufficient_available: 'No hay existencia disponible suficiente. No se registró la entrega; revisa el faltante con Compras.',
       central_voucher_opening_unverified: 'No cuadran los respaldos del saldo MOTIL. No se registró la entrega; revisa el libro de Bodega Central.',
+      motil_book_out_of_sync: 'El saldo no cuadra con el libro de Bodega Central. No se registró la entrega; revisa los movimientos.',
       idempotency_conflict: 'Este intento ya fue utilizado con otros datos. Actualiza el vale.',
       voucher_expired: 'El vale venció. Solicita uno nuevo.',
       invalid_state: 'El vale cambió de estado. Actualiza la lista.',
