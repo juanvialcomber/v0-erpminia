@@ -71,12 +71,26 @@ async function readMotilOtDeliveries(supabase: any, org: string, workOrderIds: s
       }
     }
     const normalized: Array<{ work_order_id: string; canonical_product_id: string; delivered: string | null }> = [];
-    for (let offset = 0; offset < voucherIds.length; offset += 100) {
-      const res = await supabase.from('warehouse_consumption_voucher_lines')
-        .select('voucher_id,canonical_product_id,delivered:delivered::text')
-        .in('voucher_id', voucherIds.slice(offset, offset + 100)).limit(5000);
-      if (res.error || !Array.isArray(res.data) || res.data.length >= 5000) return null;
-      for (const line of res.data) {
+    // Up to 15 lines per voucher: 40 voucher IDs per batch plus exact-count pagination
+    // prevents PostgREST's default max-rows cap from silently truncating totals.
+    for (let offset = 0; offset < voucherIds.length; offset += 40) {
+      const batchIds = voucherIds.slice(offset, offset + 40);
+      const collected: any[] = [];
+      let from = 0;
+      let expectedCount: number | null = null;
+      while (true) {
+        const res = await supabase.from('warehouse_consumption_voucher_lines')
+          .select('voucher_id,canonical_product_id,delivered:delivered::text', { count: 'exact' })
+          .in('voucher_id', batchIds).range(from, from + 999);
+        if (res.error || !Array.isArray(res.data)) return null;
+        collected.push(...res.data);
+        if (typeof res.count === 'number') expectedCount = res.count;
+        if (res.data.length < 1000 || (expectedCount !== null && collected.length >= expectedCount)) break;
+        from += 1000;
+        if (from >= 20000) return null;
+      }
+      if (expectedCount !== null && collected.length !== expectedCount) return null;
+      for (const line of collected) {
         const workOrderId = workOrderByVoucher.get(String(line.voucher_id));
         if (!workOrderId || !line.canonical_product_id) continue;
         normalized.push({ work_order_id: workOrderId, canonical_product_id: String(line.canonical_product_id), delivered: line.delivered == null ? null : String(line.delivered) });
