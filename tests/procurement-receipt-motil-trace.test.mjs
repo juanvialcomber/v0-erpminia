@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import typescript from 'typescript';
-import { buildProcurementReceiptMotilTrace, bookRowMatchesReceiptRef } from '../lib/bodega/procurement-receipt-motil-trace.mjs';
+import { buildProcurementReceiptMotilTrace, bookRowMatchesReceiptRef, bookRowMatchesReceiptGroup } from '../lib/bodega/procurement-receipt-motil-trace.mjs';
 
 const ORG = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
 const line = (over) => ({
@@ -38,6 +38,18 @@ test('cruza la persistencia real del RPC vigente y rechaza menciones de texto qu
   assert.equal(bookRowMatchesReceiptRef({ reference_doc: 'motil_manual_receipt', reason: 'REC-9 adicional' }, 'REC-9'), false);
   // Si request_payload.reference existe y difiere, manda ese valor y no el texto de reason.
   assert.equal(bookRowMatchesReceiptRef({ reference_doc: 'motil_manual_receipt', reason: 'Nota · REC-9', request_payload: { reference: 'OTRA' } }, 'REC-9'), false);
+});
+
+test('reconoce el ingreso automático de receive_operational_order por reference_id UUID aunque reference_doc sea operational_receipt', () => {
+  const autoRow = { canonical_product_id: 'p', quantity_delta: '2', reference_doc: 'operational_receipt', reference_id: 'uuid-rec-1', reason: 'Recepción de OC operativa', request_payload: null };
+  assert.equal(bookRowMatchesReceiptGroup(autoRow, { receiptId: 'uuid-rec-1', receiptNumber: 'REC-2026-99' }), true);
+  assert.equal(bookRowMatchesReceiptGroup(autoRow, { receiptId: 'uuid-otra', receiptNumber: 'REC-2026-99' }), false);
+  const out = buildProcurementReceiptMotilTrace([
+    line({ lineId: 'auto', receiptId: 'uuid-rec-1', receiptNumber: 'REC-2026-99', accepted: '2' }),
+  ], [autoRow]);
+  assert.equal(out.items[0].status, 'recorded_exact_reference');
+  assert.equal(out.items[0].bookReceiptIdLineCount, 1);
+  assert.equal(out.summary.pendingOperationalCount, 0);
 });
 
 test('separa pendiente por recepción, falta apertura, diferencia de referencia y pruebas UAT', () => {
@@ -108,7 +120,7 @@ function routeMockDb({ failPilot = false, failCounts = false } = {}) {
       { id: 'c3', counted_at: '2026-12-19T10:30:00Z', counted_quantity: '1', organization_id: ORG },
     ],
     bodega_motil_movement_book_v1: [
-      { canonical_product_id: 'p1', quantity_delta: '0.3', reference_doc: 'motil_manual_receipt', reason: 'Recepción OC · REC-1', request_payload: { reference: 'REC-1' }, organization_id: ORG, warehouse_id: 'wh002', movement_kind: 'receipt', posting_state: 'posted' },
+      { canonical_product_id: 'p1', quantity_delta: '0.3', reference_doc: 'operational_receipt', reference_id: 'r1', reason: 'Recepción de OC operativa', request_payload: null, organization_id: ORG, warehouse_id: 'wh002', movement_kind: 'receipt', posting_state: 'posted' },
       { canonical_product_id: 'p2', quantity_delta: '0.5', reference_doc: 'motil_manual_receipt', reason: 'Ingreso parcial · REC-2', request_payload: null, organization_id: ORG, warehouse_id: 'wh002', movement_kind: 'receipt', posting_state: 'posted' },
     ],
   };
@@ -158,6 +170,7 @@ test('ruta real ejecuta cruce completo con formato RPC vigente y falla cerrado (
   const byProduct = Object.fromEntries(res.body.items.map((i) => [i.productId, i]));
   assert.equal(byProduct.p1.acceptedQuantity, '0.3');
   assert.equal(byProduct.p1.status, 'recorded_exact_reference');
+  assert.equal(byProduct.p1.bookReceiptIdLineCount, 1);
   assert.equal(byProduct.p2.status, 'reference_quantity_mismatch');
   assert.equal(byProduct.p2.bookReferenceQuantity, '0.5');
   assert.equal(byProduct.p3.action, 'receipt_in_movements');

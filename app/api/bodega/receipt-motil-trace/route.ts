@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
     // request_payload.reference (and reason suffix), so we read posted receipts for Central 002
     // paged and match exact reference in the pure helper.
     bookRows.push(...await readPaged((from, to) => db.from('bodega_motil_movement_book_v1')
-      .select('canonical_product_id,quantity_delta:quantity_delta::text,reference_doc,reason,request_payload', { count: 'exact' })
+      .select('canonical_product_id,quantity_delta:quantity_delta::text,reference_doc,reference_id,reason,request_payload', { count: 'exact' })
       .eq('organization_id', org).eq('warehouse_id', warehouseId)
       .eq('movement_kind', 'receipt').eq('posting_state', 'posted')
       .order('id').range(from, to)));
@@ -121,7 +121,7 @@ export async function GET(request: NextRequest) {
       warehouseCode: '002',
       summary: trace.summary,
       items: trace.items,
-      matchingMeaning: 'Cruce informativo por referencia exacta: la recepción manual vigente del RPC guarda reference_doc="motil_manual_receipt" y la referencia exacta en request_payload.reference (además de terminar reason en " · <referencia>"); también se reconocen filas históricas con reference_doc directo. No hay FK al comprobante de Compras: si el conteo de apertura es posterior a la recepción, el material pudo quedar incluido en el saldo inicial y se deriva a revisión en vez de pedir otro ingreso. Este informe no publica movimientos, no cierra recepciones de Compras y no modifica stock.',
+      matchingMeaning: 'Cruce informativo por referencia exacta: la recepción manual vigente del RPC guarda reference_doc="motil_manual_receipt" y la referencia exacta en request_payload.reference (además de terminar reason en " · <referencia>"); también se reconocen filas históricas con reference_doc directo y el ingreso automático de receive_operational_order (reference_doc=operational_receipt y reference_id = UUID de la recepción, cruce por FK). No hay FK al comprobante de Compras: si el conteo de apertura es posterior a la recepción, el material pudo quedar incluido en el saldo inicial y se deriva a revisión en vez de pedir otro ingreso. Este informe no publica movimientos, no cierra recepciones de Compras y no modifica stock.',
       generatedAt: new Date().toISOString(),
     }, { headers });
   } catch {

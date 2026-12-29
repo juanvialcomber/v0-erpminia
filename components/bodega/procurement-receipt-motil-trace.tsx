@@ -20,6 +20,7 @@ type Item = {
   openingCountedQuantity: string | null;
   bookReferenceQuantity: string | null;
   bookReferenceLineCount: number;
+  bookReceiptIdLineCount: number;
   status: string;
   action: string;
 };
@@ -97,7 +98,7 @@ export function ProcurementReceiptMotilTrace() {
           <h2 className="font-semibold">Correspondencia Compras → libro MOTIL (Central 002)</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             Trazabilidad read-only de líneas aceptadas en recepciones operativas frente a movimientos <code>receipt</code> posteados en el libro MOTIL.
-            La recepción manual vigente guarda la referencia exacta en <code>request_payload.reference</code> (y al final de <code>reason</code> tras «·», con <code>reference_doc=&quot;motil_manual_receipt&quot;</code>): el cruce compara ese texto exacto con el número de recepción, sin vínculo automático (FK).
+            La recepción manual vigente guarda la referencia exacta en <code>request_payload.reference</code> (y al final de <code>reason</code> tras «·», con <code>reference_doc=&quot;motil_manual_receipt&quot;</code>): el cruce compara ese texto exacto con el número de recepción y, para ingresos automáticos de Compras (<code>operational_receipt</code>), por el vínculo directo <code>reference_id</code> = UUID de la recepción.
           </p>
         </div>
         {data ? <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">{data.summary.pendingOperationalCount} pendientes operativos</span> : null}
@@ -174,7 +175,7 @@ export function ProcurementReceiptMotilTrace() {
                   </div>
                 ) : null}
                 {item.status === 'recorded_exact_reference' ? (
-                  <p className="text-emerald-800">Hay {item.bookReferenceLineCount} movimiento(s) posteado(s) con referencia exacta cuyo total ({fmtAmount(item.bookReferenceQuantity, item.unit)}) coincide con lo aceptado. No repitas el ingreso. La coincidencia es por texto de referencia; confirma en el libro ante dudas.</p>
+                  <p className="text-emerald-800">Hay {item.bookReferenceLineCount} movimiento(s) posteado(s) con referencia exacta{item.bookReceiptIdLineCount ? ` (de las cuales ${item.bookReceiptIdLineCount} por vínculo ID reference_id)` : ''} cuyo total ({fmtAmount(item.bookReferenceQuantity, item.unit)}) coincide con lo aceptado. No repitas el ingreso. La coincidencia es por texto de referencia; confirma en el libro ante dudas.</p>
                 ) : null}
                 {item.status === 'reference_quantity_mismatch' ? (
                   <p className="text-amber-900">Con referencia exacta aparecen {item.bookReferenceLineCount} movimiento(s) por {fmtAmount(item.bookReferenceQuantity, item.unit)}, distinto de lo aceptado. Revisa el historial del libro antes de hacer cualquier ajuste; no registres la diferencia a ciegas.</p>

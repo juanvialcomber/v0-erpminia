@@ -1,5 +1,6 @@
 export const RECEIPT_TRACE_STATUSES: readonly string[];
 export function bookRowMatchesReceiptRef(row: Record<string, any>, targetRef: string): boolean;
+export function bookRowMatchesReceiptGroup(row: Record<string, any>, group: { receiptId: string; receiptNumber: string }): boolean;
 export type ReceiptTraceItem = {
   key: string;
   receiptId: string;
@@ -21,6 +22,7 @@ export type ReceiptTraceItem = {
   isTestSource: boolean;
   bookReferenceQuantity: string | null;
   bookReferenceLineCount: number;
+  bookReceiptIdLineCount: number;
   status: string;
   action: string;
 };
