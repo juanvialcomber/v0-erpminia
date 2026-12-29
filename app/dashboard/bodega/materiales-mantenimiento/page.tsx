@@ -28,6 +28,10 @@ type Row = {
   productName: string | null;
   unit: string | null;
   quantityRequired: number;
+  motilDeliveryState?: 'verified' | 'unavailable';
+  motilDeliveredQuantity?: string | null;
+  motilDeliveredLineCount?: number;
+  motilDeliveryExceedsRequired?: boolean;
   historicalQuantityAvailable: number | null;
   historicalShortage: number | null;
   requirementStatus: string | null;
@@ -240,6 +244,13 @@ export default function BodegaMaintenanceSupplyPage() {
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Existencia observada · Laudus Central (002)</p><p className="mt-1 font-medium">{quantity(row.observedLaudusQuantity, row.unit)}</p></div>
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Estado del requerimiento</p><p className="mt-1 font-medium">{row.historicalLaudusConsumption ? 'Consumo histórico considerado en Laudus' : historical ? 'Histórico · sin compra pendiente' : row.requirementStatus === 'procurement_needed' ? 'Compra por revisar' : row.requirementStatus === 'fulfilled' ? 'Atendido' : row.requirementStatus === 'pending' ? 'Pendiente de revisión' : 'Estado sin confirmar'}</p></div>
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Último dato de stock</p><p className="mt-1 font-medium">{timeLabel(row.stockSyncedAt)}</p></div>
+          </div>
+          <div className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs space-y-1">
+            <p className="font-medium">Entregado por vales MOTIL: {row.motilDeliveryState === 'verified' && row.motilDeliveredQuantity != null ? quantity(Number(row.motilDeliveredQuantity), row.unit) : 'No verificado'}</p>
+            {row.motilDeliveryState === 'verified'
+              ? <p className="text-muted-foreground">Retiro real registrado en Bodega Central ({row.motilDeliveredLineCount ?? 0} líneas con retiro). No equivale por sí solo a instalación declarada ni ajusta stock al leer esta vista. <Link className="text-primary underline" prefetch={false} href="/dashboard/bodega/vales">Ver vales</Link></p>
+              : <p className="text-amber-800">No se pudo verificar el detalle de vales; no se muestra cero como sustituto. <Link className="text-primary underline" prefetch={false} href="/dashboard/bodega/vales">Revisar en vales</Link></p>}
+            {row.motilDeliveryExceedsRequired ? <p className="font-medium text-amber-800">Retiro MOTIL supera el requerido de la OT</p> : null}
           </div>
           {!historical && !row.historicalLaudusConsumption && <WorkOrderVoucherDecisionPanel key={row.requirementId} requirementId={row.requirementId}/>}
           {!historical && row.replenishment && <ReplenishmentEvidence value={row.replenishment} shortage={row.historicalShortage}/>}
