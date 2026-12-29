@@ -156,3 +156,121 @@ permisos, base de datos, proveedor ni automatización. Pendiente conectar
 el verificador oficial de fuentes y el controlador único, ampliar el
 observador Monitor para el marcador ordinal y adaptar PP sin quitar su
 gate privado. No contar la decisión de un selector como entrega.
+
+## REC-DAY-01 — Recuperación diurna explícita
+
+El contrato nuevo es independiente de los slots nocturnos. No modifica sus
+permisos, vigencia, código de auditoría ni condiciones de revisión y CI.
+La revisión diurna puede preparar el expediente al terminar el turno fallido.
+La admisión de escritura es opt-in mediante `daytimeAuthorization` y
+`motil-daytime-recovery-v1`; sin esa autorización el guard nocturno se conserva,
+y un plan con marca diurna no se puede consumir por el carril antiguo.
+
+### Alcance
+
+- Ventana **08:30–18:00 Chile**, exclusiva en el cierre, con fecha local real
+  y noche inmediatamente anterior. Se eligió este rango para separar ambos
+  turnos nocturnos y permitir la revisión matinal. Aprobación por tarea de
+  hasta 60 minutos desde su emisión, nunca más allá de la ventana, del
+  vencimiento del dueño, del lease ni de cinco horas desde el informe.
+- Una sola recuperación de una tarea no reservada por noche fallida.
+  Los IDs ya reservados se retiran según la historia all-state existente,
+  incluso cuando el PR se cerró sin merge. No reabrir PR cerrados, no anexar
+  a un PR bajo otro recibo, no reservar otros slots ni tocar #311. Si existe
+  cualquier PR abierto o ejecución activa, HOLD. La recuperación crea el
+  único draft determinista `codex/motil-value-<id>`; la tarea siguiente de
+  una noche con PR cerrado requiere ser realmente pendiente, sin marcador
+  previo de reserva. Un PR abierto se entrega a revisión, no se replica.
+- No tocar datos oficiales, OT, API, base de datos, credenciales, permisos,
+  workflows, otros proyectos, ni realizar merge o deploy. El release gate del
+  nuevo commit, sus pruebas focales y revisión siguen siendo obligatorios.
+
+### Entrada confiable
+
+El coordinador único verifica antes de emitir y consumir el permiso:
+
+1. Noche terminal sin ejecutor activo y causas reales (`audit_missing`,
+   `audit_failed`, `audit_late`, `receipt_expired`, `main_changed`,
+   `prior_ci_failed` o `slot_missed`). Construir el expediente `failureBytes`
+   como JSON con protocol, repository, night, status=terminal, reason,
+   runId (null para ausencia), observedAt (epoch ms), inventoryComplete=true,
+   noActiveExecutor=true, pendingTaskIds en orden del manifiesto y runs
+   normalizados. El expediente se comprueba contra la fuente de decisiones
+   e inventario real; la lista aprobada no se deduce de un error genérico.
+2. Nueva auditoría de lectura del SHA actual, intento 1, desde el workflow
+   existente `.github/workflows/motil-audit-only.yml` (ID 472915404) con
+   intent autorizado, nonce y noche previa. El disparo es responsabilidad
+   del productor autorizado, no del selector. REST verifica repo, ref,
+   workflow, SHA, actor/triggering_actor, run y cronología. Descargar los
+   bytes exactos del informe y del recibo n3-audit-intent; verificar sus
+   huellas, cruce de nonce/run/SHA y diez controles completos. No reutilizar
+   un diagnóstico genérico, un run antiguo, una firma vencida o un informe
+   de otro commit.
+3. Inventario REST completo, tanto schedule como workflow_dispatch de ambos
+   workflows relevantes desde la ocurrencia nocturna hasta now, incluidos
+   otro SHA, llegadas tardías, diagnósticos y estados pendientes. El guard
+   exige identidad con los runs del expediente hasta observedAt y un único
+   nuevo candidato. Pendiente o evidencia ambigua bloquea. Cada registro
+   contiene id (string), sha, event, attempt, createdAt, repository,
+   headBranch, workflow, status, conclusion y candidate. No hacer
+   truncamiento ni convertir desconocidos en falsos.
+4. Historia all-state por cada ID de las ramas canónicas
+   `codex/motil-value-<id>` y `feature/<id>`, con metadatos exactos de PRs y
+   refs; branches[id] indica existencia de cualquiera de esas ramas, history[id]
+   su unión completa. Inventario abierto exacto y vacío. Verificar además
+   cada daytimeCompleted contra el PR integrado exacto y su merge ancestro
+   del main actual; sólo entonces marcar completionInventoryVerified y su SHA.
+   La selección exige la primera tarea elegible del expediente, sin retirar
+   artificialmente IDs ni repetir MIN-02.
+5. Permiso firmado Ed25519 específico de REC-DAY-01. El formato canónico está
+   en `daytimePermitPayload`; vincula protocolo, repo, workflow, noche, día,
+   SHA, digest del manifiesto, taskId, runId, actorId, nonce, digests exactos
+   de report/recibo/expediente/decisión del dueño, lease, identidad del ejecutor,
+   fence, revisiones y timestamps. Todos los digest son SHA-256 prefijados.
+   La clave pública y autoridad deben venir de la fuente independiente
+   aprobada por el dueño con su huella comprobada; una clave del artefacto
+   o PR no sirve. El permiso no constituye por sí solo verificación de la
+   decisión del dueño. No reutilizar el permiso de un turno anterior.
+
+### Exclusión mutua y ciclo de admisión
+
+`buildDaytimePlan(source)` valida esa evidencia y devuelve el plan exacto de
+una sola tarea. El coordinador provee la identidad autenticada del ejecutor,
+lease de ámbito repositorio y ledger duradero de claim de la noche. El lease
+común debe cubrir los ejecutores de recuperación y los consumidores nocturnos,
+o comprobar su liberación y que no exista otro ejecutor capaz de escribir.
+Las banderas authority.sharedLeaseVerified y nightlyQuiescedVerified proceden
+de comprobaciones independientes, no del agente ni del horario por sí solo.
+
+`claimDaytimeBlock({readSource, compareAndClaim})` reobtiene el estado real,
+ejecuta el mismo preflight y reclama atómicamente **ambos** registros en el
+controlador: lease con revisión/fence/holder exactos y claim por (repo, noche)
+con revisión exacta y estado unclaimed. El CAS transita lease y claim a claimed,
+incrementa ambas revisiones y vincula permitDigest, taskId, holder y fence.
+El claim nocturno persistente no se borra al vencer un lease; un timeout o
+escritura ambigua se reconcilia, no se reintenta a ciegas.
+
+El adaptador vuelve a leer las fuentes y ejecuta `chooseDaytimeBlock`. También
+se integra en `chooseHourlyBlock` mediante daytimeAuthorization: sólo con
+el lease y claim ya verificados de la misma reserva retorna execute/create
+(reservationMarkers, lease/fence, parentSha y deadlineAt). El permiso aislado,
+sin CAS confirmado, no habilita cambios. Revalidar con el guard oficial
+después del CAS y **antes de cada efecto**, comprobar identidad exacta del
+claim, hora, main, PR y ref y crear la rama atómicamente; si aparece la rama/PR,
+no volver a crear ni reanudar de forma automática. La reserva en el PR debe
+incluir las marcas devueltas. Los controles de CI existentes no se relajan:
+un PR previo abierto bloquea, un SHA nuevo requiere auditoría fresca, y el
+commit nuevo requiere el release gate exacto verde. No hay append diurno.
+
+### Estado y activación
+
+Este cambio implementa el selector oficial y el adaptador de claim con
+pruebas deterministas, incluidas firmas Ed25519 válidas e inválidas,
+candidatos obsoletos, carreras simultáneas, expiración y cambios de main.
+Las pruebas simulan el CAS transaccional; no prueban que el controlador remoto
+haya implementado ese CAS. El repositorio MOTIL no gestiona el ledger de
+Monitor ni autentica por sí mismo la decisión del propietario. La conexión
+del productor, firmante, fuente de autoridad y CAS duradero es un requisito
+real para activar escrituras de recuperación diurna. Hasta certificarla, la
+revisión matinal se mantiene en lectura y preparación. No se modifican los
+workflows, crons, permisos, manifiesto de tareas ni configuración de despliegue.
