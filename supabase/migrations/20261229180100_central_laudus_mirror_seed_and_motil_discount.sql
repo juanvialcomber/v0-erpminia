@@ -262,6 +262,11 @@ $block$;
 begin
   select pg_get_functiondef('public.warehouse_voucher_command_v1(uuid,uuid,text,jsonb)'::regprocedure)
   into old_definition;
+  -- Compatible with 20261229180000_central_seed_and_motil_discount.sql (#734):
+  -- if the MOTIL-first book-consistent gate is already installed, keep it.
+  if position('motil_voucher_book_consistent_v1' in old_definition)>0 then
+    return;
+  end if;
   start_at := position(start_anchor in old_definition);
   finish_at := position(end_anchor in old_definition);
   if start_at=0 or finish_at<=start_at

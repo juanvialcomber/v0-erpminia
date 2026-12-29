@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { randomUUID } from 'node:crypto';
 
 const migration = (file) => readFileSync('supabase/migrations/' + file, 'utf8');
-const seedMigration = migration('20261229180000_central_laudus_mirror_seed_and_motil_discount.sql');
+const seedMigration = migration('20261229180100_central_laudus_mirror_seed_and_motil_discount.sql');
 const route = readFileSync('app/api/bodega/central-pilot/laudus-seed/route.ts', 'utf8');
 
 const ORG = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
