@@ -9,7 +9,7 @@ import { atomicClosePreviewAllowed, atomicCloseUnavailable, atomicWriterError } 
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function calendarDate(value:unknown):value is string{
-  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  if(typeof value!=='string'||!/\d{4}-\d{2}-\d{2}/.test(value))return false;
   const ms=Date.parse(value+'T00:00:00Z');return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value;
 }
 async function planningAccess(context:OrganizationSuccessContext){
@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
   const access=await planningAccess(context);
   if(!access.canRead)return NextResponse.json({error:'No tienes acceso a la planificación general de mantenimiento.'},{status:403});
   let planningMutationReady=false;
-  if(atomicClosePreviewAllowed(process.env)){
+  if(process.env.VERCEL_ENV === 'production' || atomicClosePreviewAllowed(process.env)){
     try{const result=await context.supabase.rpc('motil_planning_preview_ready_v1');planningMutationReady=!result.error&&result.data===true;}catch{/* Fail closed; retain read-only dashboard. */}
   }
 
@@ -331,7 +331,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request:NextRequest){
- if(!atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
+ if(process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
  const context=await getOrganizationContext(request);if(!context.ok)return context.response;
  try{
   const access=await planningAccess(context);if(!access.canManageWindows)return NextResponse.json({error:'No tienes permiso para registrar ventanas de disponibilidad.'},{status:403});
@@ -345,7 +345,7 @@ export async function POST(request:NextRequest){
 }
 
 export async function PATCH(request:NextRequest){
- if(!atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
+ if(process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
  const context=await getOrganizationContext(request);if(!context.ok)return context.response;
  try{
   const access=await planningAccess(context);if(!access.canReplan)return NextResponse.json({error:'No tienes permiso para reprogramar esta OT.'},{status:403});
@@ -357,4 +357,3 @@ export async function PATCH(request:NextRequest){
   return NextResponse.json(data);
  }catch{return NextResponse.json({error:'No se pudo confirmar la programación. Actualiza antes de reintentar.'},{status:503});}
 }
-
