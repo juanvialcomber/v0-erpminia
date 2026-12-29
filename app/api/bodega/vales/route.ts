@@ -284,7 +284,7 @@ export async function POST(request: NextRequest) {
   const { data, error } = await gate.context.supabase.rpc('warehouse_voucher_command_v1', { p_org: gate.context.organizationId, p_actor: gate.context.userId, p_action: action, p_payload: payload });
   if (error) {
     const known: Record<string, string> = {
-      not_authorized: 'No tienes permiso para esta acción o estás intentando aprobar tu propio vale.',
+      not_authorized: 'No tienes permiso para esta acción en vales.',
       weekend_policy_pending: 'La autorización de fin de semana está pendiente de definición.',
       delivery_activation_pending: 'Las entregas aún no están habilitadas.',
       decimal_stock_contract_pending: 'La entrega fraccionaria requiere validar primero el contrato decimal de inventario.',
