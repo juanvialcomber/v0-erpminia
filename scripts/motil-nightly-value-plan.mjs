@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {CHECKS} from './motil-nightly-report.mjs';
+import {checkAuditOnlyQuality,AUDIT_ONLY_POLICY} from './motil-nightly-audit-only-quality.mjs';
 
 const REPO='juanvialcomber/v0-erpminia';
 export const SIX_SLOT_POLICY='six-half-hour-v1';
@@ -71,14 +72,16 @@ export function greenNight(report,run,now){
   const created=Date.parse(run.createdAt), night=auditNight(created);
   return Number.isFinite(created)&&created<=time&&!!night&&night===auditNight(time)&&night===auditNight(now);
 }
-export async function chooseValue({manifest,report,run,now,read}){
+export async function chooseValue({manifest,report,run,now,read,rawManifest,auditOnly}){
   const tasks=validateManifest(manifest);
-  if(!greenNight(report,run,now))return no('invalid_or_incomplete_night');
+  const authenticated=auditOnly!==undefined?checkAuditOnlyQuality({...auditOnly,report,run,rawManifest,now,currentMain:run.sha}):null;
+  if(auditOnly!==undefined?!authenticated:!greenNight(report,run,now))return no('invalid_or_incomplete_night');
+  if(authenticated&&(!Number.isSafeInteger(authenticated.quality.maxBlocks)||authenticated.quality.maxBlocks>manifest.maxBlocksPerNight))return no('audit_only_capacity_invalid');
   if(await read.main()!==run.sha)return no('main_changed');
   const open=await read.open();
   if(!Array.isArray(open)||open.length>=100)return no('open_pr_inventory_incomplete');
   const blocking=open.filter(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main'));
-  if(blocking.length)return no('review_pending');
+  if(blocking.length||authenticated&&open.length!==0)return no('review_pending');
   const retired=new Set();
   // Daytime recovery is an independent delivery. Do not forge a nightly
   // marker or select it again. Require exact merged PR and ancestry on current main.
@@ -108,29 +111,40 @@ export async function chooseValue({manifest,report,run,now,read}){
     }
   }
   const planned=[],paths=new Set();
-  for(const task of tasks){
+  const eligible=authenticated?tasks.filter(t=>authenticated.quality.taskIds.includes(t.id)):tasks;
+  if(authenticated&&JSON.stringify(eligible.map(t=>t.id))!==JSON.stringify(authenticated.quality.taskIds))return no('audit_only_queue_changed');
+  for(const task of eligible){
     if(retired.has(task.id))continue;
     if(await read.branch(branchFor(task.id)))return no('orphan_branch');
     if(task.paths.some(p=>paths.has(p)))continue;
     planned.push(task);
     for(const p of task.paths)paths.add(p);
-    if(planned.length===manifest.maxBlocksPerNight)break;
+    if(planned.length===(authenticated?authenticated.quality.maxBlocks:manifest.maxBlocksPerNight))break;
   }
+  if(authenticated&&JSON.stringify(planned.map(t=>t.id))!==JSON.stringify(authenticated.quality.taskIds))return no('audit_only_queue_ineligible');
   if(planned.length){
     const branch=branchFor(planned[0].id);
     if(await read.main()!==run.sha)return no('main_changed');
     const latest=await read.open();
-    if(!Array.isArray(latest)||latest.length>=100||latest.some(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main')))return no('review_pending');
+    if(!Array.isArray(latest)||latest.length>=100||authenticated&&latest.length!==0||latest.some(p=>!(p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main')))return no('review_pending');
     for(const task of planned){
       const finalHistory=await read.history(branchFor(task.id));
       if(!Array.isArray(finalHistory)||finalHistory.length)return no('history_changed');
       if(await read.branch(branchFor(task.id)))return no('orphan_branch');
     }
-    return {status:'candidate',branch,tasks:planned,night:auditNight(now),maxBlocks:manifest.maxBlocksPerNight,
+    return {status:'candidate',branch,tasks:planned,night:auditNight(now),maxBlocks:authenticated?authenticated.quality.maxBlocks:manifest.maxBlocksPerNight,
+      ...(authenticated?{auditOnly:{protocol:AUDIT_ONLY_POLICY,qualityDigest:authenticated.qualityDigest,queueDigest:authenticated.quality.queueDigest}}:{}),
       ...(manifest.capacityPolicy===SIX_SLOT_POLICY?{capacityPolicy:SIX_SLOT_POLICY}:{}),
       ...(manualRecoveryRun(run)?{manualRecovery:{night:run.manualRecoveryNight,actor:MANUAL_OWNER}}:{})};
   }
   return no('backlog_exhausted');
+}
+// Read-only producer after Monitor signs the new current-night queue.
+export async function buildAuditOnlyPlan({rawManifest,report,run,now,read,auditOnly}){
+ if(auditOnly===undefined)return no('audit_only_authorization_required');
+ const result=await chooseValue({manifest:JSON.parse(rawManifest),rawManifest,report,run,now,read,auditOnly});
+ if(result.status!=='candidate')return result;
+ return {schemaVersion:1,repository:REPO,commit:run.sha,runId:run.id,runAttempt:run.attempt,generatedAt:now.toISOString(),manifestDigest:createHash('sha256').update(rawManifest).digest('hex'),...result};
 }
 export function githubReader(token){
   if(!token)throw Error('missing read token');

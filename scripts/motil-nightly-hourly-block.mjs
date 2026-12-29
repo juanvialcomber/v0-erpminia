@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {checkAuditOnlyQuality,AUDIT_ONLY_POLICY} from './motil-nightly-audit-only-quality.mjs';
 import {validateManifest,auditNight,MANUAL_OWNER,AUDIT_MAX_AGE_MS,SIX_SLOT_POLICY} from './motil-nightly-value-plan.mjs';
 
 const SHA=/^[a-f0-9]{40}$/;
@@ -111,22 +112,28 @@ function manualReceiptValid(auth,slot,plan,audit,now,currentMain){
 
 // Inputs are independently verified REST metadata and exact local manifest bytes.
 // This pure function is a second fail-closed gate: no GitHub mutations or network.
-export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,capacityAuthorization,continuousAuthorization,auditRuns,auditInventoryComplete}){
+export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,capacityAuthorization,continuousAuthorization,auditOnlyAuthorization,auditRuns,auditInventoryComplete}){
   const manifest=JSON.parse(rawManifest);
   const tasks=validateManifest(manifest);
   let slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true,capacityPolicy:manifest.capacityPolicy});
   const continuous=continuousAuthorization!==undefined;
+  const auditOnly=auditOnlyAuthorization!==undefined;
+  const signed=auditOnly?checkAuditOnlyQuality({...auditOnlyAuthorization,rawManifest,now,currentMain,run:{id:audit?.id,sha:audit?.sha,event:audit?.event,attempt:audit?.attempt,workflow:audit?.workflow,workflowId:audit?.workflowId,actorId:audit?.actorId,triggeringActorId:audit?.triggeringActorId,nonce:audit?.nonce,status:audit?.status,conclusion:audit?.conclusion,createdAt:audit?.createdAt}}):null;
+  if(auditOnly&&(!signed||!continuous||auditOnlyAuthorization.planVerified!==true||auditOnlyAuthorization.ledgerVerified!==true||signed.quality.maxBlocks>manifest.maxBlocksPerNight||
+   plan?.auditOnly?.protocol!==AUDIT_ONLY_POLICY||plan.auditOnly.qualityDigest!==signed.qualityDigest||plan.auditOnly.queueDigest!==signed.quality.queueDigest||plan.maxBlocks!==signed.quality.maxBlocks||
+   JSON.stringify(plan.tasks?.map(t=>t.id))!==JSON.stringify(signed.quality.taskIds)||plan.manualRecovery!==undefined))return stop('audit_only_policy_or_plan_invalid');
+  if(!auditOnly&&plan?.auditOnly!==undefined)return stop('audit_only_legacy_consumer_denied');
   if(continuous){
     slot=continuousSlot(continuousAuthorization,slot,plan,audit,now,currentMain,currentPR);
     if(!slot)return stop('continuous_authorization_or_checkpoint_invalid');
   }
   if(!slot||plan?.status!=='candidate'||plan.schemaVersion!==1||plan.repository!==manifest.repository||
-     plan.night!==slot.night||plan.capacityPolicy!==manifest.capacityPolicy||plan.maxBlocks!==manifest.maxBlocksPerNight||!SHA.test(plan.commit)||plan.commit!==currentMain||
+     plan.night!==slot.night||plan.capacityPolicy!==manifest.capacityPolicy||plan.maxBlocks!==(auditOnly?signed.quality.maxBlocks:manifest.maxBlocksPerNight)||!SHA.test(plan.commit)||plan.commit!==currentMain||
      plan.manifestDigest!==createHash('sha256').update(rawManifest).digest('hex')||
      audit?.sha!==currentMain||audit.id!==plan.runId||audit.attempt!==1||!['schedule','workflow_dispatch'].includes(audit.event)||audit.night!==slot.night||
-     audit.conclusion!=='success'||audit.reportUploaded!==true||audit.planUploaded!==true||audit.allTenChecksPassed!==true||plan.runAttempt!==1)
+     audit.conclusion!=='success'||audit.reportUploaded!==true||(!auditOnly&&audit.planUploaded!==true)||audit.allTenChecksPassed!==true||plan.runAttempt!==1)
     return stop('baseline_or_receipt_invalid');
-  const manual=audit.event==='workflow_dispatch';
+  const manual=audit.event==='workflow_dispatch'&&!auditOnly;
   if(manual){
     if(!manualReceiptValid(manualAuthorization,slot,plan,audit,now,currentMain))return stop('manual_authorization_or_receipt_invalid');
   }else if(plan.manualRecovery!==undefined)return stop('baseline_or_receipt_invalid');
@@ -135,10 +142,10 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   // The new capacity is inert without the explicit owner decision bound to
   // the verified night, base, run and digest; cannot reuse expired permissions.
   const compact=manifest.capacityPolicy===SIX_SLOT_POLICY;
-  if(compact&&!recoveryValid(capacityAuthorization,slot,plan,audit,now,currentMain))return stop('capacity_authorization_invalid');
+  if(compact&&(!auditOnly||signed.quality.maxBlocks===6)&&!recoveryValid(capacityAuthorization,slot,plan,audit,now,currentMain))return stop('capacity_authorization_invalid');
   const lane=auditLane({audit,plan,slot,currentPR,auditRuns,auditInventoryComplete,now});
   if(lane)return stop(lane);
-  if(!Array.isArray(plan.tasks)||plan.tasks.length===0||plan.tasks.length>manifest.maxBlocksPerNight)return stop('plan_invalid');
+  if(!Array.isArray(plan.tasks)||plan.tasks.length===0||plan.tasks.length>(auditOnly?signed.quality.maxBlocks:manifest.maxBlocksPerNight))return stop('plan_invalid');
   const ids=new Set(),paths=new Set();let priority=0;
   if(plan.tasks.some(t=>(manifest.daytimeCompleted??[]).some(c=>c.taskId===t.id)))return stop('task_already_retired');
   for(const t of plan.tasks){
@@ -148,6 +155,7 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   }
   if(plan.branch!=='codex/motil-value-'+plan.tasks[0].id)return stop('plan_invalid');
   if(!Array.isArray(open)||open.length>=100)return stop('open_inventory_invalid');
+  if(auditOnly&&open.length!==(currentPR?1:0))return stop('review_pending');
   const allowed=p=>p.number===311&&p.draft===true&&p.head?.sha===manifest.protectedDraft.head&&p.base?.ref==='main';
   const candidates=open.filter(p=>!allowed(p));
   if(candidates.some(p=>!currentPR||p.number!==currentPR.number)||candidates.length>1||
@@ -171,12 +179,14 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
     Date.parse(audit.reportGeneratedAt)+AUDIT_MAX_AGE_MS,
     slot.recovery?Date.parse(recoveryAuthorization.expiresAt):Infinity,
     manual?Date.parse(manualAuthorization.expiresAt):Infinity,
-    compact?Date.parse(capacityAuthorization.expiresAt):Infinity);
+    (compact&&(!auditOnly||signed.quality.maxBlocks===6))?Date.parse(capacityAuthorization.expiresAt):Infinity,
+    auditOnly?signed.quality.expiresAt:Infinity);
   if(deadline<=now.getTime())return stop('baseline_or_receipt_invalid');
   const recoveryEvidence={deadlineAt:new Date(deadline).toISOString(),
     ...(slot.recovery?{recovery:true}:{}),
     ...(compact?{capacityPolicy:SIX_SLOT_POLICY}:{}),
     ...(continuous?{continuousPolicy:CONTINUOUS_POLICY}:{}),
+    ...(auditOnly?{auditOnlyPolicy:AUDIT_ONLY_POLICY,auditOnlyQualityDigest:signed.qualityDigest}:{}),
     ...(manual?{manualRecovery:true,runId:plan.runId}:{})};
   if(!currentPR){
     if(candidates.length||branches[plan.tasks[0].id]||plan.tasks.some(t=>old.has(t.id)))return stop('history_or_branch_changed');
@@ -188,7 +198,8 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
       marker(currentPR.body,'MOTIL_VALUE_NIGHT').join()!==slot.night||
       marker(currentPR.body,'MOTIL_VALUE_BASE').join()!==currentMain||
       marker(currentPR.body,'MOTIL_VALUE_CAPACITY').join()!==(compact?SIX_SLOT_POLICY:'')||
-      marker(currentPR.body,'MOTIL_VALUE_CONTINUOUS').join()!==(continuous?CONTINUOUS_POLICY:''))return stop('draft_changed');
+      marker(currentPR.body,'MOTIL_VALUE_CONTINUOUS').join()!==(continuous?CONTINUOUS_POLICY:'')||
+      marker(currentPR.body,'MOTIL_VALUE_AUDIT_ONLY').join()!==(auditOnly?signed.qualityDigest:''))return stop('draft_changed');
   const done=marker(currentPR.body,'MOTIL_VALUE_TASK'),slots=marker(currentPR.body,'MOTIL_VALUE_SLOT');
   const order=continuous?plan.tasks.map((_,i)=>slot.night+'-step-'+(i+1)):[...normalHours(manifest.capacityPolicy),'03'].map(h=>slot.night+'-'+h);
   if(continuous&&(done.length!==continuousAuthorization.cursor||slots.some((s,i)=>s!==order[i])))return stop('continuous_checkpoint_mismatch');
@@ -231,11 +242,17 @@ export function continuousOfficialNext({source,checkpoint,checkpointVerified,own
     (checkpoint.active==null||checkpoint.active.taskId===task.id)&&
     (checkpoint.prNumber===null?source.currentPR==null:String(source.currentPR?.number)===checkpoint.prNumber);
   if(!samePlan)return {status:'no_action',reason:'continuous_checkpoint_unverified'};
+  if(source?.plan?.auditOnly){
+    const q=source.auditOnlyAuthorization?.quality;
+    if(!q||p.queueDigest!==q.queueDigest||p.queueDigest!==source.plan.auditOnly.queueDigest||
+       p.auditDigest!==q.auditDigest||p.authorityDigest!==q.authorityDigest||
+       p.maxBlocks!==q.maxBlocks||p.expiresAt>q.expiresAt)return stop('audit_only_checkpoint_digest_mismatch');
+  }
   const authorization={...ownerAuthorization,checkpointVerified:true,cursor:i,taskId:task.id,
     expectedHead:checkpoint.headSha,prNumber:source.currentPR?.number??null};
   const selected=chooseHourlyBlock({...source,continuousAuthorization:authorization});
   if(selected.status!=='execute')return selected;
   return {status:'execute',officialNext:{verified:true,action:selected.kind,taskId:selected.task.id,
     expectedHead:selected.parentSha,planDigest:p.planDigest,night:p.night,sha:p.sha,
-    prNumber:checkpoint.prNumber},deadlineAt:new Date(Math.min(Date.parse(selected.deadlineAt),p.deadline,p.expiresAt)).toISOString(),slot:selected.slot,branch:selected.branch,continuousPolicy:selected.continuousPolicy};
+    prNumber:checkpoint.prNumber},deadlineAt:new Date(Math.min(Date.parse(selected.deadlineAt),p.deadline,p.expiresAt)).toISOString(),slot:selected.slot,branch:selected.branch,continuousPolicy:selected.continuousPolicy,...(selected.auditOnlyPolicy?{auditOnlyPolicy:selected.auditOnlyPolicy,auditOnlyQualityDigest:selected.auditOnlyQualityDigest}:{})};
 }
