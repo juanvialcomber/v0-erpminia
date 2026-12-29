@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
   const access=await planningAccess(context);
   if(!access.canRead)return NextResponse.json({error:'No tienes acceso a la planificación general de mantenimiento.'},{status:403});
   let planningMutationReady=false;
-  if(atomicClosePreviewAllowed(process.env)){
+  if(process.env.VERCEL_ENV === 'production' || atomicClosePreviewAllowed(process.env)){
     try{const result=await context.supabase.rpc('motil_planning_preview_ready_v1');planningMutationReady=!result.error&&result.data===true;}catch{/* Fail closed; retain read-only dashboard. */}
   }
 
@@ -331,7 +331,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request:NextRequest){
- if(!atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
+ if(process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
  const context=await getOrganizationContext(request);if(!context.ok)return context.response;
  try{
   const access=await planningAccess(context);if(!access.canManageWindows)return NextResponse.json({error:'No tienes permiso para registrar ventanas de disponibilidad.'},{status:403});
@@ -345,7 +345,7 @@ export async function POST(request:NextRequest){
 }
 
 export async function PATCH(request:NextRequest){
- if(!atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
+ if(process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)){const r=atomicCloseUnavailable();return NextResponse.json(r.body,{status:r.status});}
  const context=await getOrganizationContext(request);if(!context.ok)return context.response;
  try{
   const access=await planningAccess(context);if(!access.canReplan)return NextResponse.json({error:'No tienes permiso para reprogramar esta OT.'},{status:403});

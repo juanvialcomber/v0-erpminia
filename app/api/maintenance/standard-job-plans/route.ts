@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
 
   try {
     if (action === 'apply_work_order') {
-      if (!atomicClosePreviewAllowed(process.env)) { const result=atomicCloseUnavailable(); return NextResponse.json(result.body,{status:result.status}); }
+      if (process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)) { const result=atomicCloseUnavailable(); return NextResponse.json(result.body,{status:result.status}); }
       const planId = text(body?.planId);
       const workOrderId = text(body?.workOrderId);
       if (!planId || !workOrderId) return NextResponse.json({ error: 'Selecciona plan y orden de trabajo.' }, { status: 400 });
@@ -150,4 +150,3 @@ export async function PATCH(request: NextRequest) {
     const result=standardPlanAuthoringError(error);return NextResponse.json(result.body,{status:result.status});
   }
 }
-

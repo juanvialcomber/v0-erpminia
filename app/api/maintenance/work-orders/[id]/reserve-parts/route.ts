@@ -50,7 +50,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { id: workOrderId } = await params;
   const body = (await request.json().catch(()=>null)) as PartActionPayload | null;
   if (!body || !['install','return'].includes(body.action || '')) return NextResponse.json({error:'Acción no soportada'},{status:400});
-  if (body.action === 'install' && !atomicClosePreviewAllowed(process.env)) { const unavailable=atomicCloseUnavailable();return NextResponse.json(unavailable.body,{status:unavailable.status}); }
+  if (body.action === 'install' && process.env.VERCEL_ENV !== 'production' && !atomicClosePreviewAllowed(process.env)) { const unavailable=atomicCloseUnavailable();return NextResponse.json(unavailable.body,{status:unavailable.status}); }
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
   if (access.user.id !== context.userId || access.organizationId !== context.organizationId) return NextResponse.json({error:'No se pudo comprobar la organización del usuario.'},{status:403});
@@ -160,4 +160,3 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return NextResponse.json({ error: 'No se pudo cargar la trazabilidad de repuestos.' }, { status: 500 });
   }
 }
-
