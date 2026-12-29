@@ -5,12 +5,13 @@ import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import typescript from 'typescript';
 import { isHistoricalLaudusConsumption } from '../lib/maintenance/historical-laudus-consumption.mjs';
+import { summarizeMotilOtDeliveries, motilOtDeliveryFor, motilDeliveryExceedsRequired } from '../lib/bodega/motil-ot-delivery-summary.mjs';
 
 const source = readFileSync(resolve(process.cwd(), 'app/api/bodega/maintenance-supply/route.ts'), 'utf8');
 const ORG = '2bd7fe06-8e4f-4a3a-b261-e3f5d8aa3dee';
 const PRODUCT = '22222222-2222-4222-8222-222222222222';
 
-function buildCase(stock, { historical = false, accessOrganizationId = ORG } = {}) {
+function buildCase(stock, { historical = false, accessOrganizationId = ORG, failVouchers = false } = {}) {
   const calls = [];
   const data = {
     organizations: [{ id: ORG, slug: 'n3uralia' }],
@@ -32,6 +33,13 @@ function buildCase(stock, { historical = false, accessOrganizationId = ORG } = {
       requirement_id: 'req-1', work_order_id: 'ot-1', canonical_product_id: PRODUCT,
       installed_quantity: 4, warehouse_reconciliation_status: 'pending', confirmed_at: '2026-11-20T12:00:00Z',
     }] : [],
+    warehouses: [{ id: 'wh-002', organization_id: ORG, code: '002' }],
+    warehouse_consumption_vouchers: [{ id: 'v-1', work_order_id: 'ot-1', organization_id: ORG, warehouse_id: 'wh-002', status: 'approved' }],
+    warehouse_consumption_voucher_lines: [
+      { id: 'l-1', voucher_id: 'v-1', canonical_product_id: PRODUCT, delivered: '0.100000' },
+      { id: 'l-2', voucher_id: 'v-1', canonical_product_id: PRODUCT, delivered: '0.2' },
+      { id: 'l-3', voucher_id: 'v-1', canonical_product_id: PRODUCT, delivered: '0' },
+    ],
     laudus_central_warehouse_stock_reconciliation_v1: Array.isArray(stock)
       ? stock
       : stock ? [{
@@ -42,6 +50,7 @@ function buildCase(stock, { historical = false, accessOrganizationId = ORG } = {
   };
   function from(table, schema = 'public') {
     calls.push({ table, schema });
+    if (table === 'warehouse_consumption_vouchers' && failVouchers) throw new Error('voucher read unavailable');
     const rowSet = data[table];
     if (!rowSet) throw new Error('Unexpected query: ' + table);
     const query = {
@@ -50,7 +59,7 @@ function buildCase(stock, { historical = false, accessOrganizationId = ORG } = {
       neq() { return this; },
       order() { return this; },
       limit() { return this; },
-      in(column, values) { assert.ok(['id', 'canonical_product_id', 'requirement_id'].includes(column)); assert.ok(values.length > 0); return this; },
+      in(column, values) { assert.ok(['id', 'canonical_product_id', 'requirement_id', 'work_order_id', 'voucher_id', 'status'].includes(column)); assert.ok(values.length > 0); return this; },
       maybeSingle: async () => ({ data: rowSet[0] || null, error: null }),
       then(ok, fail) { return Promise.resolve({ data: rowSet, error: null }).then(ok, fail); },
     };
@@ -72,6 +81,7 @@ function buildCase(stock, { historical = false, accessOrganizationId = ORG } = {
   modules['@/lib/bodega/replenishment-evidence'] = { readReplenishmentEvidence: async () => new Map() };
   modules['@/lib/production/engineering-plan-period.mjs'] = { currentChileDate: () => '2026-12-17' };
   modules['@/lib/maintenance/historical-laudus-consumption.mjs'] = { isHistoricalLaudusConsumption };
+  modules['@/lib/bodega/motil-ot-delivery-summary.mjs'] = { summarizeMotilOtDeliveries, motilOtDeliveryFor, motilDeliveryExceedsRequired };
   runInNewContext(output.outputText, {
     module, exports: module.exports,
     require(name) { if (!modules[name]) throw new Error('Unexpected module ' + name); return modules[name]; },
@@ -172,4 +182,24 @@ test('an inconsistent access organization is rejected before any inventory query
   const result = await GET({});
   assert.equal(result.status, 403);
   assert.equal(calls.length, 0);
+});
+
+test('MOTIL real voucher deliveries enrich OT material rows without treating them as installed or touching stock', async () => {
+  const { GET } = buildCase('matched');
+  const result = await GET({});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.rows[0].motilDeliveryState, 'verified');
+  assert.equal(result.body.rows[0].motilDeliveredQuantity, '0.3');
+  assert.equal(result.body.rows[0].motilDeliveredLineCount, 2);
+  assert.equal(result.body.rows[0].motilDeliveryExceedsRequired, false);
+  assert.match(result.body.motilDeliveryQuantityMeaning, /Retiro fisico registrado/);
+});
+
+test('unavailable MOTIL voucher reads never become a false zero and never break existing maintenance rows', async () => {
+  const { GET } = buildCase('matched', { failVouchers: true });
+  const result = await GET({});
+  assert.equal(result.status, 200);
+  assert.equal(result.body.rows.length, 1);
+  assert.equal(result.body.rows[0].motilDeliveryState, 'unavailable');
+  assert.equal(result.body.rows[0].motilDeliveredQuantity, null);
 });

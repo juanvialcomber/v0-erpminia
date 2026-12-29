@@ -6,6 +6,7 @@ import { MODULE_KEYS, requireModuleAccess } from '@/lib/api/module-access';
 import { readReplenishmentEvidence } from '@/lib/bodega/replenishment-evidence';
 import { currentChileDate } from '@/lib/production/engineering-plan-period.mjs';
 import { isHistoricalLaudusConsumption } from '@/lib/maintenance/historical-laudus-consumption.mjs';
+import { summarizeMotilOtDeliveries, motilOtDeliveryFor, motilDeliveryExceedsRequired, type MotilOtDeliverySummaryMap } from '@/lib/bodega/motil-ot-delivery-summary.mjs';
 
 type RequirementRow = {
   id: string;
@@ -46,6 +47,46 @@ type WorkOrderRow = {
   priority: string | null;
   scheduled_date: string | null;
 };
+
+async function readMotilOtDeliveries(supabase: any, org: string, workOrderIds: string[]): Promise<MotilOtDeliverySummaryMap | null> {
+  try {
+    if (!workOrderIds.length) return summarizeMotilOtDeliveries([]);
+    const warehouse = await supabase.from('warehouses').select('id')
+      .eq('organization_id', org).eq('code', '002').maybeSingle();
+    if (warehouse.error || !warehouse.data?.id) return null;
+    const warehouseId = warehouse.data.id;
+    const voucherIds: string[] = [];
+    const workOrderByVoucher = new Map<string, string>();
+    for (let offset = 0; offset < workOrderIds.length; offset += 100) {
+      const res = await supabase.from('warehouse_consumption_vouchers')
+        .select('id,work_order_id', { count: 'exact' })
+        .eq('organization_id', org).eq('warehouse_id', warehouseId)
+        .in('status', ['approved', 'delivered'])
+        .in('work_order_id', workOrderIds.slice(offset, offset + 100)).limit(2000);
+      if (res.error || !Array.isArray(res.data) || res.data.length >= 2000 || (res.count != null && res.count !== res.data.length)) return null;
+      for (const row of res.data) {
+        if (!row.id || !row.work_order_id) continue;
+        voucherIds.push(String(row.id));
+        workOrderByVoucher.set(String(row.id), String(row.work_order_id));
+      }
+    }
+    const normalized: Array<{ work_order_id: string; canonical_product_id: string; delivered: string | null }> = [];
+    for (let offset = 0; offset < voucherIds.length; offset += 100) {
+      const res = await supabase.from('warehouse_consumption_voucher_lines')
+        .select('voucher_id,canonical_product_id,delivered:delivered::text')
+        .in('voucher_id', voucherIds.slice(offset, offset + 100)).limit(5000);
+      if (res.error || !Array.isArray(res.data) || res.data.length >= 5000) return null;
+      for (const line of res.data) {
+        const workOrderId = workOrderByVoucher.get(String(line.voucher_id));
+        if (!workOrderId || !line.canonical_product_id) continue;
+        normalized.push({ work_order_id: workOrderId, canonical_product_id: String(line.canonical_product_id), delivered: line.delivered == null ? null : String(line.delivered) });
+      }
+    }
+    return summarizeMotilOtDeliveries(normalized);
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(request: NextRequest) {
   const access = await requireModuleAccess(request, MODULE_KEYS.BODEGA_INVENTARIO);
@@ -126,6 +167,7 @@ export async function GET(request: NextRequest) {
     const declarationsByRequirement = new Map(
       declarationChunks.map((row) => [row.requirement_id, row]),
     );
+    const motilDeliveries = await readMotilOtDeliveries(context.supabase, context.organizationId, workOrderIds);
 
     const workOrders = new Map((workOrdersResult.data || []).map((row: WorkOrderRow) => [row.id, row]));
     const products = new Map((productsResult.data || []).map((row: any) => [row.id, row]));
@@ -155,6 +197,7 @@ export async function GET(request: NextRequest) {
         requiredQuantity: requirement.quantity_required,
         installedQuantity: declaration?.installed_quantity, confirmedAt: declaration?.confirmed_at,
       });
+      const motilEntry = motilDeliveries ? motilOtDeliveryFor(motilDeliveries, workOrder.id, product.id) : null;
       const observations = stockByProduct.get(requirement.canonical_product_id) || [];
       const ambiguous = observations.length > 1 ||
         observations.some((row) => row.product_reconciliation_status === 'identity_conflict');
@@ -172,6 +215,10 @@ export async function GET(request: NextRequest) {
         productName: product.name,
         unit: product.unit || (observation?.product_reconciliation_status === 'identity_conflict' ? null : observation?.unit_of_measure) || null,
         quantityRequired: Number(requirement.quantity_required || 0),
+        motilDeliveryState: motilDeliveries ? 'verified' as const : 'unavailable' as const,
+        motilDeliveredQuantity: motilEntry ? motilEntry.quantity : null,
+        motilDeliveredLineCount: motilEntry ? motilEntry.lineCount : 0,
+        motilDeliveryExceedsRequired: motilEntry ? motilDeliveryExceedsRequired(motilEntry.quantity, requirement.quantity_required) : false,
         historicalQuantityAvailable: requirement.quantity_available === null ? null : Number(requirement.quantity_available),
         historicalShortage: requirement.quantity_shortage === null ? null : Number(requirement.quantity_shortage),
         requirementStatus: requirement.status,
@@ -212,6 +259,7 @@ export async function GET(request: NextRequest) {
       readOnly: true,
       installationQuantityMeaning: 'Cantidad declarada instalada por supervisión. No representa retiro, vale ni descuento de inventario. El consumo histórico considerado en Laudus no genera una nueva obligación ni acredita un movimiento individual.',
       stockQuantityMeaning: 'Saldo observado exclusivamente en Laudus Bodega Central (002); no representa una reserva ni disponibilidad para retirar.',
+      motilDeliveryQuantityMeaning: 'Retiro fisico registrado como delivered en lineas de vales MOTIL de Bodega Central (002) en estados approved o delivered. Es retiro de bodega, no instalacion declarada ni reserva; la lectura no modifica stock.'
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     // Report the PostgREST error code in server logs, never in the user-facing
