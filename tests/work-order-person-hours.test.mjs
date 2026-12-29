@@ -26,10 +26,17 @@ test('missing support hours are not presumed equal to the duration or labeled ze
   assert.equal(hh(null).hasHours,false);
 });
 
+test('database timer hours with full precision round to centihours instead of becoming missing',()=>{
+  assert.equal(hh('2.2538888888888889').rows[0].hours,2.25);
+  assert.equal(hh('1.4108333333333333').rows[0].hours,1.41);
+  assert.equal(hh('2.2650000000000000',[{person_id:helper,full_name:'Apoyo',worked_hours:1.2345}],[{technician_id:helper,hours:'2.5000',ended_at:'2026-12-28T12:00:00Z'}]).rows[1].hours,2.5);
+  assert.equal(parseWorkOrderSupportHours('2.2538888888888889'),null);
+});
+
 test('canonical closed labor entries win per person and open entries remain pending',()=>{
   const end='2026-12-22T12:10:00Z';
-  const result=hh(4,[{...roster[0],worked_hours:4}],[
-    {technician_id:primary,hours:3,ended_at:end},
+  const result=hh(4,[{...roster[0],worked_hours:4}],[{
+    technician_id:primary,hours:3,ended_at:end},
     {technician_id:helper,hours:1.25,ended_at:end},
     {technician_id:helper,hours:0.75,ended_at:end},
     {technician_id:helper,hours:null,ended_at:null},
@@ -57,10 +64,11 @@ test('report reads separate hours and writes only the guarded support roster, ne
   const panel=readFileSync('components/maintenance/work-order-execution-panel.tsx','utf8');
   assert.match(route,/summarizeWorkOrderPersonHours/);
   assert.match(route,/body\.action === 'set_support_hours'/);
+  assert.match(route,/motil_can_manage_work_order_support_v1/);
   const block=route.slice(route.indexOf("if (body.action === 'add_support'"),route.indexOf("if (body.action === 'install_part'"));
-  const atomic=readFileSync('docs/production/sql/maintenance-support-writers-v2.review.sql','utf8');
+  const atomic=readFileSync('supabase/migrations/20261229153000_work_order_support_and_hours_access_fix.sql','utf8');
   assert.match(block,/motil_change_work_order_support_preview_v2/);
-  assert.match(atomic,/motil_lock_execution_writer_v1/);
+  assert.match(atomic,/motil_can_manage_work_order_support_v1\(p_org,p_ot,a\)/);
   assert.match(atomic,/SUPPORT_HAS_CANONICAL_LABOR/);
   assert.match(atomic,/SET support_people=next_roster/);
   assert.doesNotMatch(atomic,/SET[^;]*actual_duration_hours/i);

@@ -224,6 +224,12 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
           onWorkOrderChange={mutate}
         />
         <div className="mx-auto w-full max-w-xl space-y-4">
+          <details open className="rounded-lg border bg-card p-3">
+            <summary className="cursor-pointer text-sm font-medium">Personas, horas y recursos de la OT</summary>
+            <div className="mt-3">
+              <WorkOrderExecutionPanel workOrderId={id} canEditMeters={canEdit} onMetersSaved={mutate} readOnly={workOrder.status === 'completed' || workOrder.status === 'closed'} equipmentLabel={formatAssetIdentity(workOrder.asset_name, workOrder.asset_code) || (workOrder.work_type === 'general' ? 'Trabajo general del taller, sin equipo' : 'Equipo sin identificar')} />
+            </div>
+          </details>
           <WorkOrderFluidUsagePanel workOrderId={id} />
         <WorkOrderWastePanel workOrderId={id} />
           <WorkOrderEvidenceAndApproval workOrderId={id} status={workOrder.status} />
@@ -497,4 +503,3 @@ export function WorkOrderDetail({ locale, dictionary }: { locale: Locale; dictio
     </details>
   </div>;
 }
-

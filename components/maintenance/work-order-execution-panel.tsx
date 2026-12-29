@@ -319,7 +319,7 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
           {personHours && personHours.rows.length > 0 ? (
             <section aria-label="Horas-hombre por persona" className="space-y-3 rounded-lg border p-4">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div><p className="text-xs text-muted-foreground">Duración de la OT</p><p className="font-semibold">{durationLabel(workOrder.actual_duration_hours)}</p></div>
+                <div><p className="text-xs text-muted-foreground">Duración de la OT (cronómetro)</p><p className="font-semibold">{durationLabel(typeof data?.timerHours === "number" ? data.timerHours : workOrder.actual_duration_hours)}</p></div>
                 <div><p className="text-xs text-muted-foreground">{personHours.pending > 0 ? 'HH registradas (parcial)' : 'Total horas-hombre'}</p>
                   <p className="font-semibold">{personHours.hasHours ? formatHH(personHours.total) : 'Sin registrar'}</p></div>
               </div>
@@ -342,6 +342,7 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
                   ) : null}
                 </li>;
               })}</ul>
+              <p className="text-xs text-muted-foreground">Duración de la OT es tiempo de reloj del cronómetro; Total HH suma las horas de cada persona que participó. Ingresa las horas de cada apoyo en su fila con Guardar HH.</p>
               {personHours.pending > 0 ? <p className="text-xs text-muted-foreground">No se presumen horas de personas sin registro.</p> : null}
             </section>
           ) : null}
@@ -519,4 +520,3 @@ export function WorkOrderExecutionPanel({ workOrderId, equipmentLabel, readOnly 
     </div>
   );
 }
-
