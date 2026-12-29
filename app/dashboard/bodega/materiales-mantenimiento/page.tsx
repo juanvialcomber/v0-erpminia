@@ -102,7 +102,7 @@ function dateLabel(value: string | null | undefined) {
 
 function timeLabel(value: string | null | undefined) {
   if (!value) return 'Sin sincronización';
-  return new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'America/Santiago' }).format(new Date(value));
+  return new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santiago' }).format(new Date(value));
 }
 
 const replenishmentLabels: Record<Replenishment['state'], string> = {
