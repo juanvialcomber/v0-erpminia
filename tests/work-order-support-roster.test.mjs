@@ -37,12 +37,12 @@ test('writing a support requires existing execution permissions, same organizati
   const post = route.slice(route.indexOf('export async function POST'));
   const supports = post.slice(0, post.indexOf("if (body.action === 'install_part'"));
   assert.match(supports, /requireModuleAccess\(request, MODULE_KEYS\.MANT_OPERACIONES, true\)/);
-  assert.match(supports, /requireAssignedMaintenanceExecution\(context, id\)/);
-  const sql=path('docs/production/sql/maintenance-support-writers-v2.review.sql');
+  assert.match(supports, /motil_can_manage_work_order_support_v1/);
+  const sql=path('supabase/migrations/20261229153000_work_order_support_and_hours_access_fix.sql');
   const checker=path('docs/production/sql/maintenance-plan-runtime-writers-v2.review.sql');
   const site=path('docs/production/sql/maintenance-workshop-scope-v2.review.sql');
   assert.match(supports,/motil_change_work_order_support_preview_v2/);
-  assert.match(sql,/motil_lock_execution_writer_v1\(p_org,p_ot\)/);
+  assert.match(sql,/motil_can_manage_work_order_support_v1\(p_org,p_ot,a\)/);
   assert.match(checker,/w.status,\x27\x27\)\) NOT IN/);
   assert.match(site,/motil_lock_execution_writer_v1/);
   assert.match(sql,/organization_id=p_org AND id=p_person AND employment_status='active'/);
