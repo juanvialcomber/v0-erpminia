@@ -9,10 +9,10 @@ import { getMaintenanceWorkOrderScope, requireOperationalMaintenanceWorkOrder } 
 import { requireAssignedMaintenanceExecution } from '@/lib/maintenance/work-order-execution-access';
 import { summarizeWorkOrderPersonHours } from '@/lib/maintenance/work-order-person-hours.mjs';
 import { isWorkOrderSupportId, readWorkOrderSupport } from '@/lib/maintenance/work-order-support.mjs';
-import { filterAssigneesForWorkshop, resolveWorkshopHeadScope, workshopHeadCanAccessOrder } from '@/lib/maintenance/workshop-site-scope';
+import { filterAssigneesForWorkshop, resolveWorkshopHeadScope } from '@/lib/maintenance/workshop-site-scope';
 
 const SUPPORT_LOCKED = new Set(['completed', 'closed', 'cancelled', 'canceled']);
-const ORDER_FIELDS = 'id, work_order_number, title, description, status, assigned_to_name, assigned_person_id, workshop_site, scheduled_date, start_date, completion_date, actual_duration_hours, down_time_hours, root_cause, preventive_actions, canonical_asset_id, meter_reading, meter_unit, meter_exit_reading';
+const ORDER_FIELDS = 'id, work_order_number, title, description, status, assigned_to_name, assigned_person_id, workshop_site, scheduled_date, start_date, completion_date, actual_duration_hours, down_time_hours, root_cause, preventive_actions, canonical_asset_id, meter_reading, meter_unit, meter_exit_reading, total_timer_seconds, total_timer_minutes, timer_status, timer_start_time';
 
 function missingSupportColumn(error: { code?: string; message?: string } | null) {
   return !!error && ['42703', 'PGRST204'].includes(error.code || '') && /\bsupport_people\b/.test(error.message || '');
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         .select(ORDER_FIELDS).eq('organization_id', context.organizationId).eq('id', id).maybeSingle();
       return { ...legacy, data: legacy.data ? { ...legacy.data, support_people: [] } : null, supportAvailable: false };
     };
-    const [orderResult, partsResult, laborResult, servicesResult, eventsResult, costsResult, snapshotResult, materialsResult, approvalResult , closeEventResult] = await Promise.all([
+    const [orderResult, partsResult, laborResult, servicesResult, eventsResult, costsResult, snapshotResult, materialsResult, approvalResult , closeEventResult, supportPermResult] = await Promise.all([
       readExecutionOrder(),
       context.supabase.from('work_order_parts').select('*, stock:warehouse_stock(id, part_code, part_name, unit_cost)').eq('organization_id', context.organizationId).eq('work_order_id', id).order('created_at', { ascending: false }),
       context.supabase.from('work_order_labor_entries').select('*').eq('organization_id', context.organizationId).eq('work_order_id', id).order('created_at', { ascending: false }),
@@ -67,6 +67,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       context.supabase.from('work_order_material_requirements').select('id,canonical_product_id,quantity_required,quantity_available,quantity_shortage,status,notes').eq('organization_id', context.organizationId).eq('work_order_id', id),
       context.supabase.from('work_order_supervisor_reviews').select('id,status,reviewed_by_name,reviewed_at,decision_note').eq('organization_id',context.organizationId).eq('work_order_id',id).order('reviewed_at',{ascending:false}).limit(1),
       context.supabase.from('work_order_events').select('id,payload').eq('organization_id',context.organizationId).eq('work_order_id',id).eq('event_type','work_order_closed').order('id',{ascending:false}).limit(1),
+      context.supabase.rpc('motil_can_manage_work_order_support_v1',{ p_org: context.organizationId, p_ot: id, p_actor: context.userId }),
     ]);
 
     const firstError = orderResult.error || partsResult.error || laborResult.error || servicesResult.error || eventsResult.error || costsResult.error || snapshotResult.error || materialsResult.error || approvalResult.error || closeEventResult.error;
@@ -123,21 +124,32 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       latest_snapshot: snapshot,
     };
 
-    const canAccessExecution = context.role !== 'tecnico' || assignedExecution?.ok === true;
+    const canManageSupport = supportPermResult?.data === true;
+    const canAccessExecution = context.role !== 'tecnico' || assignedExecution?.ok === true || canManageSupport;
     const canWriteExecution = access.canWrite && scope === 'operational' && canAccessExecution;
     const canChangeOpenOrder = orderResult.supportAvailable && canWriteExecution && !SUPPORT_LOCKED.has(orderResult.data.status);
     const workshopScope = canChangeOpenOrder ? await resolveWorkshopHeadScope(context) : null;
-    const canEditSupport = !!workshopScope && workshopHeadCanAccessOrder(workshopScope, orderResult.data);
+    const canEditSupport = canChangeOpenOrder && canManageSupport;
+    const timerBaseSeconds = Number(orderResult.data.total_timer_seconds ?? (Number(orderResult.data.total_timer_minutes || 0) * 60) ?? 0);
+    let liveTimerSeconds = Number.isFinite(timerBaseSeconds) ? timerBaseSeconds : 0;
+    if (orderResult.data.timer_status === 'running' && orderResult.data.timer_start_time) {
+      const startedMs = Date.parse(orderResult.data.timer_start_time);
+      if (Number.isFinite(startedMs) && Date.now() > startedMs) liveTimerSeconds += Math.floor((Date.now() - startedMs) / 1000);
+    }
+    const rawFallbackHours = Number(orderResult.data.actual_duration_hours);
+    const timerHours = Math.round((liveTimerSeconds > 0 || orderResult.data.timer_status === 'running'
+      ? liveTimerSeconds / 3600 : (Number.isFinite(rawFallbackHours) ? rawFallbackHours : 0)) * 100) / 100;
     const supportRoster = readWorkOrderSupport(orderResult.data.support_people);
     const personHours = canAccessExecution ? summarizeWorkOrderPersonHours({
       responsibleId: orderResult.data.assigned_person_id, responsibleName: orderResult.data.assigned_to_name,
-      actualHours: orderResult.data.actual_duration_hours, support: supportRoster, labor: laborResult.data || [],
+      actualHours: timerHours, support: supportRoster, labor: laborResult.data || [],
     }) : null;
     return NextResponse.json({
       personHours,
+      timerHours,
       workOrder: { ...orderResult.data, support_people: canAccessExecution ? readWorkOrderSupport(orderResult.data.support_people) : [] },
       canEditSupport,
-      supportCandidates: canEditSupport && workshopScope ? filterAssigneesForWorkshop(workshopScope, workers || []) : [],
+      supportCandidates: canEditSupport && workshopScope?.isWorkshopHead ? filterAssigneesForWorkshop(workshopScope, workers || []) : canEditSupport ? (workers || []) : [],
       parts: partsResult.data || [],
       materialRequirements: enrichedMaterials,
       supervisorReview: approvalResult.data?.[0] || null,
@@ -165,13 +177,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   try {
     const guard = await requireOperationalMaintenanceWorkOrder(context.supabase, context.organizationId, id);
-    if (context.role === 'tecnico') {
-      const assignedExecution = await requireAssignedMaintenanceExecution(context, id);
-      if (!assignedExecution.ok) return assignedExecution.response;
-    }
     if (!guard.ok) return NextResponse.json({ error: guard.error, record_scope: guard.scope }, { status: guard.status });
 
     const body = (await request.json()) as ExecutionPayload;
+    const isSupportOrLabor = ['add_support', 'remove_support', 'set_support_hours', 'add_labor'].includes(String(body.action || ''));
+    if (context.role === 'tecnico' && !isSupportOrLabor) {
+      const assignedExecution = await requireAssignedMaintenanceExecution(context, id);
+      if (!assignedExecution.ok) return assignedExecution.response;
+    }
+    if (isSupportOrLabor) {
+      const perm = await context.supabase.rpc('motil_can_manage_work_order_support_v1', { p_org: context.organizationId, p_ot: id, p_actor: context.userId });
+      if (perm.error || perm.data !== true) return NextResponse.json({ error: 'Solo la persona asignada o un jefe de mantención/taller autorizado puede gestionar personas y horas en una OT abierta.' }, { status: 403 });
+    }
 
     if (body.action === 'add_support' || body.action === 'remove_support' || body.action === 'set_support_hours') {
       if (!isWorkOrderSupportId(body.technicianId) || (body.supportHours!==undefined && !['number','string'].includes(typeof body.supportHours))) return NextResponse.json({ error: 'Selecciona una persona y horas válidas.' }, { status: 400 });
