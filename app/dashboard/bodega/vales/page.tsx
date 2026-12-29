@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import {checkVoucherDeliveryQuantity,voucherLineProgress} from '@/lib/bodega/voucher-quantity.mjs';
 import {parseVoucherFolio,voucherIsExpired} from '@/lib/bodega/voucher-queue.mjs';
+import {parseVoucherQrLink} from '@/lib/bodega/voucher-qr-link.mjs';
+import {VoucherQrScanner} from '@/components/bodega/voucher-qr-scanner';
 import {createVoucherAttemptGuard,voucherAttemptOutcome,type VoucherAttempt,type VoucherOutcome} from '@/lib/bodega/voucher-attempt.mjs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -124,7 +126,7 @@ export default function ValesPage() {
   }
  }
  async function findProducts(){const version=++searchVersion.current;try{const d=await fetcher('/api/bodega/vales?mode=catalog&q='+encodeURIComponent(search)+'&workOrderId='+encodeURIComponent(order));if(version===searchVersion.current)setProducts(d.rows||[]);}catch(e){setMessage(e instanceof Error?e.message:'No se pudo buscar.');}}
- function scan(value:string){try {const url=new URL(value,window.location.origin);if(url.origin!==window.location.origin||url.pathname!=='/dashboard/bodega/vales')throw new Error();const ref=url.searchParams.get('qr');if(!ref)throw new Error();setFolio('');setFolioError('');setQr(ref);}catch{setMessage('Abre el enlace QR del vale de MOTIL.');}}
+ function scan(value:string){const parsed=parseVoucherQrLink(value,window.location.origin);if(!parsed.ok||!parsed.ref){setMessage(parsed.error||'Abre el enlace QR del vale de MOTIL.');return;}setFolio('');setFolioError('');setMessage('');setQr(parsed.ref);}
  function searchFolio(){
   const found=parseVoucherFolio(folioInput);
   if(!found){setFolioError('Escribe un folio válido, por ejemplo VC-000042.');return;}
@@ -141,7 +143,7 @@ export default function ValesPage() {
   {pendingAttempt&&<div role="alert" className="rounded-md border border-amber-500/50 bg-amber-50 p-3 text-sm text-amber-950"><p>Hay una acción sin resultado confirmado. No se iniciará otra hasta resolver este intento. Reintenta exactamente la misma acción sin cambiar cantidades o receptor.</p><Button type="button" variant="outline" className="mt-2" disabled={busy} onClick={()=>void command(pendingAttempt.action,pendingAttempt.payload,true)}>Reintentar intento anterior</Button></div>}
   {!data.settings.deliveries_enabled&&<p className="text-sm text-muted-foreground">Puedes preparar y revisar vales. La entrega queda pendiente de habilitar el inventario verificado.</p>}
   {(data.access.can_approve||data.access.can_deliver)&&data.settings.weekend_authorizations===false&&['Sat','Sun'].includes(new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'America/Santiago'}).format(new Date()))&&<p role="status" className="rounded-md border px-3 py-2 text-sm">Aprobaciones y entregas de fin de semana no están habilitadas. Puedes preparar solicitudes.</p>}
-  <details open={data.access.can_deliver||undefined} className="border rounded-lg p-4"><summary className="cursor-pointer font-medium">Buscar vale con QR</summary><p className="text-sm my-3">Escanea el QR con la cámara del teléfono para abrir el vale o pega el enlace desde un lector.</p><form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);scan(String(f.get('link')||''));}} className="flex gap-2"><Input name="link" aria-label="Enlace del vale QR" placeholder="Enlace del vale" required/><Button variant="outline">Buscar</Button></form>{qr&&<Button variant="ghost" onClick={()=>setQr('')}>Ver todos mis vales</Button>}</details>
+  <details open={data.access.can_deliver||undefined} className="border rounded-lg p-4"><summary className="cursor-pointer font-medium">Buscar vale con QR</summary><p className="text-sm my-3">Escanea con la cámara aquí en la página, usa la cámara del teléfono o pega el enlace desde un lector.</p><div className="mb-3"><VoucherQrScanner onDetected={value=>scan(value)}/></div><form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);scan(String(f.get('link')||''));}} className="flex gap-2"><Input name="link" aria-label="Enlace del vale QR" placeholder="Enlace del vale" required/><Button variant="outline">Buscar</Button></form>{qr&&<Button variant="ghost" onClick={()=>setQr('')}>Ver todos mis vales</Button>}</details>
   {creating&&<form className="space-y-4 border rounded-lg p-4" onSubmit={e=>{e.preventDefault();command('create',{warehouseId:data.warehouses[0]?.id,workOrderId:order,receiverId:receiver,reason,lines:lines.map(l=>({productId:l.id,quantity:l.quantity}))});}}>
    <h2 className="text-lg font-semibold">Nueva solicitud</h2>
    <Label htmlFor="order">Orden de trabajo</Label><select id="order" className="w-full border rounded bg-background p-2" required value={order} onChange={e=>{setOrder(e.target.value);setProducts([]);setSearch('');}}><option value="">Selecciona una OT</option>{data.orders.map(o=><option key={o.id} value={o.id}>{o.work_order_number} · {o.title}</option>)}</select>

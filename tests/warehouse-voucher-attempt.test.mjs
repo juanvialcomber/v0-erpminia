@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import typescript from 'typescript';
 import { createVoucherAttemptGuard, voucherAttemptOutcome } from '../lib/bodega/voucher-attempt.mjs';
 import { voucherInput, uuid } from '../lib/bodega/voucher-input.mjs';
+import { parseVoucherQrLink } from '../lib/bodega/voucher-qr-link.mjs';
 
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const original={voucherId:id(1),lineId:id(2),qrReference:id(3),receiverId:id(4),physicalConfirmed:true,quantity:'1'};
@@ -95,6 +96,8 @@ function formFixture({failRefresh=false}={}){
   '@/lib/bodega/voucher-attempt.mjs':{createVoucherAttemptGuard,voucherAttemptOutcome},
   '@/lib/bodega/voucher-quantity.mjs':{checkVoucherDeliveryQuantity:()=> 'valid',voucherLineProgress:()=>null},
   '@/lib/bodega/voucher-queue.mjs':{parseVoucherFolio:()=>null,voucherIsExpired:()=>false},
+  '@/lib/bodega/voucher-qr-link.mjs':{parseVoucherQrLink},
+  '@/components/bodega/voucher-qr-scanner':{VoucherQrScanner:()=>null},
   '@/components/ui/button':primitive,'@/components/ui/input':primitive,'@/components/ui/label':primitive,
  };
  const globals={
