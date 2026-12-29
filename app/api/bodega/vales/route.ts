@@ -80,6 +80,19 @@ export async function GET(request: NextRequest) {
         else stockContext = new Map((snapshot.data || []).map(row => [row.canonical_product_id, row]));
       }
 
+      const motilStockByProduct = new Map<string, { onHand: string | number | null; reserved: string | number | null; available: string | number | null }>();
+      let motilStockUnavailable = false;
+      if (productIds.length) {
+        const motilOpen = await db.from('bodega_motil_pilot_stock_v1')
+          .select('canonical_product_id,quantity_on_hand,quantity_reserved,quantity_available')
+          .eq('organization_id', org)
+          .in('canonical_product_id', productIds);
+        if (motilOpen.error) motilStockUnavailable = true;
+        else for (const row of motilOpen.data || []) motilStockByProduct.set(row.canonical_product_id, {
+          onHand: row.quantity_on_hand, reserved: row.quantity_reserved, available: row.quantity_available,
+        });
+      }
+
       const workOrderId = request.nextUrl.searchParams.get('workOrderId');
       const duplicateByProduct = new Map<string, Array<{ folio: number; status: string; remainingQuantity: string | number }>>();
       let duplicateCheckUnavailable = false;
@@ -111,6 +124,10 @@ export async function GET(request: NextRequest) {
         inventoryContext: stockContextUnavailable
           ? { reconciliation_state: 'source_unavailable', operational_quantity: null, legacy_motil_quantity: null, quantity_delta: null, laudus_stock_date: null, laudus_synced_at: null }
           : stockContext.get(product.id) || { reconciliation_state: 'missing_source', operational_quantity: null, legacy_motil_quantity: null, quantity_delta: null, laudus_stock_date: null, laudus_synced_at: null },
+        motilStockStatus: motilStockUnavailable ? 'unknown' : motilStockByProduct.has(product.id) ? 'opened' : 'not_opened',
+        motilOnHand: motilStockByProduct.get(product.id)?.onHand ?? null,
+        motilReserved: motilStockByProduct.get(product.id)?.reserved ?? null,
+        motilAvailable: motilStockByProduct.get(product.id)?.available ?? null,
         duplicateWorkOrderId: workOrderId && uuid(workOrderId) ? workOrderId : null,
         duplicateCheckUnavailable,
         existingVouchers: duplicateByProduct.get(product.id) || [],
