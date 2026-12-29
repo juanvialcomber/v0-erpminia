@@ -71,7 +71,7 @@ test('fresh exact SHA, bounded approval, owner proof, signed permit and pinned s
     assert.equal(buildDaytimePlan(makeSource({permitPatch:p})).status,'no_action');
 });
 test('requires exact real audit-only report, intent receipt, attempt and full ten-control result',()=>{
-  const c=makeClaimed(makeSource()),a=c.daytimeAuthorization;
+  const c=makeClaimed(makeSource());
   for(const p of [{attempt:2},{sha:old},{triggeringActorId:'222'},{headBranch:'other'},{workflow:'.github/workflows/motil-nightly-quality.yml'},{workflowId:'1'},{nonce:leaseId},{reportUploaded:false},{allTenChecksPassed:false},{conclusion:'failure'}])
     deny({...c,audit:{...audit,...p}},'daytime_receipt_invalid');
   deny(withAuth(c,{auditArtifactsVerified:false}),'daytime_receipt_invalid');
