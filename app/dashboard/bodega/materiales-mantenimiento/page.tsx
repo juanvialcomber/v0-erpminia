@@ -70,6 +70,10 @@ const fetcher = async (url: string): Promise<ResponseData> => {
   return payload as ResponseData;
 };
 
+const motilQuantity = (value: string | null | undefined, unit: string | null) => value == null
+  ? 'No verificado'
+  : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 6 }).format(Number(value)) + (unit ? ' ' + unit : '');
+
 const quantity = (value: number | null, unit: string | null) => value === null
   ? 'Sin coincidencia actual'
   : new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(value) + (unit ? ' ' + unit : '');
@@ -246,7 +250,7 @@ export default function BodegaMaintenanceSupplyPage() {
             <div className="rounded-md bg-muted/30 p-3"><p className="text-xs text-muted-foreground">Último dato de stock</p><p className="mt-1 font-medium">{timeLabel(row.stockSyncedAt)}</p></div>
           </div>
           <div className="mt-3 rounded-md border border-border bg-muted/20 p-3 text-xs space-y-1">
-            <p className="font-medium">Entregado por vales MOTIL: {row.motilDeliveryState === 'verified' && row.motilDeliveredQuantity != null ? quantity(Number(row.motilDeliveredQuantity), row.unit) : 'No verificado'}</p>
+            <p className="font-medium">Entregado por vales MOTIL: {row.motilDeliveryState === 'verified' ? motilQuantity(row.motilDeliveredQuantity, row.unit) : 'No verificado'}</p>
             {row.motilDeliveryState === 'verified'
               ? <p className="text-muted-foreground">Retiro real registrado en Bodega Central ({row.motilDeliveredLineCount ?? 0} líneas con retiro). No equivale por sí solo a instalación declarada ni ajusta stock al leer esta vista. <Link className="text-primary underline" prefetch={false} href="/dashboard/bodega/vales">Ver vales</Link></p>
               : <p className="text-amber-800">No se pudo verificar el detalle de vales; no se muestra cero como sustituto. <Link className="text-primary underline" prefetch={false} href="/dashboard/bodega/vales">Revisar en vales</Link></p>}
