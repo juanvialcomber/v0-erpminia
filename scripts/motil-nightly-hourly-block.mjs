@@ -5,6 +5,7 @@ const SHA=/^[a-f0-9]{40}$/;
 const marker=(body,key)=>String(body??'').split(/\r?\n/).filter(line=>line.startsWith(key+'=')).map(line=>line.slice(key.length+1));
 const stop=reason=>({status:'no_action',reason});
 
+export const CONTINUOUS_POLICY='continuous-v1';
 const normalHours=policy=>policy===SIX_SLOT_POLICY?['23','23-45','00','00-45','01','01-45']:['23','00','01'];
 export function chileSlot(now,{includeRecovery=false,capacityPolicy}={}){
   if(!(now instanceof Date)||!Number.isFinite(now.getTime())||
@@ -42,6 +43,27 @@ function recoveryValid(auth,slot,plan,audit,now,currentMain){
   return auth?.ownerApproved===true&&auth.night===slot.night&&auth.runId===plan.runId&&auth.baseSha===currentMain&&
     auth.manifestDigest===plan.manifestDigest&&Number.isFinite(expires)&&now.getTime()<expires&&
     auditNight(expires-1)===slot.night&&receiptValid(slot,plan,audit,now);
+}
+
+// Inert candidate: callers must independently verify the owner's exact
+// authority AND the persisted coordinator checkpoint. Neither flag is a
+// receipt, and no production scheduler currently supplies this policy.
+function continuousSlot(auth,slot,plan,audit,now,currentMain,currentPR){
+  if(!slot||slot.recovery||plan?.capacityPolicy!==SIX_SLOT_POLICY||
+    auth?.policy!==CONTINUOUS_POLICY||auth.checkpointVerified!==true||
+    !recoveryValid(auth,slot,plan,audit,now,currentMain))return null;
+  if(!Array.isArray(plan.tasks))return null;
+  const cursor=auth.cursor, expectedHead=currentPR?.head?.sha??currentMain;
+  if(!Number.isSafeInteger(cursor)||cursor<0||cursor>=plan.tasks?.length||cursor>=6||
+    auth.expectedHead!==expectedHead||auth.taskId!==plan.tasks[cursor]?.id||
+    (currentPR?auth.prNumber!==currentPR.number||cursor===0:auth.prNumber!==null||cursor!==0))return null;
+  const label=slot.slot.slice(slot.night.length+1),position=normalHours(SIX_SLOT_POLICY).indexOf(label);
+  if(position<0)return null;
+  const deadline=Date.parse(slot.deadlineAt)+(5-position)*30*60000;
+  // Never extend beyond the final natural window, including a DST anomaly.
+  const final=chileSlot(new Date(deadline-1),{capacityPolicy:SIX_SLOT_POLICY});
+  if(final?.night!==slot.night||final.slot!==slot.night+'-01-45')return null;
+  return {night:slot.night,slot:slot.night+'-step-'+(cursor+1),deadlineAt:new Date(Math.min(deadline,Date.parse(auth.expiresAt))).toISOString()};
 }
 
 // REST inventory is the complete current-night history for this main workflow.
@@ -89,10 +111,15 @@ function manualReceiptValid(auth,slot,plan,audit,now,currentMain){
 
 // Inputs are independently verified REST metadata and exact local manifest bytes.
 // This pure function is a second fail-closed gate: no GitHub mutations or network.
-export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,capacityAuthorization,auditRuns,auditInventoryComplete}){
+export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,history,branches,currentPR,commits=[],ci,recoveryAuthorization,manualAuthorization,capacityAuthorization,continuousAuthorization,auditRuns,auditInventoryComplete}){
   const manifest=JSON.parse(rawManifest);
   const tasks=validateManifest(manifest);
-  const slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true,capacityPolicy:manifest.capacityPolicy});
+  let slot=chileSlot(now,{includeRecovery:recoveryAuthorization?.ownerApproved===true,capacityPolicy:manifest.capacityPolicy});
+  const continuous=continuousAuthorization!==undefined;
+  if(continuous){
+    slot=continuousSlot(continuousAuthorization,slot,plan,audit,now,currentMain,currentPR);
+    if(!slot)return stop('continuous_authorization_or_checkpoint_invalid');
+  }
   if(!slot||plan?.status!=='candidate'||plan.schemaVersion!==1||plan.repository!==manifest.repository||
      plan.night!==slot.night||plan.capacityPolicy!==manifest.capacityPolicy||plan.maxBlocks!==manifest.maxBlocksPerNight||!SHA.test(plan.commit)||plan.commit!==currentMain||
      plan.manifestDigest!==createHash('sha256').update(rawManifest).digest('hex')||
@@ -149,6 +176,7 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   const recoveryEvidence={deadlineAt:new Date(deadline).toISOString(),
     ...(slot.recovery?{recovery:true}:{}),
     ...(compact?{capacityPolicy:SIX_SLOT_POLICY}:{}),
+    ...(continuous?{continuousPolicy:CONTINUOUS_POLICY}:{}),
     ...(manual?{manualRecovery:true,runId:plan.runId}:{})};
   if(!currentPR){
     if(candidates.length||branches[plan.tasks[0].id]||plan.tasks.some(t=>old.has(t.id)))return stop('history_or_branch_changed');
@@ -159,12 +187,14 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
       marker(currentPR.body,'MOTIL_VALUE_RUN').join()!==plan.runId||
       marker(currentPR.body,'MOTIL_VALUE_NIGHT').join()!==slot.night||
       marker(currentPR.body,'MOTIL_VALUE_BASE').join()!==currentMain||
-      marker(currentPR.body,'MOTIL_VALUE_CAPACITY').join()!==(compact?SIX_SLOT_POLICY:''))return stop('draft_changed');
+      marker(currentPR.body,'MOTIL_VALUE_CAPACITY').join()!==(compact?SIX_SLOT_POLICY:'')||
+      marker(currentPR.body,'MOTIL_VALUE_CONTINUOUS').join()!==(continuous?CONTINUOUS_POLICY:''))return stop('draft_changed');
   const done=marker(currentPR.body,'MOTIL_VALUE_TASK'),slots=marker(currentPR.body,'MOTIL_VALUE_SLOT');
+  const order=continuous?plan.tasks.map((_,i)=>slot.night+'-step-'+(i+1)):[...normalHours(manifest.capacityPolicy),'03'].map(h=>slot.night+'-'+h);
+  if(continuous&&(done.length!==continuousAuthorization.cursor||slots.some((s,i)=>s!==order[i])))return stop('continuous_checkpoint_mismatch');
   if(done.length===0||done.length>plan.tasks.length||done.some((id,i)=>id!==plan.tasks[i].id)||
-      slots.length!==done.length||new Set(slots).size!==slots.length||slots.some(s=>![...normalHours(manifest.capacityPolicy),'03'].some(h=>s===slot.night+'-'+h)))return stop('reservation_invalid');
+      slots.length!==done.length||new Set(slots).size!==slots.length||slots.some(s=>!order.includes(s)))return stop('reservation_invalid');
   if(slots.includes(slot.slot))return stop('slot_used');
-  const order=[...normalHours(manifest.capacityPolicy),'03'].map(h=>slot.night+'-'+h);
   if(slots.some((s,i)=>i>0&&order.indexOf(s)<=order.indexOf(slots[i-1]))||order.indexOf(slots.at(-1))>=order.indexOf(slot.slot))return stop('slot_order_invalid');
   // Every reserved task must have committed exactly its own allowed files,
   // in order, contiguous with main. Corrections may share the same task ID.
@@ -182,4 +212,30 @@ export function chooseHourlyBlock({rawManifest,plan,now,currentMain,audit,open,h
   if(old.has(next.id))return stop('task_already_retired');
   if(branches[next.id])return stop('unexpected_task_branch');
   return {status:'execute',kind:'append',...recoveryEvidence,slot:slot.slot,branch:plan.branch,parentSha:parent,task:next};
+}
+
+// Bridge from the existing Monitor checkpoint to officialNext. The caller
+// must read the authoritative persisted checkpoint and verify the owner
+// authorization, GitHub inventories and artifact digests before calling.
+// No transport, reservation, scheduler, merge or permissive fallback here.
+export function continuousOfficialNext({source,checkpoint,checkpointVerified,ownerAuthorization}){
+  const p=checkpoint?.plan, i=checkpoint?.cursor, task=p?.tasks?.[i];
+  const samePlan=checkpointVerified===true&&checkpoint?.terminal===false&&p?.repo==='motil'&&
+    p?.sha===source?.currentMain&&p?.night===source?.plan?.night&&p?.runId===source?.plan?.runId&&
+    [p.opensAt,p.deadline,p.expiresAt].every(Number.isSafeInteger)&&source?.now instanceof Date&&
+    source.now.getTime()>=p.opensAt&&source.now.getTime()<Math.min(p.deadline,p.expiresAt)&&
+    p?.planDigest==='sha256:'+source?.plan?.manifestDigest&&
+    Array.isArray(p.tasks)&&Array.isArray(source?.plan?.tasks)&&
+    p.tasks.length===source.plan.tasks.length&&p.tasks.every((t,j)=>t.id===source.plan.tasks[j]?.id)&&
+    Number.isInteger(i)&&i>=0&&!!task&&
+    (checkpoint.active==null||checkpoint.active.taskId===task.id)&&
+    (checkpoint.prNumber===null?source.currentPR==null:String(source.currentPR?.number)===checkpoint.prNumber);
+  if(!samePlan)return {status:'no_action',reason:'continuous_checkpoint_unverified'};
+  const authorization={...ownerAuthorization,checkpointVerified:true,cursor:i,taskId:task.id,
+    expectedHead:checkpoint.headSha,prNumber:source.currentPR?.number??null};
+  const selected=chooseHourlyBlock({...source,continuousAuthorization:authorization});
+  if(selected.status!=='execute')return selected;
+  return {status:'execute',officialNext:{verified:true,action:selected.kind,taskId:selected.task.id,
+    expectedHead:selected.parentSha,planDigest:p.planDigest,night:p.night,sha:p.sha,
+    prNumber:checkpoint.prNumber},deadlineAt:new Date(Math.min(Date.parse(selected.deadlineAt),p.deadline,p.expiresAt)).toISOString(),slot:selected.slot,branch:selected.branch,continuousPolicy:selected.continuousPolicy};
 }
