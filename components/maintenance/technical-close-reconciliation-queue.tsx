@@ -52,7 +52,7 @@ export function TechnicalCloseReconciliationQueue() {
         <Card className="shadow-none"><CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">Listas para consolidar costo</CardTitle></CardHeader><CardContent className="text-2xl font-semibold">{data.summary.readyToFinalize}</CardContent></Card>
       </div>
 
-      {data.rows.length === 0 ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">No hay cierres técnicos pendientes de conciliar.</CardContent></Card> : (
+      {data.rows.length === 0 ? <Card><CardContent className="pt-6 text-sm text-muted-foreground">No hay cierres técnicos pendientes de conciliación.</CardContent></Card> : (
         <div className="space-y-3">
           {data.rows.map(row => <Card key={row.id} className="shadow-none">
             <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-5">

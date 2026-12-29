@@ -203,7 +203,7 @@ test('real final-cost GET hides live or mismatched cost when technical closure h
    '@/lib/api/organization-context':{getOrganizationContext:async()=>({ok:true,organizationId:'tenant',supabase:{from(table){
      let data=table==='work_order_final_cost_v1'?[{status:'completed',total_cost:999}]:table==='work_order_closure_cost_snapshots'?[snap]:eventRows;
      return {select(){return this},eq(k,v){if(k==='event_type'&&v==='technical_close_cost_finalized')data=receipt?[receipt]:[];return this},order(){return this},limit(){return Promise.resolve({data,error:null})},maybeSingle:async()=>({data:data[0],error:null})};
-   }})}},
+   }}})},
    '@/lib/maintenance/closure-cost-cycle.mjs':{currentClosureSnapshot},
   });
   return GET({}, {params:Promise.resolve({id:uuid})});
