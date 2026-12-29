@@ -67,6 +67,7 @@ const actionRank: Record<string, number> = {
 export async function GET(request: NextRequest) {
   const context = await getOrganizationContext(request);
   if (!context.ok) return context.response;
+  const directCloseEnabled = process.env.VERCEL_ENV === 'production';
 
   try {
     const accessLevel = await getModuleAccessLevel(context.userId, context.role, MODULE_KEYS.MANT_OPERACIONES);
@@ -113,6 +114,7 @@ export async function GET(request: NextRequest) {
 
       if (accessLevel === 'SR' && !canEditAssigned) {
         return NextResponse.json({
+          directCloseEnabled,
           queue: [],
           close_request_scope: `${context.organizationId}:${context.userId}`,
           summary: {
@@ -134,6 +136,7 @@ export async function GET(request: NextRequest) {
 
     if (allowedWorkOrderIds !== null && allowedWorkOrderIds.length === 0) {
       return NextResponse.json({
+        directCloseEnabled,
         queue: [],
         close_request_scope: `${context.organizationId}:${context.userId}`,
         summary: {
@@ -283,9 +286,9 @@ export async function GET(request: NextRequest) {
     // Scope each immutable snapshot lookup to the specific OT; no truncated
     // bulk result is ever interpreted as a missing previous closure.
     const closureSequences = new Map<string, number>();
-    const readyRows = queue.filter(row => row.next_action === 'close_work_order');
-    for (let offset=0; offset<readyRows.length; offset+=25) {
-      await Promise.all(readyRows.slice(offset,offset+25).map(async row=>{
+    const sequenceRows = directCloseEnabled ? queue : queue.filter(row => row.next_action === 'close_work_order');
+    for (let offset=0; offset<sequenceRows.length; offset+=25) {
+      await Promise.all(sequenceRows.slice(offset,offset+25).map(async row=>{
         const {data:latest,error:snapshotError}=await context.supabase
           .from('work_order_closure_cost_snapshots').select('closure_sequence')
           .eq('organization_id',context.organizationId).eq('work_order_id',row.work_order_id)
@@ -310,6 +313,7 @@ export async function GET(request: NextRequest) {
     };
 
     return NextResponse.json({
+      directCloseEnabled,
       close_request_scope: `${context.organizationId}:${context.userId}`,
       queue: queue.map(row=>({...row,previous_closure_sequence:closureSequences.get(row.work_order_id)??null})),
       summary,

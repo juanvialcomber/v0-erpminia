@@ -45,6 +45,7 @@ type PendingClose = { orderId:string; requestId:string; previousClosureSequence:
 type QueueResponse = {
   queue?: QueueRow[];
   canEdit?: boolean;
+  directCloseEnabled?: boolean;
   close_request_scope?: string;
 };
 
@@ -111,12 +112,12 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
   const queue = useMemo(() => rawQueue, [rawQueue]);
   const current = queue[0] || null;
 
-  const { data: evidenceData, error: evidenceError, mutate: mutateEvidence } = useSWR<EvidenceResponse>(
+  const { data: evidenceData, mutate: mutateEvidence } = useSWR<EvidenceResponse>(
     current ? `/api/maintenance/work-orders/${current.work_order_id}/evidence` : null,
     fetcher,
     { revalidateOnFocus: false },
   );
-  // The close RPC requires a photo, not merely any attached document.
+  // Photos are optional evidence; closing does not depend on photo count.
   const evidence = (evidenceData?.evidence || []).filter((entry) => entry.evidence_type === 'photo');
   const evidenceCount = evidence.length;
 
@@ -159,7 +160,8 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
     fluidReady: Boolean(fluidClosureData),
     evidenceReady: Boolean(evidenceData),
     evidenceCount,
-    hasError: Boolean(evidenceError || fluidClosureError),
+    // Optional photo read failures must not block technical close.
+    hasError: Boolean(fluidClosureError),
   });
 
   useEffect(() => {
@@ -387,10 +389,6 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
     }
 
     if (current.next_action === 'close_work_order') {
-      if (closeAction === 'add_photo') {
-        evidenceInputRef.current?.click();
-        return;
-      }
       if (closeAction !== 'ready') return setActionError('Solo quien tenga autorización para el cierre puede enviarlo con la evidencia verificada.');
       return submitAtomicClose(current.work_order_id,current.previous_closure_sequence);
     }
@@ -447,16 +445,14 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
   const closeCopy = current.next_action === 'close_work_order'
     ? {
         ...copy,
-        title: closeAction === 'view_only' ? 'Cierre pendiente de la persona autorizada' : closeAction === 'add_photo' ? 'Agregar foto para cerrar la OT' : copy.title,
+        title: closeAction === 'view_only' ? 'Cierre pendiente de la persona autorizada' : copy.title,
         description: closeAction === 'view_only'
           ? 'La supervisión puede revisar esta OT. Solo la persona autorizada confirma el cierre.'
-          : closeAction === 'add_photo'
-            ? 'Los controles técnicos están completos; falta una foto de evidencia antes del cierre.'
-            : closeAction === 'loading'
-              ? 'Comprobando la asignación y las fotos de evidencia.'
-              : closeAction === 'error'
-                ? 'No se pudo verificar la asignación o la evidencia. Actualiza antes de continuar.'
-                : copy.description,
+          : closeAction === 'loading'
+            ? 'Comprobando la asignación para cerrar.'
+            : closeAction === 'error'
+              ? 'No se pudo verificar la autorización. Actualiza antes de continuar.'
+              : 'Puedes cerrar la OT ahora. Las fotos son opcionales y puedes agregarlas aquí si las tienes.',
       }
     : copy;
   const inline = [
@@ -635,10 +631,10 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
                 <div>
                   <p className="font-medium">Evidencia</p>
                   <p className="text-sm text-muted-foreground">
-                    {evidenceCount > 0 ? `${evidenceCount} foto${evidenceCount === 1 ? '' : 's'}` : closeAction === 'view_only' ? 'Falta una foto del ejecutor.' : 'Agrega una foto para cerrar.'}
+                    {evidenceCount > 0 ? `${evidenceCount} foto${evidenceCount === 1 ? '' : 's'} adjunta${evidenceCount === 1 ? '' : 's'}` : 'Fotos opcionales: puedes cerrar sin foto.'}
                   </p>
                 </div>
-                {(closeAction === 'add_photo' || closeAction === 'ready') ? (
+                {data?.canEdit ? (
                 <label className="inline-flex h-10 cursor-pointer items-center rounded-md border border-input bg-background px-4 text-sm font-medium hover:bg-accent">
                   <Camera className="mr-2 h-4 w-4" />
                   {uploadingEvidence ? 'Subiendo...' : 'Agregar fotos'}
@@ -696,7 +692,7 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
                 {saving
                   ? t.actions.saving
                   : current.next_action === 'close_work_order'
-                    ? closeAction === 'add_photo' ? 'Agregar foto para cerrar' : 'Cerrar OT'
+                    ? 'Cerrar OT'
                     : current.next_action === 'record_fluid_closure'
                     ? fluidUsedChoice === 'no'
                       ? 'Confirmar sin uso de aceites'
@@ -706,6 +702,19 @@ export function ProgressiveWorkOrderCloseQueue({ locale, dictionary }: { locale:
                       : t.actions.saveContinue}
                 <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
+            ) : null}
+            {data?.directCloseEnabled && data?.canEdit && current.next_action !== 'close_work_order' ? (
+              <div className="flex flex-col gap-1">
+                <Button
+                  variant="outline"
+                  className="sm:min-w-48"
+                  disabled={saving || uploadingEvidence || (pendingClose !== null && pendingClose.orderId !== current.work_order_id)}
+                  onClick={() => void submitAtomicClose(current.work_order_id, current.previous_closure_sequence)}
+                >
+                  {saving ? t.actions.saving : 'Cerrar OT ahora'}
+                </Button>
+                <p className="max-w-xs text-xs text-muted-foreground">Las fotos son opcionales. Los antecedentes pendientes quedan para revisión posterior.</p>
+              </div>
             ) : null}
 
             {!inline ? (
