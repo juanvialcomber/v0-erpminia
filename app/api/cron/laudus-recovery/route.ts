@@ -3,14 +3,18 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { withLaudusApiUsageTracking } from '@/lib/integrations/laudus/api-usage';
-import { syncLaudusAccountingEntries } from '@/lib/integrations/laudus/journal-waybill-sync';
-import { syncLaudusSuppliers } from '@/lib/integrations/laudus/procurement-sync';
+import { syncLaudusAccountingEntries, syncLaudusPurchaseWaybills } from '@/lib/integrations/laudus/journal-waybill-sync';
+import { syncLaudusSuppliers, syncLaudusProcurement } from '@/lib/integrations/laudus/procurement-sync';
+import { syncLaudusProducts } from '@/lib/integrations/laudus/product-sync';
+import { syncLaudusBankStatements } from '@/lib/integrations/laudus/bank-statement-sync';
+import {
+  COOLDOWN_MINUTES,
+  STALE_RUNNING_MINUTES,
+  needsLaudusRecovery,
+} from '@/lib/integrations/laudus/recovery-policy.mjs';
 
-const RECOVERY_CALL_BUDGET = 30;
+const RECOVERY_CALL_BUDGET = 45;
 const MINIMUM_MONTHLY_RESERVE = 200;
-const COOLDOWN_MINUTES = 30;
-const STALE_RUNNING_MINUTES = 30;
-const RECOVERABLE_DOMAINS = new Set(['accounting_entries', 'suppliers']);
 
 type HealthRow = {
   organization_id: string;
@@ -18,29 +22,20 @@ type HealthRow = {
   health_status: string | null;
   last_failure_at: string | null;
   last_started_at: string | null;
+  next_due_at: string | null;
   consecutive_failures: number | null;
 };
 
-function cooldownElapsed(lastFailureAt: string | null) {
-  if (!lastFailureAt) return true;
-  const ts = new Date(lastFailureAt).getTime();
-  if (!Number.isFinite(ts)) return true;
-  return Date.now() - ts >= COOLDOWN_MINUTES * 60 * 1000;
-}
-
-function runningIsStale(lastStartedAt: string | null) {
-  if (!lastStartedAt) return true;
-  const ts = new Date(lastStartedAt).getTime();
-  if (!Number.isFinite(ts)) return true;
-  return Date.now() - ts >= STALE_RUNNING_MINUTES * 60 * 1000;
-}
-
-function needsRecovery(row: HealthRow) {
-  const status = String(row.health_status || '').trim().toLowerCase();
-  if (!RECOVERABLE_DOMAINS.has(String(row.domain || ''))) return false;
-  if (status === 'running') return runningIsStale(row.last_started_at);
-  if (!['broken', 'degraded', 'unknown'].includes(status)) return false;
-  return Number(row.consecutive_failures || 0) > 0 && cooldownElapsed(row.last_failure_at);
+async function recoverDomain(domain: string, organizationId: string, db: any): Promise<unknown> {
+  switch (domain) {
+    case 'products': return syncLaudusProducts(organizationId, db);
+    case 'procurement': return syncLaudusProcurement(organizationId, db);
+    case 'bank_statements': return syncLaudusBankStatements(organizationId, db);
+    case 'accounting_entries': return syncLaudusAccountingEntries(organizationId, db);
+    case 'waybills': return syncLaudusPurchaseWaybills(organizationId, db);
+    case 'suppliers': return syncLaudusSuppliers(organizationId, db);
+    default: throw new Error('Dominio Laudus no recuperable: ' + domain);
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -58,16 +53,16 @@ export async function GET(request: NextRequest) {
   const db = await createClient();
   const { data: rows, error } = await db
     .from('laudus_sync_health_service_v1')
-    .select('organization_id, domain, health_status, last_failure_at, last_started_at, consecutive_failures')
-    .in('domain', [...RECOVERABLE_DOMAINS])
+    .select('organization_id, domain, health_status, last_failure_at, last_started_at, next_due_at, consecutive_failures')
+    .in('domain', ['products', 'waybills', 'bank_statements', 'accounting_entries', 'procurement', 'suppliers'])
     .in('health_status', ['broken', 'degraded', 'unknown', 'running'])
-    .limit(20);
+    .limit(60);
 
   if (error) {
     return NextResponse.json({ error: 'No se pudo leer el estado de recuperación Laudus.' }, { status: 503 });
   }
 
-  const candidates = ((rows || []) as HealthRow[]).filter(needsRecovery);
+  const candidates = ((rows || []) as HealthRow[]).filter((row) => needsLaudusRecovery(row));
 
   const byOrganization = new Map<string, HealthRow[]>();
   for (const row of candidates) {
@@ -80,7 +75,12 @@ export async function GET(request: NextRequest) {
 
   const organizations: Array<Record<string, unknown>> = [];
 
-  for (const [organizationId, domains] of byOrganization) {
+  for (const [organizationId, unsorted] of byOrganization) {
+    const domains = [...unsorted].sort((a, b) => {
+      const ta = a.next_due_at ? Date.parse(a.next_due_at) : Number.MAX_SAFE_INTEGER;
+      const tb = b.next_due_at ? Date.parse(b.next_due_at) : Number.MAX_SAFE_INTEGER;
+      return (Number.isFinite(ta) ? ta : Number.MAX_SAFE_INTEGER) - (Number.isFinite(tb) ? tb : Number.MAX_SAFE_INTEGER);
+    });
     const { data: budget, error: budgetError } = await db
       .from('laudus_api_budget_service_v1')
       .select('monthly_limit, tracked_remaining, monthly_remaining_exact')
@@ -111,24 +111,20 @@ export async function GET(request: NextRequest) {
 
     const results: Array<Record<string, unknown>> = [];
 
-    for (const domain of ['accounting_entries', 'suppliers']) {
-      if (!domains.some((row) => row.domain === domain)) continue;
-
+    for (const row of domains) {
       try {
         const result = await withLaudusApiUsageTracking(
           organizationId,
-          () => domain === 'accounting_entries'
-            ? syncLaudusAccountingEntries(organizationId, db)
-            : syncLaudusSuppliers(organizationId, db),
+          () => recoverDomain(row.domain, organizationId, db),
         );
-        results.push({ domain, status: 'completed', result });
+        results.push({ domain: row.domain, status: 'completed', result });
       } catch (syncError) {
         console.error('[laudus-recovery] domain recovery failed', {
           organizationId,
-          domain,
+          domain: row.domain,
           message: syncError instanceof Error ? syncError.message : 'unknown',
         });
-        results.push({ domain, status: 'failed' });
+        results.push({ domain: row.domain, status: 'failed' });
       }
     }
 
