@@ -55,6 +55,7 @@ function verifiedPermit({rawManifest,currentMain,now,daytimeAuthorization:a}){
     authority.taskId!==p.taskId||authority.failureDigest!==p.failureDigest||authority.authorityDigest!==p.authorityDigest||
     String(authority.appActorId)!==p.actorId||authority.publicKeyDigest!==hash(String(a.publicKey))||
     !/^ed25519:[A-Za-z0-9_-]{59}$/.test(a.publicKey??'')||!/^ed25519:[a-f0-9]{128}$/.test(a.signature??''))return null;
+  if((authority.authorizationKind===STANDING_DAYTIME_POLICY.id||p.authorityDigest===STANDING_DAYTIME_DIGEST)&&!standingPolicy(a,p))return null;
   const raw=Buffer.from(a.publicKey.slice(8),'base64url');
   if(raw.length!==44||raw.toString('base64url')!==a.publicKey.slice(8))return null;
   const key=createPublicKey({key:raw,format:'der',type:'spki'}),payload=daytimePermitPayload(p);
@@ -225,4 +226,102 @@ export async function claimDaytimeBlock({readSource,compareAndClaim}){
     if(selected.status==='execute'&&selected.permitDigest!==r.permitDigest)return stop('daytime_claim_changed');
     return selected;
   }catch{return stop('daytime_claim_unverified');}
+}
+
+// The owner approves this policy once. Monitor binds the live receipt and
+// reservation to its pinned signing key; individual SHAs/runs need no prompts.
+export const STANDING_DAYTIME_POLICY=Object.freeze({
+  id:'motil-owner-standing-daytime-v1',repository:REPO,repositoryId:REPO_ID,
+  window:'08:30-18:00 America/Santiago',maxTasksPerNight:1,controller:'Monitor',
+  maxPaidModelMicros:0,autoMerge:'complete-release-ci-and-vercel-verification'
+});
+export const STANDING_DAYTIME_DIGEST=hash(JSON.stringify(STANDING_DAYTIME_POLICY));
+export const STANDING_MONITOR_KEY='ed25519:MCowBQYDK2VwAyEAYu1bHXwkXKTv03Ubgx4R_qOaeFL8G8hRDn6XDx55iBk';
+const STANDING_ACTOR='375145118';
+function standingPolicy(a,p){
+  return p.authorityDigest===STANDING_DAYTIME_DIGEST&&a.authority.authorizationKind===STANDING_DAYTIME_POLICY.id&&
+    a.publicKey===STANDING_MONITOR_KEY&&p.actorId===STANDING_ACTOR;
+}
+const RELEASE_STEPS=['Run pnpm install --frozen-lockfile','Run pnpm security:secrets','Certify availability concurrency with two PostgreSQL sessions','Run pnpm build','Built candidate critical workflows (isolated)','Public desktop and mobile production smoke'];
+// Pure evidence gate. The controller must read these facts directly from
+// GitHub/Vercel and repeat this check immediately before a SHA-conditional merge.
+export function checkDaytimeMergeEvidence({selection,currentMain,pr,open,files,commit,releaseRun,jobPage,deployments,baseDeployments,vercelInventoryComplete}={}){
+  try{
+    if(selection?.status!=='execute'||selection.kind!=='create'||selection.daytimePolicy!==DAYTIME_POLICY||
+      selection.parentSha!==currentMain||!SHA.test(currentMain)||!pr||pr.state!=='open'||typeof pr.draft!=='boolean'||
+      !Number.isSafeInteger(pr.number)||pr.number<=0||pr.base?.ref!=='main'||pr.base?.sha!==currentMain||
+      pr.base?.repo?.full_name!==REPO||pr.head?.repo?.full_name!==REPO||pr.head?.ref!==selection.branch||
+      !SHA.test(pr.head?.sha)||pr.mergeable!==true||pr.commits!==1||
+      !Array.isArray(open)||open.length!==1||open[0].number!==pr.number||open[0].head?.sha!==pr.head.sha||
+      !Array.isArray(selection.reservationMarkers)||selection.reservationMarkers.some(line=>String(pr.body??'').split(/\r?\n/).filter(x=>x===line).length!==1))return stop('merge_pr_changed');
+    if(!Array.isArray(files)||!Array.isArray(selection.task?.paths)||files.length!==pr.changed_files||
+      files.length<2||files.length>selection.task.paths.length||!files.some(f=>f.filename?.startsWith('tests/'))||
+      new Set(files.map(f=>f.filename)).size!==files.length||files.some(f=>!selection.task.paths.includes(f.filename)||!['added','modified'].includes(f.status)||f.previous_filename))return stop('merge_scope_changed');
+    if(commit?.sha!==pr.head.sha||!Array.isArray(commit.parents)||commit.parents.length!==1||commit.parents[0].sha!==currentMain)return stop('merge_commit_changed');
+    const run=releaseRun,jobs=jobPage?.jobs,job=jobs?.filter(j=>j.name==='verify');
+    if(!run||run.repository?.id!==REPO_ID||run.repository?.full_name!==REPO||run.path!=='.github/workflows/production-release-gate.yml'||
+      run.head_sha!==pr.head.sha||run.event!=='pull_request'||run.run_attempt!==1||run.status!=='completed'||run.conclusion!=='success'||
+      !ID.test(String(run.id))||run.head_branch!==pr.head.ref||run.head_repository?.id!==REPO_ID||run.head_repository?.full_name!==REPO||
+      !Array.isArray(run.pull_requests)||run.pull_requests.some(p=>p.number!==pr.number||p.head?.sha!==pr.head.sha)||
+      !Array.isArray(jobs)||jobPage.total_count!==jobs.length||jobs.some(j=>j.status!=='completed'||j.conclusion!=='success')||
+      job.length!==1||job[0].head_sha!==pr.head.sha||String(job[0].run_id)!==String(run.id)||job[0].run_attempt!==1||
+      RELEASE_STEPS.some(name=>job[0].steps?.filter(s=>s.name===name&&s.conclusion==='success').length!==1))return stop('merge_ci_not_green');
+    const projects=['v0-erpminia','v0-erpminia-br1j'];
+    const matches=(d,sha)=>projects.includes(d.name)&&d.meta?.githubOrg==='juanvialcomber'&&d.meta?.githubRepo==='v0-erpminia'&&
+      d.meta?.githubCommitSha===sha&&typeof d.inspectorUrl==='string'&&d.inspectorUrl.startsWith('https://vercel.com/');
+    if(vercelInventoryComplete!==true||!Array.isArray(deployments)||!Array.isArray(baseDeployments)||
+      !projects.every(name=>baseDeployments.some(d=>matches(d,currentMain)&&d.name===name&&d.target==='production'&&d.state==='READY')))return stop('merge_vercel_inventory_unverified');
+    // Some MOTIL projects deploy only on main. An explicitly verified empty
+    // head inventory is not a failed preview. When a preview exists, require
+    // READY and exact head, never ignore a failed or pending preview.
+    if(deployments.some(d=>!matches(d,pr.head.sha)||d.target==='production'||d.meta?.githubCommitRef!==pr.head.ref||d.state!=='READY'))return stop('merge_vercel_not_green');
+    return {status:'merge_candidate',prNumber:pr.number,expectedHeadSha:pr.head.sha,expectedBaseSha:currentMain,ciRunId:String(run.id),postMergeVercelRequired:true};
+  }catch{return stop('merge_evidence_invalid');}
+}
+
+// No merge on a legacy one-time permit or expired/changed controller claim.
+export function chooseDaytimeAutoMerge(source,evidence){
+  try{
+    const verified=verifiedPermit(source),a=source.daytimeAuthorization;
+    if(!verified||!standingPolicy(a,verified.p))return stop('merge_standing_authority_required');
+    const {p,permitDigest}=verified,tasks=validateManifest(JSON.parse(source.rawManifest)),failure=failureValid(source,p,tasks);
+    if(!failure||!auditValid(source,p,failure)||!leaseValid(source,p,permitDigest,true))return stop('merge_claim_unverified');
+    const task=tasks.find(t=>t.id===p.taskId);
+    if(!task||!failure.pendingTaskIds.includes(task.id))return stop('merge_scope_changed');
+    const selection={status:'execute',kind:'create',daytimePolicy:DAYTIME_POLICY,parentSha:p.baseSha,task,
+      branch:'codex/motil-value-'+task.id,reservationMarkers:['MOTIL_VALUE_RUN='+p.runId,'MOTIL_VALUE_NIGHT='+p.night,'MOTIL_VALUE_BASE='+p.baseSha,'MOTIL_VALUE_DAYTIME='+DAYTIME_POLICY,'MOTIL_VALUE_DAYTIME_PERMIT='+permitDigest,'MOTIL_VALUE_TASK='+task.id,'MOTIL_VALUE_SLOT='+p.night+'-day-'+p.day]};
+    return checkDaytimeMergeEvidence({...evidence,currentMain:source.currentMain,selection});
+  }catch{return stop('merge_evidence_invalid');}
+}
+
+// A single authenticated Monitor row supplies all standing authorization and
+// lease fields. The caller provides fresh GitHub facts; no per-run approval
+// object or manually entered SHA is required.
+export function standingDaytimeSource({record,github,now=new Date(),controllerRecordVerified=false,executionIdentityVerified=false}={}){
+  try{
+    const r=record,q=r?.result,p=q?.permit,w=daytimeWindow(now);
+    if(controllerRecordVerified!==true||executionIdentityVerified!==true||!w||!r||
+      !['READY','CLAIMED'].includes(r.state)||r.night!==w.night||r.sha!==github?.currentMain||
+      r.manifest_digest!==p?.manifestDigest||r.task_id!==p.taskId||r.run_id!==p.runId||r.nonce!==p.nonce||
+      q.publicKey!==STANDING_MONITOR_KEY||q.authority?.authorizationKind!==STANDING_DAYTIME_POLICY.id||
+      typeof q.signature!=='string'||q.permitDigest!==hash(JSON.stringify([daytimePermitPayload(p),q.signature]))||
+      github.auditInventoryComplete!==true||github.completionInventoryVerified!==true||
+      github.completionInventorySha!==r.sha||!Array.isArray(github.auditRuns))return stop('standing_controller_unverified');
+    const claimed=r.state==='CLAIMED',revision=Number(r.revision),expected=p.leaseRevision+(claimed?1:0);
+    if(!Number.isSafeInteger(revision)||revision!==expected||p.claimRevision+(claimed?1:0)!==revision||
+      (claimed?r.claim_id!==q.permitDigest:r.claim_id!==null))return stop('standing_controller_claim_changed');
+    const a=q.audit,live=github.auditRuns.find(x=>x.id===p.runId);
+    if(!live||live.sha!==a.sha||live.event!==a.event||live.attempt!==a.attempt||live.createdAt!==a.createdAt||
+      live.status!==a.status||live.conclusion!==a.conclusion||live.workflow!==a.workflow||live.candidate!==true||
+      live.repository!==a.repository||live.headBranch!==a.headBranch)return stop('standing_live_audit_changed');
+    const bytes=(b,d)=>{if(typeof b!=='string'||b.length>87384)return null;const x=Buffer.from(b,'base64');return x.toString('base64')===b&&hash(x)===d?x:null};
+    const reportBytes=bytes(q.reportBase64,p.reportDigest),intentReceiptBytes=bytes(q.intentReceiptBase64,p.intentReceiptDigest),failureBytes=bytes(q.failureBase64,p.failureDigest);
+    if(!reportBytes||!intentReceiptBytes||!failureBytes)return stop('standing_receipt_bytes_invalid');
+    const lease={scope:REPO,id:p.leaseId,holder:p.executorId,fence:p.fence,revision,expiresAt:p.leaseExpiresAt,state:claimed?'claimed':'held',claimId:claimed?q.permitDigest:null,taskId:claimed?p.taskId:null};
+    const nightClaim={scope:REPO,night:p.night,revision,state:claimed?'claimed':'unclaimed',claimId:lease.claimId,taskId:lease.taskId,holder:claimed?p.executorId:null,fence:claimed?p.fence:null};
+    const source={...github,now,audit:a,daytimeAuthorization:{permit:p,signature:q.signature,publicKey:q.publicKey,authority:q.authority,reportBytes,intentReceiptBytes,failureBytes,lease,nightClaim,
+      claimLedgerVerified:true,executorId:p.executorId,executionIdentityVerified:true,leaseSnapshotVerified:true,auditArtifactsVerified:true,failureSourceVerified:true,completionInventoryVerified:true,completionInventorySha:github.currentMain}};
+    if(!verifiedPermit(source))return stop('standing_controller_unverified');
+    return source;
+  }catch{return stop('standing_controller_unverified');}
 }

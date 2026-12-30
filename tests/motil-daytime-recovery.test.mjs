@@ -149,3 +149,35 @@ test('revalidate main, receipt, expiry and inventories immediately after CAS bef
   const r=await claimDaytimeBlock({readSource:async()=>++readCount===1?x:{...c,currentMain:old},compareAndClaim:async()=>true});
   assert.equal(r.reason,'daytime_authorization_invalid');assert.equal(readCount,2);
 });
+
+test('standing owner policy may not be counterfeited using a new signing key',async()=>{
+  const {STANDING_DAYTIME_DIGEST,STANDING_DAYTIME_POLICY}=await import('../scripts/motil-daytime-recovery.mjs');
+  const x=makeSource({permitPatch:{authorityDigest:STANDING_DAYTIME_DIGEST},authorityPatch:{authorityDigest:STANDING_DAYTIME_DIGEST,authorizationKind:STANDING_DAYTIME_POLICY.id}});
+  assert.equal(buildDaytimePlan(x).reason,'daytime_authorization_invalid');
+});
+test('automatic merge evidence requires exact current base, only approved paths, complete release CI and exact Vercel preview',async()=>{
+  const {checkDaytimeMergeEvidence,chooseDaytimeAutoMerge}=await import('../scripts/motil-daytime-recovery.mjs');
+  const c=makeClaimed(makeSource()),selection=chooseHourlyBlock(c),head='c'.repeat(40);
+  const repoMeta={id:1424367802,full_name:repo};
+  const pr={number:901,state:'open',draft:true,mergeable:true,commits:1,changed_files:selection.task.paths.length,head:{sha:head,ref:selection.branch,repo:repoMeta},base:{sha:base,ref:'main',repo:repoMeta},body:selection.reservationMarkers.join('\n')};
+  const files=selection.task.paths.map(filename=>({filename,status:'modified'}));
+  const releaseRun={repository:repoMeta,head_repository:repoMeta,head_branch:selection.branch,path:'.github/workflows/production-release-gate.yml',head_sha:head,event:'pull_request',run_attempt:1,status:'completed',conclusion:'success',id:997,pull_requests:[]};
+  const steps=['Run pnpm install --frozen-lockfile','Run pnpm security:secrets','Certify availability concurrency with two PostgreSQL sessions','Run pnpm build','Built candidate critical workflows (isolated)','Public desktop and mobile production smoke'].map(name=>({name,conclusion:'success'}));
+  const jobPage={total_count:1,jobs:[{name:'verify',head_sha:head,run_id:997,run_attempt:1,status:'completed',conclusion:'success',steps}]};
+  const deployments=[{name:'v0-erpminia',state:'READY',target:'preview',meta:{githubOrg:'juanvialcomber',githubRepo:'v0-erpminia',githubCommitSha:head,githubCommitRef:selection.branch},inspectorUrl:'https://vercel.com/team/project/deploy'}];
+  const baseDeployments=['v0-erpminia','v0-erpminia-br1j'].map(name=>({...deployments[0],name,target:'production',meta:{...deployments[0].meta,githubCommitSha:base,githubCommitRef:'main'}}));
+  const m={selection,currentMain:base,pr,open:[pr],files,commit:{sha:head,parents:[{sha:base}]},releaseRun,jobPage,deployments,baseDeployments,vercelInventoryComplete:true};
+  assert.equal(checkDaytimeMergeEvidence(m).status,'merge_candidate');
+  assert.equal(checkDaytimeMergeEvidence({...m,deployments:[]}).status,'merge_candidate');
+  assert.equal(checkDaytimeMergeEvidence({...m,deployments:[],vercelInventoryComplete:false}).status,'no_action');
+  assert.equal(checkDaytimeMergeEvidence({...m,deployments:[],baseDeployments:[]}).status,'no_action');
+  for(const patch of [{currentMain:old},{open:[pr,{number:99}]},{pr:{...pr,mergeable:false}},{files:[...files.slice(1),{filename:'db/forbidden.sql',status:'modified'}]},{commit:{sha:head,parents:[{sha:old}]}},{releaseRun:{...releaseRun,head_sha:old}},{jobPage:{...jobPage,jobs:[{...jobPage.jobs[0],steps:steps.slice(1)}]}},{deployments:[{...deployments[0],state:'ERROR'}]}])
+    assert.equal(checkDaytimeMergeEvidence({...m,...patch}).status,'no_action');
+  assert.equal(chooseDaytimeAutoMerge(c,m).reason,'merge_standing_authority_required');
+});
+
+test('standing source adapter refuses an unauthenticated Monitor row',async()=>{
+  const {standingDaytimeSource}=await import('../scripts/motil-daytime-recovery.mjs');
+  assert.equal(standingDaytimeSource({record:{state:'READY'},github:{},now}).reason,'standing_controller_unverified');
+  assert.equal(standingDaytimeSource({record:{state:'READY'},github:{},now,controllerRecordVerified:true,executionIdentityVerified:true}).reason,'standing_controller_unverified');
+});
