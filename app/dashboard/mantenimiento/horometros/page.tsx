@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import useSWR from 'swr';
 import { AlertTriangle, Gauge, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -114,7 +115,7 @@ export default function RuntimeReadingsPage({ captureOnly = false }: { captureOn
         <PageHeaderTitle>{isMechanic ? 'Registrar horómetro' : 'Qué lectura falta para planificar con confianza'}</PageHeaderTitle>
         <PageHeaderDescription>{isMechanic ? 'Elige tu máquina, toma una foto, revisa las horas y guarda la lectura.' : 'Prioriza equipos sin lectura observada o con contador inconsistente. MOTIL conserva snapshots históricos como evidencia y nunca corrige ni proyecta un horómetro automáticamente.'}</PageHeaderDescription>
       </PageHeaderContent>
-      <PageHeaderActions><Button variant="outline" onClick={() => void mutate()} disabled={isLoading}><RefreshCw className="h-4 w-4"/>Actualizar</Button></PageHeaderActions>
+      <PageHeaderActions><Button asChild><Link href="/dashboard/mantenimiento/horometros/terreno">Lecturas en terreno</Link></Button><Button variant="outline" onClick={() => void mutate()} disabled={isLoading}><RefreshCw className="h-4 w-4"/>Actualizar</Button></PageHeaderActions>
     </PageHeader>
 
     {error ? <StatePanel tone="error" title="No se pudieron cargar los horómetros" description={error.message} actions={<Button variant="outline" onClick={() => void mutate()}>Reintentar</Button>} className="min-h-0 py-5"/> : null}

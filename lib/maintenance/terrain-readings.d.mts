@@ -1,0 +1,20 @@
+export type ReadingUnit = 'h'|'km'|'annual';
+export type MeterCondition = 'normal'|'defective'|'replaced'|'inaccessible'|'not_applicable';
+export type OperationalState = 'operative'|'observations'|'out_of_service'|'reserve';
+export type TerrainInput = {id:string;assetId:string;scope:string;unit:ReadingUnit;condition:MeterCondition;state:OperationalState;capturedAt:string;value:string|null;notes:string};
+export type ParsedTerrain = Omit<TerrainInput,'value'> & {value:number|null};
+export type Reference = {value:number;recordedAt:string;source:string};
+export const UNITS: ReadingUnit[];
+export const CONDITIONS: MeterCondition[];
+export const STATES: OperationalState[];
+export function isUuid(v:unknown):v is string;
+export function normalizeSearch(v:unknown):string;
+export function qrAssetId(raw:unknown,origin:string):string|null;
+export function parseReading(input:unknown,now?:number):ParsedTerrain|null;
+export function reviewFlags(reading:ParsedTerrain,prior:Reference|null,knownUnits:string[]):string[];
+export function sameSubmission(row:any,value:ParsedTerrain):boolean;
+export function syncTerrainQueue(items:TerrainInput[],scope:string,options:{
+  isCurrent:()=>boolean;
+  send:(item:TerrainInput)=>Promise<{ok:boolean;status:number;receipt?:{id?:string;canonical_asset_id?:string}|null}>;
+  remove:(scope:string,id:string)=>Promise<void>;
+}):Promise<{count:number;blocked:number}>;

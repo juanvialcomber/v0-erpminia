@@ -125,6 +125,12 @@ function isAssignedWorkOrderExecutionMutation(request: NextRequest) {
     return true;
   }
 
+  // Exact terrain evidence route only. Its endpoint validates ED, tenant, actor
+  // and independent planning reviewer; it never updates canonical meters.
+  if ((method === 'POST' || method === 'PATCH') && path === '/api/maintenance/terrain-readings') {
+    return true;
+  }
+
   return false;
 }
 
